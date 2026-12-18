@@ -31,7 +31,7 @@ jobs:
           cd "$RUNNER_TEMP/Bundle"
           ditto "$RUNNER_TEMP/Build/Build/Products/Release-iphoneos/VECTO.app" Payload/VECTO.app
           plutil -lint Payload/VECTO.app/Info.plist
-          lipo -verify_arch arm64 Payload/VECTO.app/VECTO
+          lipo Payload/VECTO.app/VECTO -verify_arch arm64
           ditto -c -k --keepParent Payload VECTO.ipa
           shasum -a 256 VECTO.ipa > VECTO.sha256
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
