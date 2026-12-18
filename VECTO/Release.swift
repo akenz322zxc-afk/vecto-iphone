@@ -1,0 +1,117 @@
+import SwiftUI
+
+struct ProductionCard: View {
+    let task: Production
+    let canRelease: Bool
+    let release: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(task.name).font(.headline)
+            Text(WarehouseDate.label(task.completedDate ?? task.date)).font(.footnote).foregroundStyle(.secondary)
+            if task.status == "pending", let total = task.planQuantity, total > task.quantity, task.quantity > 0 {
+                let done = total - task.quantity
+                let ratio = NSDecimalNumber(decimal: done / total).doubleValue
+                HStack {
+                    Text("Выпущено \(done.display) из \(total.display) \(task.unit)")
+                    Spacer()
+                    Text(ratio.formatted(.percent.precision(.fractionLength(0)))).foregroundStyle(Color.copper)
+                }.font(.subheadline)
+                ProgressView(value: ratio)
+            }
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(task.status == "completed" ? "Готово" : task.planQuantity == nil ? "План" : "Осталось")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Text("\(task.quantity.display) \(task.unit)").font(.title3.bold()).monospacedDigit()
+                }
+                Spacer()
+                if task.status == "pending" && canRelease {
+                    Button(action: release) { Label("Выпустить", systemImage: "checkmark") }
+                        .buttonStyle(.borderedProminent).controlSize(.large)
+                }
+            }
+        }.panel()
+    }
+}
+
+struct ReleaseSheet: View {
+    let task: Production
+    let stock: [Material]
+    @State private var partial = false
+    @State private var quantity = ""
+    @State private var day = Date().addingTimeInterval(86400)
+    @State private var confirmation: ReleasePlan?
+    @EnvironmentObject private var store: Workspace
+    @Environment(\.dismiss) private var dismiss
+
+    private var preview: Result<ReleasePlan, Error> {
+        Result {
+            let amount = partial ? (Decimal.input(quantity) ?? 0) : task.quantity
+            guard !partial || amount < task.quantity else { throw StockError.invalid }
+            return try ReleasePlan(task: task, amount: amount, day: day, materials: stock)
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text(task.name).font(.headline)
+                    LabeledContent("Остаток задания", value: "\(task.quantity.display) \(task.unit)")
+                    Toggle("Выпустить часть", isOn: $partial)
+                    if partial {
+                        TextField("Выпустить сейчас, \(task.unit)", text: $quantity).keyboardType(.decimalPad)
+                        DatePicker("Продолжить", selection: $day, displayedComponents: .date)
+                            .environment(\.timeZone, TimeZone(identifier: "Asia/Tashkent") ?? .current)
+                    }
+                }
+                switch preview {
+                case .failure(let error):
+                    Text(error.localizedDescription).foregroundStyle(.secondary)
+                case .success(let plan):
+                    Section("Результат") {
+                        LabeledContent("На склад", value: "\(plan.amount.display) \(task.unit)")
+                        if partial { LabeledContent("Останется", value: "\(plan.remaining.display) \(task.unit)") }
+                    }
+                    Section {
+                        ForEach(plan.lines) { row in
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(row.need.material).font(.headline)
+                                LabeledContent("Спишется", value: "\(row.used.display) \(row.need.unit)")
+                                    .foregroundStyle(Color.copper)
+                                LabeledContent("Останется", value: "\((row.available - row.used).display) \(row.need.unit)")
+                            }.monospacedDigit()
+                        }
+                    } header: { Text("Списание сырья") } footer: {
+                        Text("Сначала спишутся старые партии. Склад проверит остатки ещё раз.")
+                    }
+                    Button { confirmation = plan } label: {
+                        Text("Выпустить \(plan.amount.display) \(task.unit)").frame(maxWidth: .infinity)
+                    }.buttonStyle(.borderedProminent).controlSize(.large).disabled(store.busy)
+                }
+            }
+            .scrollContentBackground(.hidden).background(Backdrop())
+            .scrollDismissesKeyboard(.interactively)
+            .navigationTitle("Выпуск").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() } }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Готово") { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
+                }
+            }
+            .confirmationDialog("Подтвердить выпуск?", isPresented: Binding(
+                get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }
+            ), titleVisibility: .visible, presenting: confirmation) { plan in
+                Button("Выпустить \(plan.amount.display) \(task.unit)") {
+                    dismiss()
+                    Task { await store.issue(plan) }
+                }
+                Button("Отмена", role: .cancel) {}
+            } message: { plan in
+                Text(plan.remaining > 0 ? "Остаток \(plan.remaining.display) \(task.unit) на \(WarehouseDate.label(plan.day))" : "Задание будет завершено.")
+            }
+        }
+    }
+}

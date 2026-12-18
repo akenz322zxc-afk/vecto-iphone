@@ -1,0 +1,104 @@
+import Foundation
+import Security
+
+// Keep the warehouse session on this device. Passwords and verification codes never go into Keychain.
+enum SessionKey {
+    private static var query: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: "uz.vectoapp.warehouse.stable",
+         kSecAttrAccount as String: "active"]
+    }
+    static func read() -> String? {
+        var request = query
+        request[kSecReturnData as String] = true
+        var value: CFTypeRef?
+        guard SecItemCopyMatching(request as CFDictionary, &value) == errSecSuccess,
+              let data = value as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+    static func save(_ token: String) throws {
+        try clear()
+        var entry = query
+        entry[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        entry[kSecValueData as String] = Data(token.utf8)
+        guard SecItemAdd(entry as CFDictionary, nil) == errSecSuccess else { throw StockError.failed }
+    }
+    static func clear() throws {
+        let result = SecItemDelete(query as CFDictionary)
+        guard result == errSecSuccess || result == errSecItemNotFound else { throw StockError.failed }
+    }
+}
+
+private final class SameOrigin: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest,
+                    completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
+struct WarehouseAPI {
+    struct Login: Decodable {
+        let success: Bool
+        let token: String?
+        let mfaRequired: Bool?
+        let challenge: String?
+    }
+    private struct Receipt: Decodable { let success: Bool }
+    private static let connection: URLSession = {
+        let settings = URLSessionConfiguration.ephemeral
+        settings.urlCache = nil
+        settings.httpCookieStorage = nil
+        settings.timeoutIntervalForRequest = 25
+        return URLSession(configuration: settings, delegate: SameOrigin(), delegateQueue: nil)
+    }()
+
+    let token: String?
+    private func request<T: Decodable>(_ path: String, body: Data? = nil, operation: UUID? = nil) async throws -> T {
+        guard let url = URL(string: "https://sklad.vectoapp.uz/api/" + path) else { throw StockError.invalid }
+        var request = URLRequest(url: url)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        if let token { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
+        if let body {
+            request.httpMethod = "POST"
+            request.httpBody = body
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        if let operation { request.setValue(operation.uuidString, forHTTPHeaderField: "Idempotency-Key") }
+        let (data, response) = try await Self.connection.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw StockError.unavailable }
+        switch http.statusCode {
+        case 200...299: return try JSONDecoder().decode(T.self, from: data)
+        case 401: throw token == nil ? StockError.credentials : StockError.expired
+        case 403: throw StockError.forbidden
+        case 409: throw StockError.changed
+        case 400 where token == nil: throw StockError.credentials
+        default: throw StockError.failed
+        }
+    }
+    func signIn(username: String, password: String, company: String) async throws -> Login {
+        var fields = ["username": username, "password": password]
+        if !company.isEmpty { fields["company"] = company }
+        return try await request("auth/login", body: JSONEncoder().encode(fields))
+    }
+    func verify(challenge: String, code: String) async throws -> Login {
+        try await request("auth/login/mfa", body: JSONEncoder().encode(["challenge": challenge, "code": code]))
+    }
+    func signOut() async throws {
+        let _: Receipt = try await request("auth/logout", body: Data("{}".utf8))
+    }
+    func access() async throws -> Access { try await request("auth/access") }
+    func stock() async throws -> [Material] { try await request("materials") }
+    func purchases() async throws -> [Purchase] { try await request("supply-purchases") }
+    func production() async throws -> [Production] { try await request("production") }
+
+    func issue(_ plan: ReleasePlan) async throws {
+        let partial = plan.remaining > 0
+        let payload = partial ? try JSONEncoder().encode(plan.payload) : Data("{}".utf8)
+        let path = "production/" + plan.task.id + (partial ? "/partial" : "/complete")
+        let result: Receipt = try await request(path, body: payload, operation: UUID())
+        guard result.success else { throw StockError.failed }
+    }
+}

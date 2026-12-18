@@ -1,0 +1,44 @@
+name: VECTO iPhone
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: vecto-iphone
+  cancel-in-progress: false
+jobs:
+  package:
+    if: github.ref == 'refs/heads/main' && github.event.repository.private
+    runs-on: macos-15
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Test stock calculations
+        run: |
+          set -eu
+          xcodebuild -version
+          xcrun swiftc VECTO/Warehouse.swift Tests/main.swift -o "$RUNNER_TEMP/check"
+          "$RUNNER_TEMP/check"
+      - name: Build iPhone release for personal signing
+        run: |
+          set -eu
+          xcodebuild -project VECTO.xcodeproj -scheme VECTO -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/Build" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+          mkdir -p "$RUNNER_TEMP/Bundle/Payload"
+          cd "$RUNNER_TEMP/Bundle"
+          ditto "$RUNNER_TEMP/Build/Build/Products/Release-iphoneos/VECTO.app" Payload/VECTO.app
+          plutil -lint Payload/VECTO.app/Info.plist
+          lipo -verify_arch arm64 Payload/VECTO.app/VECTO
+          ditto -c -k --keepParent Payload VECTO.ipa
+          shasum -a 256 VECTO.ipa > VECTO.sha256
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: VECTO-iPhone
+          retention-days: 1
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/Bundle/VECTO.ipa
+            ${{ runner.temp }}/Bundle/VECTO.sha256
