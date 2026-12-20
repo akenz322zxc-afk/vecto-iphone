@@ -24,6 +24,8 @@ s=p.read_text().replace("if let data = store.data {","if let data = Optional(Wor
 s=s.replace("@State private var selected = SectionTab.overview", '@State private var selected = SectionTab(rawValue: ProcessInfo.processInfo.arguments.last ?? "") ?? .overview')
 s=s.replace("@State private var creation: NewRecord?", '@State private var creation: NewRecord? = NewRecord(rawValue: ProcessInfo.processInfo.arguments.last ?? "")')
 s=s.replace("@State private var actions = false", '@State private var actions = ProcessInfo.processInfo.arguments.last == "Действия"')
+s=s.replace(".environmentObject(store)", '.environmentObject(store).preferredColorScheme(ProcessInfo.processInfo.arguments.contains("preview-light") ? .light : .dark)')
+s=s.replace("@State private var job: Production?", '@State private var job: Production? = ProcessInfo.processInfo.arguments.last == "Выпуск" ? Workspace.Snapshot.sample.production.first : nil')
 assert "Optional(Workspace.Snapshot.sample)" in s
 p.write_text(s)
 PY
@@ -53,8 +55,8 @@ xcrun simctl bootstatus "$phone" -b
 xcrun simctl install "$phone" "$work/build/Build/Products/Debug-iphonesimulator/VECTO.app"
 for mode in dark light; do
     xcrun simctl ui "$phone" appearance "$mode"
-    for screen in Обзор Склад Закупки Производство Продукция Рецепты Продажи Контрагенты Действия Закупка; do
-        xcrun simctl launch --terminate-running-process "$phone" uz.vectoapp.warehouse "$screen"
+    for screen in Обзор Склад Закупки Производство Продукция Рецепты Продажи Контрагенты Действия Закупка Выпуск; do
+        xcrun simctl launch --terminate-running-process "$phone" uz.vectoapp.warehouse "preview-$mode" "$screen"
         if [ "$screen" = Обзор ]; then sleep 8; else sleep 3; fi
         xcrun simctl io "$phone" screenshot "$out/$mode-$screen.png"
     done

@@ -29,6 +29,14 @@ struct VectoApp: App {
 }
 
 extension Color {
+    static let stockOK = Color(uiColor: UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 0.44, green: 0.86, blue: 0.69, alpha: 1)
+            : UIColor(red: 0.04, green: 0.38, blue: 0.25, alpha: 1)
+    })
+    static let actionInk = Color(uiColor: UIColor { trait in
+        trait.userInterfaceStyle == .dark ? .black : .white
+    })
     static let copper = Color(uiColor: UIColor { trait in
         trait.userInterfaceStyle == .dark
             ? UIColor(red: 0.96, green: 0.65, blue: 0.42, alpha: 1)
@@ -77,7 +85,7 @@ extension View {
     @ViewBuilder func vectoAction() -> some View {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
-            self.buttonStyle(.glassProminent)
+            self.buttonStyle(.glassProminent).foregroundStyle(Color.actionInk)
         } else {
             self.buttonStyle(.borderedProminent)
         }
@@ -217,15 +225,18 @@ struct MainTabs: View {
         NavigationStack {
             ZStack {
                 Backdrop()
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 12) {
-                        if selected == .overview { overview }
-                        else { register }
-                    }.padding(.horizontal, 16).padding(.vertical, 12)
+                VStack(spacing: 0) {
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 12) {
+                            if selected == .overview { overview }
+                            else { register }
+                        }.padding(.horizontal, 16).padding(.vertical, 12)
+                    }
+                    .id(selected)
+                    .scrollDismissesKeyboard(.interactively)
+                    .refreshable { await store.refresh() }
+                    dock
                 }
-                .id(selected)
-                .scrollDismissesKeyboard(.interactively)
-                .refreshable { await store.refresh() }
             }
             .navigationTitle(selected == .overview ? "Обзор склада" : selected.rawValue)
             .navigationBarTitleDisplayMode(.inline)
@@ -241,7 +252,6 @@ struct MainTabs: View {
                     Button("Все разделы", systemImage: "person.crop.circle") { menu = true }
                 }
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) { dock }
             .sheet(isPresented: $menu) { sections }
             .sheet(isPresented: $actions, onDismiss: {
                 if let next = queuedCreation { queuedCreation = nil; creation = next }
@@ -321,7 +331,7 @@ struct MainTabs: View {
                 .frame(minWidth: 44, maxWidth: active || [.recipes, .products, .partners, .sales].contains(selected) ? .infinity : 44, minHeight: 44)
                 .contentShape(Capsule())
                 .background {
-                    if active { Capsule().fill(.primary).matchedGeometryEffect(id: "page", in: pill) }
+                    if active { Capsule().fill(Color(uiColor: .label)).matchedGeometryEffect(id: "page", in: pill) }
                 }
                 .overlay(alignment: .topTrailing) {
                     if count > 0 {
@@ -519,7 +529,7 @@ struct MainTabs: View {
                             .font(.headline.monospacedDigit())
                         Text(row.shipped ? "Отгружено · \(row.shippedDate.map(WarehouseDate.label) ?? "дата не указана")" :
                                 "К отгрузке · \(WarehouseDate.label(row.date))")
-                            .font(.subheadline).foregroundStyle(row.shipped ? Color.green : Color.copper)
+                            .font(.subheadline).foregroundStyle(row.shipped ? Color.stockOK : Color.copper)
                         if !row.shipped, let products = data.products {
                             if let plan = try? ShipmentPlan(sale: row, products: products) {
                                 Button { shipment = plan } label: {
@@ -654,9 +664,9 @@ struct MainTabs: View {
         Text("\(item.quantity.display) \(item.unit)").font(.title3.bold().monospacedDigit())
     }
     private func stockStatus(_ title: String, _ low: Bool) -> some View {
-        Text(title).font(.caption.bold()).foregroundStyle(low ? Color.orange : Color.green)
+        Text(title).font(.caption.bold()).foregroundStyle(low ? Color.copper : Color.stockOK)
             .padding(.horizontal, 9).padding(.vertical, 5)
-            .background((low ? Color.orange : Color.green).opacity(0.12), in: Capsule())
+            .background((low ? Color.copper : Color.stockOK).opacity(0.12), in: Capsule())
     }
 
     private func purchaseCard(_ row: Purchase) -> some View {
@@ -674,7 +684,7 @@ struct MainTabs: View {
                 .background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 14))
             Text(row.received ? "Принято · \(row.receivedDate.map(WarehouseDate.label) ?? "дата не указана")" :
                     "В пути · \(WarehouseDate.label(row.date))")
-                .font(.subheadline.weight(.medium)).foregroundStyle(row.received ? Color.green : Color.copper)
+                .font(.subheadline.weight(.medium)).foregroundStyle(row.received ? Color.stockOK : Color.copper)
             if row.canReceive {
                 Button { order = row } label: {
                     Label("Принять", systemImage: "checkmark").frame(maxWidth: .infinity, minHeight: 32)

@@ -11,7 +11,7 @@ struct ProductionCard: View {
                 Text(task.name).font(.headline)
                 Spacer()
                 Text(task.status == "completed" ? "Готово" : task.status == "pending" ? "В работе" : "Другое")
-                    .font(.caption.bold()).foregroundStyle(task.status == "completed" ? Color.green : Color.copper)
+                    .font(.caption.bold()).foregroundStyle(task.status == "completed" ? Color.stockOK : Color.copper)
                     .padding(.horizontal, 10).padding(.vertical, 6).background(.primary.opacity(0.06), in: Capsule())
                     .fixedSize(horizontal: true, vertical: false)
             }
