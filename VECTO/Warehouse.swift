@@ -1,6 +1,7 @@
 import Foundation
 
 struct Access: Decodable {
+    var role: String? = nil
     let sections: [String]
     let hiddenSections: [String]?
     func allows(_ section: String) -> Bool {
@@ -147,13 +148,20 @@ enum WarehouseDate {
         value.dateFormat = pattern
         return value
     }
-    static func key(_ date: Date) -> String { formatter("yyyy-MM-dd").string(from: date) }
+    private static let dayKey = formatter("yyyy-MM-dd")
+    private static let dateLabel = formatter("d MMM yyyy")
+    private static let timeLabel = formatter("d MMM · HH:mm")
+    private static let basic = ISO8601DateFormatter()
+    private static let fractional: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+    static func key(_ date: Date) -> String { dayKey.string(from: date) }
 
     static func instant(_ source: String) -> Date? {
-        let iso = ISO8601DateFormatter()
-        let basic = iso.date(from: source)
-        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return basic ?? iso.date(from: source)
+        guard source.count > 10 else { return nil }
+        return basic.date(from: source) ?? fractional.date(from: source)
     }
 
     static func eventDay(_ source: String) -> String {
@@ -163,23 +171,26 @@ enum WarehouseDate {
 
     static func label(_ source: String) -> String {
         if let date = instant(source) {
-            return formatter("d MMM · HH:mm").string(from: date)
+            return timeLabel.string(from: date)
         }
-        if let date = formatter("yyyy-MM-dd").date(from: String(source.prefix(10))) {
-            return formatter("d MMM yyyy").string(from: date)
+        if let date = dayKey.date(from: String(source.prefix(10))) {
+            return dateLabel.string(from: date)
         }
         return "—"
     }
 }
 
 extension Decimal {
-    var display: String {
+    private static let displayFormatter: NumberFormatter = {
         let f = NumberFormatter()
         f.locale = Locale(identifier: "ru_RU")
         f.numberStyle = .decimal
         f.maximumFractionDigits = 9
+        return f
+    }()
+    var display: String {
         let value = NSDecimalNumber(decimal: self)
-        return f.string(from: value) ?? value.stringValue
+        return Self.displayFormatter.string(from: value) ?? value.stringValue
     }
 
     static func input(_ value: String) -> Decimal? {
@@ -511,14 +522,6 @@ struct PurchaseAddition: Encodable {
     }
 }
 
-enum ERPAddress {
-    static let host = "sklad.vectoapp.uz"
-    static func allows(_ url: URL) -> Bool {
-        url.scheme?.lowercased() == "https" && url.host?.lowercased() == host &&
-        url.user == nil && url.password == nil && (url.port == nil || url.port == 443)
-    }
-}
-
 struct SavedList: Codable {
     let records: [RecordDraft]
     let uncertain: Bool
@@ -533,5 +536,60 @@ struct SavedList: Codable {
         _ = try DocumentBatch(records).summary(receipt)
         let failed = receipt.results.filter { !$0.ok }.map(\.index).sorted().map { records[$0] }
         return failed.isEmpty ? nil : try SavedList(records: failed)
+    }
+}
+
+struct TeamMessage: Decodable, Identifiable {
+    let id: Int64
+    let author_name: String?
+    let body: String
+    let created: String
+}
+
+struct StaffMember: Decodable, Identifiable {
+    let id: Int64
+    let username: String
+    let role: String
+    let disabled: Bool?
+    let deleted: Bool?
+}
+
+struct TillShift: Decodable {
+    struct Report: Decodable { let expectedCash: Decimal }
+    let id: String
+    let report: Report
+}
+
+struct TillReceipt: Encodable {
+    struct Line: Encodable, Identifiable {
+        let itemId: String
+        let quantity: Decimal
+        let price: Decimal
+        var id: String { itemId }
+    }
+    struct Payment: Encodable {
+        let method: String
+        let amount: Decimal
+    }
+    let opId = UUID()
+    let warehouseId = "main"
+    let lines: [Line]
+    let payments: [Payment]
+    var total: Decimal { lines.reduce(0) { $0 + $1.quantity * $1.price } }
+
+    init(lines: [Line], method: String, stock: [Material]) throws {
+        guard !lines.isEmpty, ["cash","card","transfer"].contains(method),
+              Set(lines.map(\.itemId)).count == lines.count else { throw StockError.invalid }
+        var sum = Decimal.zero
+        for line in lines {
+            let match = stock.filter { $0.itemId == line.itemId }
+            guard !line.itemId.isEmpty, match.count == 1, let row = match.first,
+                  row.price == line.price, line.quantity > 0, line.price > 0, line.quantity <= row.quantity
+            else { throw StockError.changed }
+            sum += line.quantity * line.price
+        }
+        guard sum > 0, sum <= Decimal(9_007_199_254_740_991) else { throw StockError.invalid }
+        self.lines = lines
+        payments = [Payment(method: method, amount: sum)]
     }
 }

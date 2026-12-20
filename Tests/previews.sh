@@ -30,6 +30,20 @@ s=s.replace("@State private var restored = false", "@State private var restored 
 s=s.replace('private var name = ""', 'private var name = ProcessInfo.processInfo.arguments.last == "Задание" ? "Хлеб белый" : ""')
 s=s.replace('private var quantity = ""', 'private var quantity = ProcessInfo.processInfo.arguments.last == "Задание" ? "10" : ""')
 s=s.replace('@State private var menu = false', '@State private var menu = ProcessInfo.processInfo.arguments.last == "Меню"')
+s=s.replace("MainTabs(data: data)", """Group {
+                        switch ProcessInfo.processInfo.arguments.last {
+                        case "Касса": NavigationStack { TillView(currency: "UZS") }
+                        case "Чат": NavigationStack { ChatView() }
+                        case "Сотрудники": NavigationStack { StaffView() }
+                        default: MainTabs(data: data)
+                        }
+                    }""")
+s=s.replace("@State private var ready = false", "@State private var ready = true")
+s=s.replace("@State private var shift: TillShift?", '@State private var shift: TillShift? = TillShift(id: "demo", report: TillShift.Report(expectedCash: 10000))')
+s=s.replace("@State private var stock: [Material] = []", '@State private var stock: [Material] = [Material(itemId: "1", name: "Хлеб белый", unit: "шт", quantity: 12, price: 6000)]')
+s=s.replace("@State private var lines: [TillReceipt.Line] = []", '@State private var lines: [TillReceipt.Line] = [.init(itemId: "1", quantity: 2, price: 6000)]')
+s=s.replace("@State private var rows: [StaffMember] = []", '@State private var rows: [StaffMember] = [.init(id: 1, username: "Менеджер", role: "manager", disabled: false, deleted: false)]')
+s=s.replace("@State private var rows: [TeamMessage] = []", '@State private var rows: [TeamMessage] = [.init(id: 1, author_name: "Анна", body: "Поставка принята. Сверьте остатки.", created: "2026-12-18T10:30:00Z")]')
 assert "Optional(Workspace.Snapshot.sample)" in s
 p.write_text(s)
 PY
@@ -59,7 +73,7 @@ xcrun simctl bootstatus "$phone" -b
 xcrun simctl install "$phone" "$work/build/Build/Products/Debug-iphonesimulator/VECTO.app"
 for mode in dark light; do
     xcrun simctl ui "$phone" appearance "$mode"
-    for screen in Обзор Склад Закупки Производство Продукция Рецепты Продажи Контрагенты Действия Закупка Выпуск Меню Задание; do
+    for screen in Обзор Склад Закупки Производство Продукция Рецепты Продажи Контрагенты Действия Закупка Выпуск Меню Задание Касса Чат Сотрудники; do
         xcrun simctl launch --terminate-running-process "$phone" uz.vectoapp.warehouse "preview-$mode" "$screen"
         if [ "$screen" = Обзор ]; then sleep 8; else sleep 3; fi
         xcrun simctl io "$phone" screenshot "$out/$mode-$screen.png"

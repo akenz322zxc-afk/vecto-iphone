@@ -155,8 +155,13 @@ precondition(reopened.uncertain && reopened.records.first?.operation == alternat
 precondition(reopened.records.first?.replacements[0] == rye.name)
 let rejected = try SavedList(records: hundred.records).remaining(after: .init(results: results))
 precondition(rejected?.records.count == 1 && rejected?.records.first?.operation == hundred.records[42].operation)
-precondition(ERPAddress.allows(URL(string: "https://sklad.vectoapp.uz/#/dashboard")!))
-for url in ["http://sklad.vectoapp.uz","https://other.invalid","https://sklad.vectoapp.uz:8443","https://sklad.vectoapp.uz.invalid/"] {
-    precondition(!ERPAddress.allows(URL(string: url)!))
-}
-print("Substitution, draft recovery and ERP origin checks passed")
+print("Substitution and draft recovery checks passed")
+
+let biscuit = Material(itemId: "p1", name: "Кекс", unit: "шт", quantity: 10, price: 1200)
+let tillLine = TillReceipt.Line(itemId: "p1", quantity: 2, price: 1200)
+let till = try TillReceipt(lines: [tillLine], method: "card", stock: [biscuit])
+precondition(till.total == 2400 && till.payments.first?.amount == till.total)
+precondition((try? TillReceipt(lines: [tillLine, tillLine], method: "cash", stock: [biscuit])) == nil)
+precondition((try? TillReceipt(lines: [tillLine], method: "cash", stock: [])) == nil)
+precondition((try? TillReceipt(lines: [tillLine], method: "invalid", stock: [biscuit])) == nil)
+print("Checkout checks passed")

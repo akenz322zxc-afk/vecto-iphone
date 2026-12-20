@@ -189,3 +189,79 @@ enum LocalLists {
         for kind in [NewRecord.purchase, .production, .sale] { try? write(nil, kind: kind, token: token) }
     }
 }
+
+extension WarehouseAPI {
+    private struct EventTicket: Decodable { let ticket: String }
+    func events() async throws -> URLSession.AsyncBytes {
+        let key: EventTicket = try await request("auth/events-ticket", body: Data("{}".utf8))
+        var parts = URLComponents(string: "https://sklad.vectoapp.uz/api/events")
+        parts?.queryItems = [URLQueryItem(name: "ticket", value: key.ticket)]
+        guard let url = parts?.url else { throw StockError.unavailable }
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 65)
+        req.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+        let (bytes, response) = try await Self.connection.bytes(for: req)
+        guard (response as? HTTPURLResponse)?.statusCode == 200, response.mimeType == "text/event-stream"
+        else { bytes.task.cancel(); throw StockError.unavailable }
+        return bytes
+    }
+
+    func messages() async throws -> [TeamMessage] { try await request("team/chat") }
+    func sendMessage(_ body: String) async throws -> TeamMessage {
+        try await request("team/chat", body: JSONEncoder().encode(["body":body]), operation: UUID())
+    }
+    func staff() async throws -> [StaffMember] { try await request("users") }
+    func setDisabled(_ member: StaffMember) async throws {
+        let list = try await staff()
+        guard let fresh = list.first(where: { $0.id == member.id }), fresh.username == member.username,
+              fresh.role == member.role, fresh.disabled == member.disabled, fresh.deleted != true else { throw StockError.changed }
+        let reply: Receipt = try await request("users/\(member.id)/disabled",
+            body: JSONEncoder().encode(["disabled":member.disabled != true]), operation: UUID(), method: "PUT")
+        guard reply.success else { throw StockError.failed }
+    }
+
+    func tillStock() async throws -> [Material] {
+        struct Level: Decodable {
+            let itemId: String
+            let collection: String
+            let name: String
+            let quantity: Decimal
+            let unit: String
+        }
+        let levels: [Level] = try await request("warehouses/stock?warehouse=main")
+        let catalog = Dictionary(grouping: try await products(), by: \.name)
+        return levels.compactMap { row in
+            guard row.collection == "products", let matches = catalog[row.name], matches.count == 1,
+                  let product = matches.first, product.unit == row.unit else { return nil }
+            return Material(itemId: row.itemId, name: row.name, unit: row.unit, quantity: row.quantity, price: product.price)
+        }
+    }
+
+    func currentShift() async throws -> TillShift? { try await request("pos/shifts/current") }
+    private struct Opened: Decodable { let id: String }
+    func changeShift(_ shift: TillShift?, cash: Decimal) async throws {
+        guard cash >= 0 else { throw StockError.invalid }
+        let fresh = try await currentShift()
+        guard fresh?.id == shift?.id, fresh?.report.expectedCash == shift?.report.expectedCash else { throw StockError.changed }
+        if let shift {
+            guard UUID(uuidString: shift.id) != nil else { throw StockError.invalid }
+            let _: TillShift.Report = try await request("pos/shifts/\(shift.id)/close",
+                body: JSONEncoder().encode(["countedCash":cash]), operation: UUID())
+        } else {
+            let _: Opened = try await request("pos/shifts", body: JSONEncoder().encode(["openingCash":cash]), operation: UUID())
+        }
+    }
+
+    private struct Paid: Decodable {
+        let id: UUID
+        let status: String?
+        let total: Decimal?
+        let repeated: Bool?
+    }
+    func pay(_ receipt: TillReceipt, shift: TillShift) async throws {
+        guard try await currentShift()?.id == shift.id, let payment = receipt.payments.first else { throw StockError.changed }
+        let products = try await tillStock()
+        _ = try TillReceipt(lines: receipt.lines, method: payment.method, stock: products)
+        let reply: Paid = try await request("pos/receipts", body: JSONEncoder().encode(receipt), operation: receipt.opId)
+        guard reply.id == receipt.opId, reply.status == "paid", reply.total == receipt.total else { throw StockError.failed }
+    }
+}

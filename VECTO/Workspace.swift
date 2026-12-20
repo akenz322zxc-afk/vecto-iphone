@@ -30,11 +30,75 @@ final class Workspace: ObservableObject {
     @Published private(set) var busy = false
     @Published private(set) var locked = SessionKey.read() != nil
     @Published var alert: String?
+    @Published private(set) var stale = false
+    @Published private(set) var pulse = 0
+    private var loading = false
+    @Published private(set) var chatPulse = 0
+    private var scheduled: Task<Void, Never>?
+    private var needsStock = false
+    private var needsChat = false
+
+    private func schedule(chat: Bool) {
+        if chat { needsChat = true } else { needsStock = true }
+        guard scheduled == nil else { return }
+        scheduled = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(180))
+            guard let self, !Task.isCancelled else { return }
+            scheduled = nil
+            if needsChat { needsChat = false; chatPulse &+= 1 }
+            guard needsStock else { return }
+            if busy || loading { schedule(chat: false); return }
+            needsStock = false
+            await reconcile()
+        }
+    }
     private var token: String?
+    var sessionAPI: WarehouseAPI? { token.map { WarehouseAPI(token: $0) } }
+
+    // Coalesce refreshes. An event never acknowledges or replays a write.
+    func follow() async {
+        guard let api = sessionAPI else { return }
+        let stamp = generation
+        while !Task.isCancelled && generation == stamp {
+            do {
+                let bytes = try await api.events()
+                defer { bytes.task.cancel() }
+                for try await line in bytes.lines {
+                    guard !Task.isCancelled, generation == stamp else { return }
+                    guard line.hasPrefix("data:") || line.hasPrefix(": connected") else { continue }
+                    schedule(chat: line.contains("\"chat\""))
+                }
+            } catch {
+                guard !Task.isCancelled && generation == stamp else { return }
+                if case StockError.expired = error { handle(error); return }
+            }
+            try? await Task.sleep(for: .seconds(10))
+            if !Task.isCancelled && generation == stamp { await reconcile() }
+        }
+    }
+
+    func reconcile() async {
+        guard !busy, !loading, data != nil, !Task.isCancelled else { return }
+        let stamp = generation
+        loading = true
+        defer { loading = false }
+        do {
+            try await load()
+            if generation == stamp { pulse &+= 1; chatPulse &+= 1 }
+        } catch {
+            guard stamp == generation, !Task.isCancelled else { return }
+            if case StockError.expired = error { handle(error) }
+            else if case StockError.forbidden = error { handle(error) }
+            else { stale = true }
+        }
+    }
+
     private var generation = UUID()
+    private var loadID = UUID()
 
     func login(name: String, password: String, company: String, code: String) async {
         guard !busy, token == nil else { return }
+        loadID = UUID()
         busy = true
         defer { busy = false }
         let api = WarehouseAPI(token: nil)
@@ -64,6 +128,10 @@ final class Workspace: ObservableObject {
 
     func lock() {
         generation = UUID()
+        scheduled?.cancel()
+        scheduled = nil
+        needsStock = false
+        needsChat = false
         challenge = nil
         if token != nil || data != nil {
             token = nil
@@ -75,6 +143,7 @@ final class Workspace: ObservableObject {
 
     func unlock() async {
         guard !busy else { return }
+        loadID = UUID()
         busy = true
         defer { busy = false }
         let stamp = generation
@@ -94,6 +163,7 @@ final class Workspace: ObservableObject {
 
     func logout() async {
         guard !busy else { return }
+        loadID = UUID()
         busy = true
         defer { busy = false }
         let session = token ?? SessionKey.read()
@@ -122,6 +192,8 @@ final class Workspace: ObservableObject {
 
     private func load() async throws {
         guard let token else { throw StockError.expired }
+        let attempt = UUID()
+        loadID = attempt
         let stamp = generation
         let api = WarehouseAPI(token: token)
         let access = try await api.access()
@@ -135,19 +207,12 @@ final class Workspace: ObservableObject {
         async let sales: [Sale]? = access.allows("sales") ? (try? api.sales()) : nil
         let snapshot = try await Snapshot(access: access, stock: stock, purchases: orders, production: jobs,
                                           products: products, partners: partners, settings: settings, recipes: recipes, sales: sales)
-        guard stamp == generation else { return }
+        guard stamp == generation, attempt == loadID else { return }
+        stale = false
         data = snapshot
     }
 
-    func refresh() async {
-        guard !busy, token != nil else { return }
-        busy = true
-        defer { busy = false }
-        let stamp = generation
-        do { try await load() }
-        catch { if stamp == generation { handle(error) } }
-    }
-
+    func refresh() async { await reconcile() }
 
     func savedList(_ kind: NewRecord) throws -> SavedList? {
         guard let token, data?.access.allows(kind.permission) == true else { throw StockError.forbidden }
@@ -164,6 +229,7 @@ final class Workspace: ObservableObject {
         guard !busy, let token, data?.access.allows(draft.kind.permission) == true else { return }
         let api = WarehouseAPI(token: token)
         let stamp = generation
+        loadID = UUID()
         busy = true
         defer { busy = false }
         var sent = false
@@ -227,6 +293,7 @@ final class Workspace: ObservableObject {
         guard !busy, let token, data?.access.allows("purchases") == true else { return }
         let api = WarehouseAPI(token: token)
         let stamp = generation
+        loadID = UUID()
         busy = true
         defer { busy = false }
         var sent = false
@@ -265,6 +332,7 @@ final class Workspace: ObservableObject {
     func ship(_ plan: ShipmentPlan) async {
         guard !busy, let token, let access = data?.access,
               access.allows("sales"), access.allows("products") else { return }
+        loadID = UUID()
         busy = true
         defer { busy = false }
         let stamp = generation
@@ -300,6 +368,7 @@ final class Workspace: ObservableObject {
 
     func issue(_ plan: ReleasePlan) async {
         guard !busy, let token else { return }
+        loadID = UUID()
         busy = true
         defer { busy = false }
         let api = WarehouseAPI(token: token)

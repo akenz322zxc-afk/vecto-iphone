@@ -1,12 +1,9 @@
 import SwiftUI
-import WebKit
-import LocalAuthentication
 
 @main
 @MainActor
 struct VectoApp: App {
     @StateObject private var store = Workspace()
-    @State private var fullERP = false
     @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
@@ -14,14 +11,17 @@ struct VectoApp: App {
             Group {
                 if let data = store.data {
                     MainTabs(data: data)
+                        .task { await store.follow() }
+                        .task {
+                            while !Task.isCancelled {
+                                try? await Task.sleep(for: .seconds(45))
+                                if !Task.isCancelled { await store.reconcile() }
+                            }
+                        }
                 } else {
                     SignInView()
                 }
             }
-            .environment(\.openFullERP, { fullERP = true })
-            .fullScreenCover(isPresented: $fullERP, onDismiss: {
-                Task { await store.refresh() }
-            }) { FullERPView() }
             .environmentObject(store)
             .tint(Color.copper)
             .overlay { if phase != .active { Color(uiColor: .systemBackground).ignoresSafeArea() } }
@@ -108,34 +108,6 @@ extension View {
     }
 }
 
-private struct ERPAction: EnvironmentKey {
-    static let defaultValue: () -> Void = {}
-}
-
-private extension EnvironmentValues {
-    var openFullERP: () -> Void {
-        get { self[ERPAction.self] }
-        set { self[ERPAction.self] = newValue }
-    }
-}
-
-private struct FullERPLink: View {
-    @Environment(\.openFullERP) private var open
-    var body: some View {
-        Button(action: open) {
-            HStack(spacing: 12) {
-                Image(systemName: "square.grid.2x2.fill").foregroundStyle(Color.copper)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Полная версия VECTO").font(.headline)
-                    Text("Касса, чат и управление · отдельный вход").font(.footnote).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Image(systemName: "chevron.right").foregroundStyle(.secondary)
-            }.frame(minHeight: 48).contentShape(Rectangle())
-        }.buttonStyle(.plain)
-    }
-}
-
 struct SignInView: View {
     @EnvironmentObject private var store: Workspace
     @State private var company = ""
@@ -187,7 +159,6 @@ struct SignInView: View {
                         .disabled(store.challenge == nil ? name.isEmpty || password.isEmpty : code.isEmpty)
                         if store.challenge != nil { Button("Назад ко входу") { store.lock() } }
                     }
-                    if store.challenge == nil { FullERPLink().panel() }
                     if store.busy { ProgressView().frame(maxWidth: .infinity) }
                     Label("sklad.vectoapp.uz", systemImage: "lock.shield").font(.footnote).foregroundStyle(.secondary)
                 }
@@ -228,8 +199,6 @@ struct MainTabs: View {
     @State private var exit = false
     @State private var actions = false
     @State private var menu = false
-    @Environment(\.openFullERP) private var openFullERP
-    @State private var showERP = false
     @State private var filter = Filter.all
     @State private var query = ""
     @State private var job: Production?
@@ -264,6 +233,10 @@ struct MainTabs: View {
             ZStack {
                 Backdrop()
                 VStack(spacing: 0) {
+                    if store.stale {
+                        Label("Нет связи · данные могут быть устаревшими", systemImage: "wifi.slash")
+                            .font(.footnote).foregroundStyle(Color.copper)
+                    }
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 12) {
                             if selected == .overview { overview }
@@ -290,9 +263,7 @@ struct MainTabs: View {
                     Button("Все разделы", systemImage: "person.crop.circle") { menu = true }
                 }
             }
-            .sheet(isPresented: $menu, onDismiss: {
-                if showERP { showERP = false; openFullERP() }
-            }) { sections }
+            .sheet(isPresented: $menu) { sections }
             .sheet(isPresented: $actions, onDismiss: {
                 if let next = queuedCreation { queuedCreation = nil; creation = next }
             }) { shortcuts }
@@ -410,15 +381,19 @@ struct MainTabs: View {
                         }
                     }
                 }
-                Section {
-                    FullERPLink().environment(\.openFullERP, { showERP = true; menu = false })
-                        .disabled(store.busy)
+                Section("Рабочее место") {
+                    if data.access.allows("sales") && data.access.allows("products") && data.access.allows("materials") {
+                        NavigationLink { TillView(currency: data.currency) } label: { Label("Касса", systemImage: "creditcard") }
+                    }
+                    if data.access.hiddenSections?.contains("chat") != true {
+                        NavigationLink { ChatView() } label: { Label("Чат команды", systemImage: "bubble.left.and.bubble.right") }
+                    }
+                    if data.access.role == "admin" {
+                        NavigationLink { StaffView() } label: { Label("Сотрудники", systemImage: "person.2.badge.gearshape") }
+                    }
                 }
                 Section("Приложение") {
                     LabeledContent("Версия", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—")
-                    if let url = URL(string: "https://github.com/akenz322zxc-afk/vecto-iphone/releases") {
-                        Link("Выпуски iPhone в GitHub", destination: url)
-                    }
                 }
                 Section {
                     Button("Выйти из аккаунта", role: .destructive) { exit = true }
@@ -1099,129 +1074,268 @@ private struct MovementView: View {
     }
 }
 
-// A separate in-memory website session. No native bearer, injected JavaScript or password bridge.
-private struct FullERPView: View {
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.scenePhase) private var phase
-    @StateObject private var session = ERPBrowser()
-    @State private var locked = false
-    @State private var closing = false
-    @State private var authenticating = false
+private struct ChatView: View {
+    @EnvironmentObject private var store: Workspace
+    @State private var rows: [TeamMessage] = []
+    @State private var message = ""
+    @State private var sending = false
+    @State private var error = ""
+    @State private var uncertain = false
 
     var body: some View {
-        NavigationStack {
-            ZStack {
-                ERPContent(session: session)
-                    .opacity(locked || phase != .active ? 0 : 1)
-                    .allowsHitTesting(!locked && phase == .active)
-                    .accessibilityHidden(locked || phase != .active)
-                if locked || phase != .active {
-                    Backdrop()
-                    if phase == .active {
-                        Button("Продолжить работу", systemImage: "lock.open") {
-                            Task { await unlock() }
-                        }.vectoAction().disabled(authenticating)
+        VStack(spacing: 10) {
+            if !error.isEmpty { Text(error).font(.footnote).foregroundStyle(Color.copper) }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 10) {
+                        ForEach(rows) { row in
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack {
+                                    Text(row.author_name ?? "Сотрудник").bold().foregroundStyle(Color.copper)
+                                    Spacer()
+                                    Text(WarehouseDate.label(row.created)).foregroundStyle(.secondary)
+                                }.font(.footnote)
+                                Text(row.body).textSelection(.enabled)
+                            }.panel().id(row.id)
+                        }
+                    }.padding(.horizontal)
+                }.refreshable { await fetch() }
+                    .onChange(of: rows.last?.id) { before, after in
+                        if let after, before == nil || sending { proxy.scrollTo(after, anchor: .bottom) }
                     }
-                } else if session.failed {
-                    Backdrop()
-                    ContentUnavailableView {
-                        Label("Нет связи с VECTO", systemImage: "wifi.exclamationmark")
-                    } description: {
-                        Text("После входа проверьте последние операции перед повторной отправкой.")
-                    } actions: {
-                        Button("Открыть заново") { session.start() }.vectoAction()
-                    }
-                } else if session.loading { ProgressView().padding().background(.regularMaterial, in: Circle()) }
             }
-            .navigationTitle("VECTO · ERP").navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Закрыть") { closing = true }
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    Button("Назад", systemImage: "chevron.backward") { session.web.goBack() }
-                        .disabled(locked || !session.canGoBack)
-                }
+            if uncertain {
+                Button("Я сверил сообщения") { uncertain = false; error = "" }
             }
-            .confirmationDialog("Закрыть полную версию?", isPresented: $closing, titleVisibility: .visible) {
-                Button("Закрыть", role: .destructive) { session.web.stopLoading(); dismiss() }
-            } message: {
-                Text("Вход в полную версию и несохранённые изменения на этом устройстве не сохранятся.")
-            }
-            .onChange(of: phase) { _, next in
-                if next == .background { locked = true }
-            }
-        }.interactiveDismissDisabled()
+            HStack {
+                TextField("Сообщение в общий чат", text: $message, axis: .vertical)
+                    .lineLimit(1...4).padding(12).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+                    .disabled(sending)
+                Button { Task { await send() } } label: {
+                    Image(systemName: "arrow.up").frame(width: 32, height: 34)
+                }.accessibilityLabel("Отправить").vectoAction()
+                    .disabled(sending || uncertain || clean.isEmpty || clean.count > 2000)
+            }.padding(.horizontal).padding(.bottom, 8)
+        }.background(Backdrop()).navigationTitle("Общий чат").navigationBarTitleDisplayMode(.inline)
+            .task(id: store.chatPulse) { await fetch() }
     }
-
-    private func unlock() async {
-        guard !authenticating else { return }
-        authenticating = true
-        defer { authenticating = false }
-        let success = try? await LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Открыть полную версию VECTO")
-        if success == true && phase != .background { locked = false }
+    private var clean: String { message.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private func fetch() async {
+        guard let api = store.sessionAPI else { return }
+        do {
+            let latest = try await api.messages()
+            if !Task.isCancelled { rows = latest; if !uncertain { error = "" } }
+        } catch { if !Task.isCancelled { self.error = "Чат недоступен. Проверьте связь и настройки команды." } }
+    }
+    private func send() async {
+        guard !sending, !uncertain, let api = store.sessionAPI else { return }
+        sending = true
+        defer { sending = false }
+        do {
+            let sent = try await api.sendMessage(clean)
+            if !rows.contains(where: { $0.id == sent.id }) { rows.append(sent) }
+            message = ""
+            error = ""
+        } catch {
+            uncertain = true
+            await fetch()
+            self.error = "Проверьте чат перед повторной отправкой."
+        }
     }
 }
 
-@MainActor
-private final class ERPBrowser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate {
-    let web: WKWebView
-    @Published var failed = false
-    @Published var loading = true
-    @Published var canGoBack = false
+private struct StaffView: View {
+    @EnvironmentObject private var store: Workspace
+    @State private var rows: [StaffMember] = []
+    @State private var selected: StaffMember?
+    @State private var query = ""
+    @State private var status = ""
+    @State private var working = false
 
-    override init() {
-        let config = WKWebViewConfiguration()
-        config.websiteDataStore = .nonPersistent()
-        web = WKWebView(frame: .zero, configuration: config)
-        super.init()
-        web.navigationDelegate = self
-        web.uiDelegate = self
-        web.allowsBackForwardNavigationGestures = true
-        web.isOpaque = false
-        start()
+    var body: some View {
+        List {
+            if !status.isEmpty { Text(status).font(.footnote).foregroundStyle(Color.copper) }
+            ForEach(rows.filter { query.isEmpty || $0.username.localizedStandardContains(query) }) { person in
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(person.username).font(.headline)
+                    Text(person.role + (person.disabled == true ? " · Доступ закрыт" : " · Активен")).font(.footnote)
+                    Button(person.disabled == true ? "Вернуть доступ" : "Закрыть доступ") {
+                        selected = person
+                    }.buttonStyle(.bordered).disabled(working)
+                }.padding(.vertical, 6)
+            }
+        }.scrollContentBackground(.hidden).background(Backdrop()).navigationTitle("Сотрудники")
+            .searchable(text: $query, prompt: "Логин")
+            .task(id: store.pulse) { await fetch() }.refreshable { await fetch() }
+            .confirmationDialog("Изменить доступ сотрудника?", isPresented: Binding(
+                get: { selected != nil }, set: { if !$0 { selected = nil } }
+            ), titleVisibility: .visible, presenting: selected) { person in
+                Button(person.disabled == true ? "Вернуть доступ" : "Закрыть доступ", role: .destructive) {
+                    Task { await update(person) }
+                }
+            } message: { person in
+                Text(person.username + (person.disabled == true ? "" : " · Активные сеансы будут завершены."))
+            }
     }
-
-    func start() {
-        guard let url = URL(string: "https://\(ERPAddress.host)/#/dashboard") else { return }
-        failed = false
-        loading = true
-        web.load(URLRequest(url: url, timeoutInterval: 30))
+    private func fetch() async {
+        guard let api = store.sessionAPI else { return }
+        do {
+            let accounts = try await api.staff()
+            if !Task.isCancelled { rows = accounts.filter { $0.deleted != true } }
+        } catch { if !Task.isCancelled { rows = []; status = "Список сотрудников недоступен" } }
     }
-
-    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
-                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        guard let url = action.request.url, ERPAddress.allows(url) else {
-            decisionHandler(.cancel)
-            return
-        }
-        if action.targetFrame == nil {
-            decisionHandler(.cancel)
-            if action.request.httpMethod == "GET" { webView.load(action.request) }
-            return
-        }
-        decisionHandler(.allow)
+    private func update(_ person: StaffMember) async {
+        guard !working, let api = store.sessionAPI else { return }
+        working = true
+        defer { working = false }
+        do { try await api.setDisabled(person); status = "Доступ изменён" }
+        catch { status = "Изменение не подтверждено. Сверьте статус." }
+        await fetch()
     }
-
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        loading = false
-        failed = false
-        canGoBack = webView.canGoBack
-    }
-
-    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        if (error as NSError).code != NSURLErrorCancelled { failed = true; loading = false }
-    }
-
-    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        self.webView(webView, didFail: navigation, withError: error)
-    }
-
-    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { failed = true; loading = false }
 }
 
-private struct ERPContent: UIViewRepresentable {
-    let session: ERPBrowser
-    func makeUIView(context: Context) -> WKWebView { session.web }
-    func updateUIView(_ uiView: WKWebView, context: Context) {}
+private struct TillView: View {
+    @EnvironmentObject private var store: Workspace
+    let currency: String
+    @State private var stock: [Material] = []
+    @State private var shift: TillShift?
+    @State private var cash = ""
+    @State private var lines: [TillReceipt.Line] = []
+    @State private var selected = ""
+    @State private var quantity = "1"
+    @State private var method = "cash"
+    @State private var status = ""
+    @State private var ready = false
+    @State private var working = false
+    @State private var change = false
+    @State private var pay = false
+    @State private var uncertain: TillReceipt?
+    @State private var version = UUID()
+
+    private var item: Material? { stock.first { $0.name == selected } }
+    private var receipt: TillReceipt? { try? TillReceipt(lines: lines, method: method, stock: stock) }
+    private var payable: Bool { ready && shift != nil && !working && !currency.isEmpty }
+    private var nextLine: TillReceipt.Line? {
+        guard let row = item, let id = row.itemId, let price = row.price, price > 0,
+              let qty = Decimal.input(quantity), qty > 0, qty <= row.quantity else { return nil }
+        return TillReceipt.Line(itemId: id, quantity: qty, price: price)
+    }
+
+    var body: some View {
+        Form {
+            if !status.isEmpty { Text(status).foregroundStyle(Color.copper) }
+            if let pending = uncertain {
+                Section("Нет подтверждения оплаты") {
+                    Text("Проверьте чек в истории кассы перед новой оплатой.")
+                    Text(pending.opId.uuidString).font(.caption.monospaced()).textSelection(.enabled)
+                    Button("Сверено · очистить чек") { uncertain = nil; lines = []; status = "" }
+                }
+            } else if ready {
+                if shift != nil { order }
+                Section(shift == nil ? "Основной склад · новая смена" : "Основной склад · смена открыта") {
+                    if let shift {
+                        LabeledContent("Расчётная наличность", value: "\(shift.report.expectedCash.display) \(currency)")
+                    }
+                    TextField("Наличные в кассе", text: $cash).keyboardType(.decimalPad)
+                    Button(shift == nil ? "Открыть смену" : "Закрыть смену") { change = true }
+                        .disabled(Decimal.input(cash) == nil || working || !lines.isEmpty)
+                        .confirmationDialog("Подтвердить сумму в кассе?", isPresented: $change, titleVisibility: .visible) {
+                            Button(shift == nil ? "Открыть смену" : "Закрыть смену", role: .destructive) {
+                                Task { await changeShift() }
+                            }
+                        } message: { Text("\(cash) \(currency)") }
+                }
+            } else if status.isEmpty { ProgressView() }
+        }
+        .disabled(working)
+        .scrollContentBackground(.hidden).background(Backdrop()).navigationTitle("Касса")
+        .scrollDismissesKeyboard(.interactively)
+        .task(id: store.pulse) { if !working { await fetch() } }
+        .refreshable { if !working { await fetch() } }
+    }
+
+    @ViewBuilder private var order: some View {
+        Section("Чек · готовая продукция") {
+            NavigationLink {
+                DocumentChoices(title: "Продукция", values: Array(Set(stock.filter { $0.quantity > 0 }.map(\.name))).sorted(), selection: $selected)
+            } label: { LabeledContent("Позиция", value: selected.isEmpty ? "Выбрать" : selected) }
+            if let item {
+                Text("Остаток \(item.quantity.display) \(item.unit)").font(.footnote)
+                TextField("Количество, \(item.unit)", text: $quantity).keyboardType(.decimalPad)
+                if let nextLine {
+                    Button("Добавить · \((nextLine.quantity * nextLine.price).display) \(currency)") {
+                        lines.append(nextLine)
+                        selected = ""
+                        quantity = "1"
+                    }.disabled(lines.contains { $0.itemId == nextLine.itemId })
+                } else { Text("Проверьте цену продажи и остаток").foregroundStyle(Color.copper) }
+            }
+            ForEach(lines) { line in
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(stock.first { $0.itemId == line.itemId }?.name ?? "Позиция недоступна").font(.headline)
+                    Text("\(line.quantity.display) × \(line.price.display) · \((line.quantity * line.price).display) \(currency)")
+                        .font(.subheadline.monospacedDigit())
+                }
+            }.onDelete { lines.remove(atOffsets: $0) }
+        }
+        if let receipt {
+            Section {
+                Picker("Оплата", selection: $method) {
+                    Text("Наличные").tag("cash")
+                    Text("Карта").tag("card")
+                    Text("Перевод").tag("transfer")
+                }.pickerStyle(.segmented)
+                Button { pay = true } label: {
+                    Text("Провести · \(receipt.total.display) \(currency)").frame(maxWidth: .infinity)
+                }.vectoAction().controlSize(.large).disabled(!payable || !selected.isEmpty)
+                    .confirmationDialog("Оплата получена?", isPresented: $pay, titleVisibility: .visible) {
+                        Button("Провести чек") { Task { await checkout(receipt) } }
+                    } message: { Text("\(receipt.total.display) \(currency) · спишется со склада") }
+            }
+        } else if !lines.isEmpty { Text("Остатки или цены изменились. Проверьте строки чека.") }
+    }
+
+    private func fetch() async {
+        guard let api = store.sessionAPI else { return }
+        let key = UUID()
+        version = key
+        do {
+            let fresh = try await api.currentShift()
+            let catalog = try await api.tillStock()
+            guard version == key, !Task.isCancelled else { return }
+            if fresh?.id != shift?.id { cash = ""; change = false; pay = false; lines = [] }
+            shift = fresh
+            stock = catalog
+            ready = true
+        } catch {
+            guard version == key, !Task.isCancelled else { return }
+            ready = false
+            status = "Касса недоступна. Проверьте права и связь."
+        }
+    }
+
+    private func changeShift() async {
+        guard let api = store.sessionAPI, let value = Decimal.input(cash), !working, lines.isEmpty else { return }
+        working = true
+        version = UUID()
+        defer { working = false }
+        do { try await api.changeShift(shift, cash: value); cash = ""; status = "" }
+        catch { status = "Проверьте состояние смены перед повтором." }
+        await fetch()
+    }
+
+    private func checkout(_ receipt: TillReceipt) async {
+        guard let api = store.sessionAPI, let shift, payable, uncertain == nil else { return }
+        working = true
+        version = UUID()
+        defer { working = false }
+        do {
+            try await api.pay(receipt, shift: shift)
+            lines = []
+            status = "Проведено · \(receipt.total.display) \(currency)"
+            await store.reconcile()
+        } catch StockError.changed { status = "Смена, остаток или цена изменились. Проверьте чек." }
+        catch { uncertain = receipt }
+        await fetch()
+    }
 }
