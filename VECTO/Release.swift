@@ -7,8 +7,18 @@ struct ProductionCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(task.name).font(.headline)
-            Text(WarehouseDate.label(task.completedDate ?? task.date)).font(.footnote).foregroundStyle(.secondary)
+            HStack(alignment: .top) {
+                Text(task.name).font(.headline)
+                Spacer()
+                Text(task.status == "completed" ? "Готово" : task.status == "pending" ? "В работе" : "Другое")
+                    .font(.caption.bold()).foregroundStyle(task.status == "completed" ? Color.green : Color.copper)
+                    .padding(.horizontal, 10).padding(.vertical, 6).background(.primary.opacity(0.06), in: Capsule())
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            let day = WarehouseDate.eventDay(task.date)
+            let overdue = task.status == "pending" && day.count == 10 && day < WarehouseDate.key(Date())
+            Text((overdue ? "С прошлых дней · " : "") + WarehouseDate.label(task.completedDate ?? task.date))
+                .font(.footnote).foregroundStyle(overdue ? Color.red : Color.secondary)
             if task.status == "pending", let total = task.planQuantity, total > task.quantity, task.quantity > 0 {
                 let done = total - task.quantity
                 let ratio = NSDecimalNumber(decimal: done / total).doubleValue
@@ -21,14 +31,14 @@ struct ProductionCard: View {
             }
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(task.status == "completed" ? "Готово" : task.planQuantity == nil ? "План" : "Осталось")
+                    Text(task.status == "completed" ? "Выпущено" : (task.planQuantity ?? task.quantity) > task.quantity ? "Осталось" : "План")
                         .font(.caption).foregroundStyle(.secondary)
                     Text("\(task.quantity.display) \(task.unit)").font(.title3.bold()).monospacedDigit()
                 }
                 Spacer()
                 if task.status == "pending" && canRelease {
                     Button(action: release) { Label("Выпустить", systemImage: "checkmark") }
-                        .buttonStyle(.borderedProminent).controlSize(.large)
+                        .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large)
                 }
             }
         }.panel()
@@ -78,6 +88,7 @@ struct ReleaseSheet: View {
                         ForEach(plan.lines) { row in
                             VStack(alignment: .leading, spacing: 8) {
                                 Text(row.need.material).font(.headline)
+                                LabeledContent("Было", value: "\(row.available.display) \(row.need.unit)")
                                 LabeledContent("Спишется", value: "\(row.used.display) \(row.need.unit)")
                                     .foregroundStyle(Color.copper)
                                 LabeledContent("Останется", value: "\((row.available - row.used).display) \(row.need.unit)")
@@ -88,7 +99,7 @@ struct ReleaseSheet: View {
                     }
                     Button { confirmation = plan } label: {
                         Text("Выпустить \(plan.amount.display) \(task.unit)").frame(maxWidth: .infinity)
-                    }.buttonStyle(.borderedProminent).controlSize(.large).disabled(store.busy)
+                    }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large).disabled(store.busy)
                 }
             }
             .scrollContentBackground(.hidden).background(Backdrop())

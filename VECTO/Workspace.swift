@@ -8,7 +8,19 @@ final class Workspace: ObservableObject {
         let stock: [Material]
         let purchases: [Purchase]
         let production: [Production]
+        let products: [Material]?
+        let partners: [Partner]?
+        let settings: SettingsSummary?
         let refreshed = Date()
+        var currency: String { settings?.currency ?? "" }
+        var minimum: Decimal? { settings?.lowStockThreshold }
+        var waiting: [Purchase] { purchases.filter { !$0.received } }
+        var pending: [Production] { production.filter { $0.status == "pending" } }
+
+        func supplier(_ order: Purchase) -> String {
+            guard let id = order.counterpartyId?.value, !id.isEmpty, id != "0" else { return "Без поставщика" }
+            return partners?.first { String($0.id) == id }?.name ?? "Поставщик №\(id)"
+        }
     }
 
     @Published private(set) var data: Snapshot?
@@ -112,7 +124,11 @@ final class Workspace: ObservableObject {
         async let stock: [Material] = access.allows("materials") ? api.stock() : []
         async let orders: [Purchase] = access.allows("purchases") ? api.purchases() : []
         async let jobs: [Production] = access.allows("production") ? api.production() : []
-        let snapshot = try await Snapshot(access: access, stock: stock, purchases: orders, production: jobs)
+        async let settings = try? api.settings()
+        async let products: [Material]? = access.allows("products") ? (try? api.products()) : nil
+        async let partners: [Partner]? = access.allows("counterparties") && access.allows("purchases") ? (try? api.partners()) : nil
+        let snapshot = try await Snapshot(access: access, stock: stock, purchases: orders, production: jobs,
+                                          products: products, partners: partners, settings: settings)
         guard stamp == generation else { return }
         data = snapshot
     }
@@ -124,6 +140,45 @@ final class Workspace: ObservableObject {
         let stamp = generation
         do { try await load() }
         catch { if stamp == generation { handle(error) } }
+    }
+
+    func receive(_ plan: ReceivingPlan) async {
+        guard !busy, let token, data?.access.allows("purchases") == true else { return }
+        let api = WarehouseAPI(token: token)
+        let stamp = generation
+        busy = true
+        defer { busy = false }
+        var sent = false
+        do {
+            let fresh = try await api.purchases()
+            guard generation == stamp else { return }
+            try plan.check(fresh)
+            sent = true
+            try await api.receive(plan)
+        } catch {
+            guard stamp == generation else { return }
+            if case StockError.expired = error { handle(error); return }
+            if case StockError.forbidden = error { alert = StockError.forbidden.errorDescription; return }
+            if !sent {
+                do { try await load() } catch { if stamp == generation { handle(error) }; return }
+                if stamp == generation { alert = "Не удалось сверить закупку. Проверьте список перед приёмкой." }
+                return
+            }
+        }
+        // A successful response can be a no-op. Reconcile without repeating the POST.
+        do {
+            try await load()
+            guard stamp == generation else { return }
+            if let row = data?.purchases.first(where: { $0.id == plan.purchase.id }), row.received {
+                alert = "Принято · \(row.materialName)\n\(row.quantity.display) \(row.unit ?? "") · \(WarehouseDate.label(row.eventDate))"
+            } else {
+                alert = "Приёмка не подтверждена. Обновите закупки перед повтором."
+            }
+        } catch {
+            guard stamp == generation else { return }
+            if case StockError.expired = error { handle(error); return }
+            alert = "Не удалось проверить приёмку. Обновите закупки перед повтором."
+        }
     }
 
     func issue(_ plan: ReleasePlan) async {

@@ -30,3 +30,32 @@ precondition((try? ReleasePlan(task: job, amount: 400, day: now, materials: stoc
 let role = Access(sections: ["production","materials"], hiddenSections: ["materials"])
 precondition(role.allows("production") && !role.allows("materials") && !role.allows("purchases"))
 print("VECTO stock and release checks passed")
+
+let inventory = try decoder.decode([Material].self, from: Data("""
+[{"name":"А","unit":"кг","quantity":0},{"name":"Б","unit":"шт","quantity":10},{"name":"В","unit":"кг","quantity":9.99}]
+""".utf8))
+let summary = StockSummary(inventory, minimum: 10)
+precondition(summary.total == 3 && summary.empty == 1 && summary.low == 2 && summary.inStock == 2)
+precondition(StockSummary(inventory, minimum: nil).low == 1)
+precondition(StockSummary([], minimum: 10).total == 0)
+precondition(WarehouseDate.eventDay("2026-12-19T20:01:00.000Z") == "2026-12-20")
+precondition(WarehouseDate.eventDay("2026-12-20") == "2026-12-20")
+let example = #"{"id":91,"counterpartyId":7,"unit":"кг","materialName":"Мука","date":"2026-12-19","received":false,"quantity":2.125,"price":6800}"#
+func purchase(_ value: String) throws -> Purchase {
+    try decoder.decode(Purchase.self, from: Data(value.utf8))
+}
+let expectedOrder = try purchase(example)
+let receiving = ReceivingPlan(purchase: expectedOrder)
+precondition(expectedOrder.canReceive && expectedOrder.total == 14450)
+try receiving.check([expectedOrder])
+let stringID = try purchase(example.replacingOccurrences(of: ":7,", with: ":\"7\","))
+try receiving.check([stringID])
+for pair in [("6800","7000"), ("2.125","1"), (":7,",":9,"), ("false","true"), ("Мука","Сахар"), ("кг","шт")] {
+    let changed = try purchase(example.replacingOccurrences(of: pair.0, with: pair.1))
+    precondition((try? receiving.check([changed])) == nil)
+}
+precondition((try? receiving.check([])) == nil)
+precondition((try? receiving.check([expectedOrder,expectedOrder])) == nil)
+let received = try purchase(example.replacingOccurrences(of: "false", with: "true"))
+precondition(!received.canReceive && received.eventDate.isEmpty)
+print("Stock summary, dates and receiving checks passed")

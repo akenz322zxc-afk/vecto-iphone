@@ -94,6 +94,16 @@ struct WarehouseAPI {
     func purchases() async throws -> [Purchase] { try await request("supply-purchases") }
     func production() async throws -> [Production] { try await request("production") }
 
+    func products() async throws -> [Material] { try await request("products") }
+    func partners() async throws -> [Partner] { try await request("counterparties") }
+    func settings() async throws -> SettingsSummary { try await request("settings") }
+
+    func receive(_ plan: ReceivingPlan) async throws {
+        let result: Receipt = try await request("supply-purchases/\(plan.purchase.id)/receive",
+                                               body: Data("{}".utf8), operation: plan.operation)
+        guard result.success else { throw StockError.failed }
+    }
+
     func issue(_ plan: ReleasePlan) async throws {
         let partial = plan.remaining > 0
         let payload = partial ? try JSONEncoder().encode(plan.payload) : Data("{}".utf8)

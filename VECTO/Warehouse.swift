@@ -8,15 +8,30 @@ struct Access: Decodable {
     }
 }
 
+struct SettingsSummary: Decodable {
+    let companyName: String?
+    let currency: String?
+    let lowStockThreshold: Decimal?
+}
+
+struct Partner: Decodable {
+    let id: Int64
+    let name: String
+}
+
 struct Material: Decodable, Identifiable {
     let itemId: String?
     let name: String
     let unit: String
     let quantity: Decimal
+    let price: Decimal?
     var id: String { itemId ?? name }
+    func needsStock(_ minimum: Decimal?) -> Bool {
+        quantity <= 0 || minimum.map { quantity < $0 } == true
+    }
 }
 
-struct Purchase: Decodable, Identifiable {
+struct Purchase: Decodable, Identifiable, Equatable {
     let id: Int64
     let received: Bool
     let receivedDate: String?
@@ -24,6 +39,42 @@ struct Purchase: Decodable, Identifiable {
     let quantity: Decimal
     let unit: String?
     let date: String
+    let price: Decimal?
+    let counterpartyId: PartnerID?
+    var canReceive: Bool { !received && id > 0 && quantity > 0 && (price ?? -1) >= 0 }
+    var total: Decimal? { price.map { $0 * quantity } }
+    var eventDate: String { received ? (receivedDate ?? "") : date }
+
+    struct PartnerID: Decodable, Equatable {
+        let value: String
+        init(from decoder: Decoder) throws {
+            let field = try decoder.singleValueContainer()
+            if let number = try? field.decode(Int64.self) { value = String(number) }
+            else { value = try field.decode(String.self) }
+        }
+    }
+}
+
+struct ReceivingPlan {
+    let purchase: Purchase
+    let operation = UUID()
+
+    func check(_ latest: [Purchase]) throws {
+        guard purchase.canReceive, latest.filter({ $0.id == purchase.id }) == [purchase]
+        else { throw StockError.changed }
+    }
+}
+
+struct StockSummary {
+    let total: Int
+    let empty: Int
+    let low: Int
+    var inStock: Int { total - empty }
+    init(_ items: [Material], minimum: Decimal?) {
+        total = items.count
+        empty = items.filter { $0.quantity <= 0 }.count
+        low = items.filter { $0.needsStock(minimum) }.count
+    }
 }
 
 struct Production: Decodable, Identifiable {
@@ -69,7 +120,7 @@ enum StockError: LocalizedError {
         switch self {
         case .invalid: return "Проверьте количество и дату продолжения."
         case .short(let name): return "Не хватает сырья. Проверьте «\(name)»."
-        case .changed: return "Состав, задание или остатки изменились. Обновите список."
+        case .changed: return "Данные изменились. Проверьте обновлённый список."
         case .expired: return "Сеанс завершён. Войдите снова."
         case .forbidden: return "Для этой операции нет доступа."
         case .credentials: return "Проверьте данные входа и код подтверждения."
@@ -90,11 +141,20 @@ enum WarehouseDate {
     }
     static func key(_ date: Date) -> String { formatter("yyyy-MM-dd").string(from: date) }
 
-    static func label(_ source: String) -> String {
+    static func instant(_ source: String) -> Date? {
         let iso = ISO8601DateFormatter()
         let basic = iso.date(from: source)
         iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = basic ?? iso.date(from: source) {
+        return basic ?? iso.date(from: source)
+    }
+
+    static func eventDay(_ source: String) -> String {
+        if let time = instant(source) { return key(time) }
+        return String(source.prefix(10))
+    }
+
+    static func label(_ source: String) -> String {
+        if let date = instant(source) {
             return formatter("d MMM · HH:mm").string(from: date)
         }
         if let date = formatter("yyyy-MM-dd").date(from: String(source.prefix(10))) {
