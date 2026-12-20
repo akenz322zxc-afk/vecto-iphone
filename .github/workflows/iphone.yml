@@ -42,3 +42,11 @@ jobs:
           path: |
             ${{ runner.temp }}/Bundle/VECTO.ipa
             ${{ runner.temp }}/Bundle/VECTO.sha256
+      - name: Render offline iPhone previews
+        run: bash Tests/previews.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Previews
+          retention-days: 1
+          if-no-files-found: error
+          path: Previews/*.png
