@@ -10,7 +10,7 @@ cp -R VECTO VECTO.xcodeproj "$work/app/"
 cd "$work/app"
 phone=$(xcrun simctl list devices available -j | python3 -c '
 import sys,json
-phones = [d for key,ds in json.load(sys.stdin)["devices"].items() if ".iOS-" in key for d in ds if d["name"].startswith("iPhone")]
+phones = [d for key,ds in json.load(sys.stdin)["devices"].items() if ".iOS-26-" in key for d in ds if d["name"].startswith("iPhone")]
 prefer = ["iPhone 16 Pro Max","iPhone 16 Pro","iPhone 17 Pro Max","iPhone 16"]
 d = min(phones,key=lambda v:prefer.index(v["name"]) if v["name"] in prefer else 100)
 print(d["name"],file=sys.stderr)
@@ -22,16 +22,20 @@ from pathlib import Path
 p=Path("VECTO/VectoApp.swift")
 s=p.read_text().replace("if let data = store.data {","if let data = Optional(Workspace.Snapshot.sample) {")
 s=s.replace("@State private var selected = SectionTab.overview", '@State private var selected = SectionTab(rawValue: ProcessInfo.processInfo.arguments.last ?? "") ?? .overview')
+s=s.replace("@State private var creation: NewRecord?", '@State private var creation: NewRecord? = NewRecord(rawValue: ProcessInfo.processInfo.arguments.last ?? "")')
+s=s.replace("@State private var actions = false", '@State private var actions = ProcessInfo.processInfo.arguments.last == "Действия"')
+assert "Optional(Workspace.Snapshot.sample)" in s
 p.write_text(s)
 PY
 cat >> VECTO/Workspace.swift <<'SWIFT'
 
 extension Workspace.Snapshot {
-    static let sample: Workspace.Snapshot = {
-        let stock = ["Мука", "Сахар", "Корица молотая", "Масло сливочное", "Соль", "Дрожжи"].enumerated().map { i, name in
-            Material(itemId: nil, name: name, unit: "кг", quantity: [431.33,236.64,0,37.985,16,6.58][i], price: 6800)
+    static var sample: Workspace.Snapshot {
+        let quantities: [Decimal] = [431.33,236.64,0,37.985,16,6.58]
+        let stock: [Material] = ["Мука", "Сахар", "Корица молотая", "Масло сливочное", "Соль", "Дрожжи"].enumerated().map { i, name in
+            Material(itemId: nil, name: name, unit: "кг", quantity: quantities[i], price: 6800)
         }
-        let purchases = (0..<4).map { i in
+        let purchases: [Purchase] = (0..<4).map { (i: Int) -> Purchase in
             Purchase(id: Int64(i + 1), received: i == 2, receivedDate: i == 2 ? "2026-12-18T10:30:00Z" : nil, materialName: stock[i].name, quantity: 240, unit: "кг", date: "2026-12-17", price: 6800, counterpartyId: nil)
         }
         let jobs = try! JSONDecoder().decode([Production].self, from: Data("""
@@ -39,8 +43,9 @@ extension Workspace.Snapshot {
         {"id":2,"name":"Крем сливочный с ванилью","quantity":24.15,"unit":"кг","date":"2026-12-14","status":"pending","ingredients":[{"material":"Сахар","quantity":8}]},
         {"id":3,"name":"Хлеб белый","quantity":120,"unit":"шт","date":"2026-12-11","status":"completed","ingredients":[]}]
         """.utf8))
-        return Workspace.Snapshot(access: Access(sections: ["materials","products","production","purchases"], hiddenSections:nil), stock:stock, purchases:purchases, production:jobs, products:[Material(itemId:nil,name:"Хлеб белый",unit:"шт",quantity:120,price:6000)],partners:[],settings:SettingsSummary(companyName:"Кондитерская «Ширин»",currency:"UZS",lowStockThreshold:10))
-    }()
+        return Workspace.Snapshot(access: Access(sections: ["materials","products","production","purchases","sales","counterparties","recipes"], hiddenSections:nil), stock:stock, purchases:purchases, production:jobs, products:[Material(itemId:nil,name:"Хлеб белый",unit:"шт",quantity:120,price:6000)],partners:[Partner(id:7,name:"Нурли Савдо")],settings:SettingsSummary(companyName:"Кондитерская «Ширин»",currency:"UZS",lowStockThreshold:10),recipes:[Recipe(name:"Хлеб белый",outputUnit:"шт",outputQuantity:1,ingredients:[.init(material:"Мука",quantity:400,unit:"г")])],
+            sales:[Sale(id:1,productName:"Хлеб белый",unit:"шт",price:6000,quantity:12,counterpartyId:nil,date:"2026-12-18",shipped:false,shippedDate:nil)])
+    }
 }
 SWIFT
 xcodebuild -quiet -project VECTO.xcodeproj -scheme VECTO -configuration Debug -destination "platform=iOS Simulator,id=$phone" -derivedDataPath "$work/build" CODE_SIGNING_ALLOWED=NO build
@@ -48,9 +53,9 @@ xcrun simctl bootstatus "$phone" -b
 xcrun simctl install "$phone" "$work/build/Build/Products/Debug-iphonesimulator/VECTO.app"
 for mode in dark light; do
     xcrun simctl ui "$phone" appearance "$mode"
-    for screen in Обзор Склад Закупки Производство Продукция; do
+    for screen in Обзор Склад Закупки Производство Продукция Рецепты Продажи Контрагенты Действия Закупка; do
         xcrun simctl launch --terminate-running-process "$phone" uz.vectoapp.warehouse "$screen"
-        sleep 3
+        if [ "$screen" = Обзор ]; then sleep 8; else sleep 3; fi
         xcrun simctl io "$phone" screenshot "$out/$mode-$screen.png"
     done
 done

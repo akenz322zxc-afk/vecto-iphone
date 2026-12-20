@@ -46,7 +46,46 @@ struct Backdrop: View {
     }
 }
 
+private struct DockSurface: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if opaque {
+            content.background(Color(uiColor: .secondarySystemBackground), in: Capsule())
+                .overlay(Capsule().strokeBorder(.primary.opacity(0.2)))
+        } else {
+            #if compiler(>=6.2)
+            if #available(iOS 26.0, *) {
+                content.glassEffect(.regular, in: Capsule())
+            } else {
+                frosted(content)
+            }
+            #else
+            frosted(content)
+            #endif
+        }
+    }
+
+    private func frosted(_ content: Content) -> some View {
+        content.background(.ultraThickMaterial, in: Capsule())
+            .overlay(Capsule().strokeBorder(.primary.opacity(0.15)))
+            .shadow(color: .black.opacity(0.16), radius: 10, y: 4)
+    }
+}
+
 extension View {
+    @ViewBuilder func vectoAction() -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            self.buttonStyle(.glassProminent)
+        } else {
+            self.buttonStyle(.borderedProminent)
+        }
+        #else
+        self.buttonStyle(.borderedProminent)
+        #endif
+    }
+
     func panel() -> some View {
         padding(16).frame(maxWidth: .infinity, alignment: .leading)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 21, style: .continuous))
@@ -75,7 +114,7 @@ struct SignInView: View {
                     if store.locked {
                         Button { Task { await store.unlock() } } label: {
                             Label("Открыть склад", systemImage: "lock.open").frame(maxWidth: .infinity)
-                        }.buttonStyle(.borderedProminent)
+                        }.vectoAction()
                         Button("Войти заново") { Task { await store.logout() } }
                     } else {
                         VStack(spacing: 16) {
@@ -101,7 +140,7 @@ struct SignInView: View {
                         } label: {
                             Text("Войти").fontWeight(.semibold).frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.borderedProminent)
+                        .vectoAction()
                         .disabled(store.challenge == nil ? name.isEmpty || password.isEmpty : code.isEmpty)
                         if store.challenge != nil { Button("Назад ко входу") { store.lock() } }
                     }
@@ -118,6 +157,7 @@ struct SignInView: View {
 
 private enum SectionTab: String, Hashable {
     case overview = "Обзор", materials = "Склад", purchases = "Закупки", production = "Производство", products = "Продукция"
+    case recipes = "Рецепты", sales = "Продажи", partners = "Контрагенты"
     var icon: String {
         switch self {
         case .overview: return "square.grid.2x2"
@@ -125,6 +165,9 @@ private enum SectionTab: String, Hashable {
         case .purchases: return "truck.box"
         case .production: return "flask"
         case .products: return "shippingbox"
+        case .sales: return "chart.line.uptrend.xyaxis"
+        case .recipes: return "book"
+        case .partners: return "person.2"
         }
     }
 }
@@ -136,6 +179,8 @@ private enum Filter: String, CaseIterable {
 struct MainTabs: View {
     let data: Workspace.Snapshot
     @State private var selected = SectionTab.overview
+    @State private var queuedCreation: NewRecord?
+    @State private var creation: NewRecord?
     @State private var exit = false
     @State private var actions = false
     @State private var menu = false
@@ -153,6 +198,9 @@ struct MainTabs: View {
         if data.access.allows("purchases") { result.append(.purchases) }
         if data.access.allows("production") { result.append(.production) }
         if data.access.allows("products") { result.append(.products) }
+        if data.access.allows("recipes") { result.append(.recipes) }
+        if data.access.allows("sales") { result.append(.sales) }
+        if data.access.allows("counterparties") { result.append(.partners) }
         return result
     }
 
@@ -194,7 +242,10 @@ struct MainTabs: View {
             }
             .safeAreaInset(edge: .bottom, spacing: 0) { dock }
             .sheet(isPresented: $menu) { sections }
-            .sheet(isPresented: $actions) { shortcuts }
+            .sheet(isPresented: $actions, onDismiss: {
+                if let next = queuedCreation { queuedCreation = nil; creation = next }
+            }) { shortcuts }
+            .sheet(item: $creation) { kind in CreateDocument(kind: kind, data: data) }
             .sheet(item: $job) { row in ReleaseSheet(task: row, stock: data.stock) }
             .confirmationDialog("Принять на склад?", isPresented: Binding(
                 get: { order != nil }, set: { if !$0 { order = nil } }
@@ -217,10 +268,10 @@ struct MainTabs: View {
 
     private var dock: some View {
         HStack(spacing: 2) {
-            ForEach(tabs.filter { $0 != .products }, id: \.self) { tab in
+            ForEach(tabs.filter { [.overview,.purchases,.materials,.production].contains($0) }, id: \.self) { tab in
                 dockItem(tab)
             }
-            if tabs.contains(.purchases) || (tabs.contains(.production) && tabs.contains(.materials)) {
+            if tabs.contains(.purchases) || canCreate(.sale) || canCreate(.production) || (tabs.contains(.production) && tabs.contains(.materials)) {
                 Button { actions = true } label: {
                     Image(systemName: "plus").font(.system(size: 20, weight: .medium))
                         .foregroundStyle(.black).frame(width: 44, height: 44)
@@ -229,13 +280,11 @@ struct MainTabs: View {
             }
             Button { menu = true } label: {
                 Image(systemName: "square.grid.3x3.fill").frame(width: 44, height: 44)
-                    .background(Color.primary.opacity(selected == .products ? 0.15 : 0), in: Circle())
+                    .background(Color.primary.opacity([SectionTab.products,.recipes,.sales,.partners].contains(selected) ? 0.15 : 0), in: Circle())
             }.accessibilityLabel("Все разделы")
         }
         .buttonStyle(.plain).padding(5).frame(maxWidth: 520)
-        .background(.ultraThickMaterial, in: Capsule())
-        .overlay(Capsule().strokeBorder(.primary.opacity(0.15)))
-        .shadow(color: .black.opacity(0.16), radius: 10, y: 4)
+        .modifier(DockSurface())
         .padding(.horizontal, 12).padding(.vertical, 6)
         .animation(reduced ? nil : .snappy(duration: 0.24), value: selected)
     }
@@ -255,7 +304,8 @@ struct MainTabs: View {
                     }
                 }
             }.foregroundStyle(active ? Color(uiColor: .systemBackground) : Color.primary)
-                .frame(minWidth: 44, maxWidth: .infinity, minHeight: 44)
+                .padding(.trailing, active && count > 0 ? 12 : 0)
+                .frame(minWidth: 44, maxWidth: active || [.recipes, .products, .partners, .sales].contains(selected) ? .infinity : 44, minHeight: 44)
                 .contentShape(Capsule())
                 .background {
                     if active { Capsule().fill(.primary).matchedGeometryEffect(id: "page", in: pill) }
@@ -291,7 +341,7 @@ struct MainTabs: View {
                 Section("Приложение") {
                     LabeledContent("Версия", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—")
                     if let url = URL(string: "https://github.com/akenz322zxc-afk/vecto-iphone/releases") {
-                        Link("Проверить выпуски в GitHub", destination: url)
+                        Link("Выпуски iPhone в GitHub", destination: url)
                     }
                 }
                 Section {
@@ -307,12 +357,26 @@ struct MainTabs: View {
 
     private var shortcuts: some View {
         NavigationStack {
-            VStack(spacing: 12) {
+            ScrollView {
+                VStack(spacing: 12) {
+                ForEach([NewRecord.purchase, .production, .sale].filter(canCreate)) { kind in
+                    Button { queuedCreation = kind; actions = false } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: kind == .purchase ? "truck.box" : kind == .sale ? "cart" : "flask")
+                                .frame(width: 36, height: 36).background(Color.copper.opacity(0.12), in: Circle())
+                            Text(kind == .production ? "Задание на выпуск" : kind.rawValue)
+                                .font(.headline).foregroundStyle(Color.primary)
+                            Spacer()
+                            Image(systemName: "plus")
+                        }.panel()
+                    }.disabled(store.busy)
+                }
                 if tabs.contains(.purchases) { tile(.purchases, "Принять поставку", data.waiting.count, .open) }
                 if tabs.contains(.production) && tabs.contains(.materials) {
                     tile(.production, "Выпустить продукцию", data.pending.count, .open)
                 }
-            }.padding().navigationTitle("Быстрые действия")
+                }.padding()
+            }.navigationTitle("Быстрые действия")
                 .navigationBarTitleDisplayMode(.inline)
                 .frame(maxWidth: .infinity, maxHeight: .infinity).background(Backdrop())
         }.presentationDetents([.medium,.large]).presentationDragIndicator(.visible)
@@ -372,6 +436,83 @@ struct MainTabs: View {
         }.buttonStyle(.plain)
     }
 
+
+    private func canCreate(_ kind: NewRecord) -> Bool {
+        guard data.access.allows(kind.permission) else { return false }
+        switch kind {
+        case .production: return !data.stock.isEmpty && data.recipes?.isEmpty == false
+        case .sale: return data.products?.isEmpty == false && data.partners != nil && !data.currency.isEmpty
+        case .purchase: return !data.stock.isEmpty && data.partners != nil && !data.currency.isEmpty
+        }
+    }
+
+    @ViewBuilder private var otherPages: some View {
+        if selected == .recipes {
+            if let rows = data.recipes {
+                let items = rows.filter { matches($0.name) || $0.ingredients.contains { matches($0.material) } }
+                resultCount(items.count)
+                ForEach(items) { recipe in
+                    DisclosureGroup {
+                        ForEach(recipe.ingredients.indices, id: \.self) { i in
+                            let part = recipe.ingredients[i]
+                            LabeledContent(part.material, value: "\(part.quantity.display) \(part.unit)")
+                                .font(.subheadline.monospacedDigit()).padding(.vertical, 4)
+                        }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(recipe.name).font(.headline)
+                            Text("Выход \(recipe.outputQuantity.display) \(recipe.outputUnit)").foregroundStyle(.secondary)
+                        }
+                    }.panel()
+                }
+            } else { failedPage }
+        } else if selected == .partners {
+            if let rows = data.partners {
+                let items = rows.filter { matches($0.name) }
+                resultCount(items.count)
+                ForEach(items, id: \.id) { partner in
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label(partner.name, systemImage: "person.2").font(.headline)
+                        if tabs.contains(.purchases) {
+                            LabeledContent("В пути", value: String(data.waiting.filter { $0.counterpartyId?.value == String(partner.id) }.count))
+                        }
+                        if let sales = data.sales {
+                            LabeledContent("К отгрузке", value: String(sales.filter { !$0.shipped && $0.counterpartyId?.value == String(partner.id) }.count))
+                        }
+                    }.panel()
+                }
+            } else { failedPage }
+        } else if selected == .sales {
+            if let rows = data.sales {
+                let items = rows.filter { row in
+                    (filter == .all || row.shipped == (filter == .finished)) &&
+                    (matches(row.productName) || matches(customer(row)))
+                }.sorted { $0.date > $1.date }
+                resultCount(items.count)
+                ForEach(items) { row in
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(row.productName).font(.headline)
+                        Text(customer(row)).foregroundStyle(.secondary)
+                        LabeledContent("\(row.quantity.display) \(row.unit ?? "")", value: money(row.price.map { $0 * row.quantity }))
+                            .font(.headline.monospacedDigit())
+                        Text(row.shipped ? "Отгружено · \(row.shippedDate.map(WarehouseDate.label) ?? "дата не указана")" :
+                                "К отгрузке · \(WarehouseDate.label(row.date))")
+                            .font(.subheadline).foregroundStyle(row.shipped ? Color.green : Color.copper)
+                    }.panel()
+                }
+            } else { failedPage }
+        }
+    }
+
+    private var failedPage: some View {
+        Text("Не удалось загрузить раздел. Потяните вниз для обновления.").panel()
+    }
+
+    private func customer(_ row: Sale) -> String {
+        guard let id = row.counterpartyId?.value, !id.isEmpty, id != "0" else { return "Без покупателя" }
+        return data.partners?.first { String($0.id) == id }?.name ?? "Покупатель №\(id)"
+    }
+
     private func money(_ value: Decimal?) -> String {
         guard let value else { return "—" }
         return [value.display, data.currency].filter { !$0.isEmpty }.joined(separator: " ")
@@ -392,16 +533,21 @@ struct MainTabs: View {
                 Button("Очистить", systemImage: "xmark.circle.fill") { query = "" }.labelStyle(.iconOnly)
             }
         }.padding(.horizontal, 14).frame(minHeight: 46).background(.regularMaterial, in: Capsule())
+        if selected != .partners && selected != .recipes {
         Picker("Статус", selection: $filter) {
             Text("Все").tag(Filter.all)
             if inventory {
                 Text(selected == .materials && data.minimum != nil ? "Мало или нет" : "Нет в наличии").tag(Filter.open)
                 Text("В наличии").tag(Filter.finished)
+            } else if selected == .sales {
+                Text("К отгрузке").tag(Filter.open)
+                Text("Отгружено").tag(Filter.finished)
             } else {
                 Text(selected == .purchases ? "В пути" : "В работе").tag(Filter.open)
                 Text(selected == .purchases ? "Принято" : "Готово").tag(Filter.finished)
             }
         }.pickerStyle(.segmented)
+        }
         switch selected {
         case .products, .materials:
             if let rows = selected == .products ? data.products : Optional(data.stock) {
@@ -426,6 +572,7 @@ struct MainTabs: View {
                 .sorted { ($0.completedDate ?? $0.date) > ($1.completedDate ?? $1.date) }
             resultCount(items.count)
             ForEach(items) { row in productionCard(row) }
+        case .recipes, .sales, .partners: otherPages
         case .overview: EmptyView()
         }
     }
@@ -500,8 +647,169 @@ struct MainTabs: View {
             if row.canReceive {
                 Button { order = row } label: {
                     Label("Принять", systemImage: "checkmark").frame(maxWidth: .infinity, minHeight: 32)
-                }.disabled(store.busy).buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+                }.disabled(store.busy).vectoAction().buttonBorderShape(.capsule)
             }
         }.panel()
+    }
+}
+
+private struct CreateDocument: View {
+    let kind: NewRecord
+    let data: Workspace.Snapshot
+    @EnvironmentObject private var store: Workspace
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var party: Int64?
+    @State private var quantity = ""
+    @State private var price = ""
+    @State private var confirmation: RecordDraft?
+
+    private var inventory: [Material] { kind == .sale ? (data.products ?? []) : data.stock }
+    private var item: Material? { inventory.first { $0.name == name } }
+    private var recipe: Recipe? { data.recipes?.first { $0.name == name } }
+    private var names: [String] {
+        let list = kind == .production ? (data.recipes ?? []).map(\.name) : inventory.map(\.name)
+        return Array(Set(list)).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+    private var unit: String {
+        kind == .production ? (recipe?.outputUnit ?? "") : (item?.unit ?? "")
+    }
+    private var draft: RecordDraft? {
+        try? RecordDraft(kind: kind, item: item, recipe: recipe, quantity: quantity, price: price, party: party, stock: data.stock)
+    }
+    private var partyName: String {
+        guard let party, let partner = data.partners?.first(where: { $0.id == party }) else { return "Без контрагента" }
+        let duplicate = data.partners?.contains { $0.id != party && $0.name == partner.name } == true
+        return duplicate ? "\(partner.name) · №\(party)" : partner.name
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    let title = kind == .production ? "Рецепт" : kind == .sale ? "Продукция" : "Материал"
+                    NavigationLink {
+                        DocumentChoices(title: title, values: names, selection: $name)
+                    } label: {
+                        LabeledContent(title, value: name.isEmpty ? "Выбрать" : name)
+                    }
+                    .onChange(of: name) { _, _ in price = ""; quantity = "" }
+                    if kind != .production {
+                        let partyTitle = kind == .sale ? "Покупатель" : "Поставщик"
+                        NavigationLink {
+                            DocumentChoices(title: partyTitle, partners: data.partners ?? [], selection: $party)
+                        } label: {
+                            LabeledContent(partyTitle, value: partyName)
+                        }
+                        .onChange(of: party) { _, _ in price = "" }
+                    }
+                }
+                if !name.isEmpty {
+                    Section {
+                        TextField("Количество, \(unit)", text: $quantity).keyboardType(.decimalPad)
+                        if kind != .production {
+                            TextField("Цена за \(unit), \(data.currency)", text: $price).keyboardType(.decimalPad)
+                        }
+                    }
+                    if let draft {
+                        let amount = draft.payload.quantity
+                        Section("Проверка") {
+                            LabeledContent(name, value: "\(amount.display) \(unit)")
+                            if let value = draft.payload.price {
+                                LabeledContent("Сумма", value: "\((amount * value).display) \(data.currency)")
+                                if value == 0 { Text("Документ с нулевой ценой").foregroundStyle(Color.copper) }
+                            }
+                            if let ingredients = draft.payload.ingredients {
+                                ForEach(ingredients.indices, id: \.self) { i in
+                                    let part = ingredients[i]
+                                    let stockUnit = data.stock.first { $0.name == part.material }?.unit ?? ""
+                                    LabeledContent(part.material, value: "\(part.quantity.display) \(stockUnit)")
+                                }
+                                Text("Сырьё спишется при выпуске.").font(.footnote)
+                            }
+                            if data.waiting.contains(where: { draft.sameOrder($0) }) {
+                                Text("Такая закупка уже в пути. Если продолжить, будет создан отдельный заказ.")
+                                    .foregroundStyle(Color.copper)
+                            }
+                        }.monospacedDigit()
+                        Button { confirmation = draft } label: {
+                            Text("Проверить и создать").frame(maxWidth: .infinity)
+                        }.vectoAction().controlSize(.large).disabled(store.busy)
+                    } else if !quantity.isEmpty && (kind == .production || !price.isEmpty) {
+                        Text(kind == .production ? "Проверьте количество, состав и единицы сырья на складе." : "Проверьте количество, цену и данные позиции.").foregroundStyle(Color.copper)
+                    }
+                }
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .scrollContentBackground(.hidden).background(Backdrop())
+            .navigationTitle(kind.rawValue).navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() } } }
+            .confirmationDialog("Создать документ?", isPresented: Binding(
+                get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }
+            ), titleVisibility: .visible, presenting: confirmation) { record in
+                Button(data.waiting.contains { record.sameOrder($0) } ? "Создать отдельный заказ" : "Создать") {
+                    dismiss()
+                    Task { await store.submit(record) }
+                }
+                Button("Отмена", role: .cancel) {}
+            } message: { record in
+                let amount = record.payload.quantity
+                let extra = record.payload.price.map { "\n\(partyName) · \((amount * $0).display) \(data.currency)" } ?? ""
+                Text("\(name) · \(amount.display) \(unit)\(extra)")
+            }
+        }
+    }
+}
+
+private struct DocumentChoices<Key: Hashable>: View {
+    private struct Choice: Identifiable {
+        let id: Key
+        let title: String
+    }
+    let title: String
+    private let choices: [Choice]
+    @Binding private var selection: Key
+    @State private var query = ""
+    @Environment(\.dismiss) private var dismiss
+
+    init(title: String, values: [String], selection: Binding<Key>) where Key == String {
+        self.title = title
+        self._selection = selection
+        choices = values.map { Choice(id: $0, title: $0) }
+    }
+
+    init(title: String, partners: [Partner], selection: Binding<Key>) where Key == Int64? {
+        self.title = title
+        self._selection = selection
+        let names = Dictionary(grouping: partners, by: \.name)
+        choices = [Choice(id: nil, title: "Без контрагента")] + partners.map { partner in
+            let suffix = (names[partner.name]?.count ?? 0) > 1 ? " · №\(partner.id)" : ""
+            return Choice(id: partner.id, title: partner.name + suffix)
+        }
+    }
+
+    var body: some View {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let visible = choices.filter { term.isEmpty || $0.title.localizedStandardContains(term) }
+        List(visible) { choice in
+            Button {
+                selection = choice.id
+                dismiss()
+            } label: {
+                HStack {
+                    Text(choice.title).foregroundStyle(.primary)
+                    Spacer()
+                    if choice.id == selection {
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.copper)
+                    }
+                }.frame(minHeight: 44).contentShape(Rectangle())
+            }.buttonStyle(.plain)
+                .accessibilityAddTraits(choice.id == selection ? .isSelected : [])
+        }
+        .overlay { if visible.isEmpty { ContentUnavailableView.search(text: term) } }
+        .scrollContentBackground(.hidden).background(Backdrop())
+        .navigationTitle(title)
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Поиск по названию")
+        .autocorrectionDisabled()
     }
 }

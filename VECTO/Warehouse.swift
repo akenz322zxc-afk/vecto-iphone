@@ -78,7 +78,7 @@ struct StockSummary {
 }
 
 struct Production: Decodable, Identifiable {
-    struct Ingredient: Decodable, Equatable {
+    struct Ingredient: Codable, Equatable {
         let material: String
         let quantity: Decimal
     }
@@ -227,5 +227,123 @@ struct ReleasePlan {
             guard used > 0, row.quantity >= used else { throw StockError.short(name) }
             return Line(need: Need(material: name, required: total, unit: row.unit), available: row.quantity, used: used)
         }
+    }
+}
+
+struct Recipe: Decodable, Equatable, Identifiable {
+    struct Part: Decodable, Equatable {
+        let material: String
+        let quantity: Decimal
+        let unit: String
+    }
+    let name: String
+    let outputUnit: String
+    let outputQuantity: Decimal
+    let ingredients: [Part]
+    var id: String { name }
+}
+
+struct Sale: Decodable, Identifiable {
+    let id: Int64
+    let productName: String
+    let unit: String?
+    let price: Decimal?
+    let quantity: Decimal
+    let counterpartyId: Purchase.PartnerID?
+    let date: String
+    let shipped: Bool
+    let shippedDate: String?
+}
+
+enum NewRecord: String, Identifiable {
+    case purchase = "Закупка", production = "Задание", sale = "Продажа"
+    var id: String { rawValue }
+    var permission: String {
+        switch self {
+        case .purchase: return "purchases"
+        case .production: return "production"
+        case .sale: return "sales"
+        }
+    }
+}
+
+// Mirrors quantityUnits.js for the output unit selected by the recipe.
+extension Recipe {
+    private static func unitScale(_ unit: String) -> (String, Decimal) {
+        var normalized = unit.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if normalized.hasSuffix(".") { normalized.removeLast() }
+        switch normalized {
+        case "kg", "кг": return ("кг", 1)
+        case "g", "г", "гр": return ("кг", Decimal(1) / 1000)
+        case "mg", "мг": return ("кг", Decimal(1) / 1000000)
+        case "t", "т": return ("кг", 1000)
+        case "l", "л", "litre", "liter": return ("л", 1)
+        case "ml", "мл": return ("л", Decimal(1) / 1000)
+        case "pcs", "pc", "шт": return ("шт", 1)
+        default: return (normalized, 1)
+        }
+    }
+
+    func requirements(for amount: Decimal, stock: [Material]) throws -> [Production.Ingredient] {
+        guard amount > 0, outputQuantity > 0, !ingredients.isEmpty else { throw StockError.changed }
+        let rows = Dictionary(grouping: stock, by: \.name)
+        return try ingredients.map { part in
+            guard let matches = rows[part.material], matches.count == 1, let row = matches.first else {
+                throw StockError.changed
+            }
+            let source = Self.unitScale(part.unit)
+            let target = Self.unitScale(row.unit)
+            guard !source.0.isEmpty, source.0 == target.0 else { throw StockError.changed }
+            let quantity = (part.quantity * source.1 / target.1) * amount / outputQuantity
+            guard quantity > 0 else { throw StockError.invalid }
+            return Production.Ingredient(material: part.material, quantity: quantity)
+        }
+    }
+}
+
+struct RecordDraft {
+    struct Payload: Encodable {
+        var ingredients: [Production.Ingredient]? = nil
+        let materialName: String?
+        let productName: String?
+        let name: String?
+        let unit: String
+        let quantity: Decimal
+        let counterpartyId: Int64?
+        let price: Decimal?
+    }
+    let operation = UUID()
+    let kind: NewRecord
+    let payload: Payload
+    let recipe: Recipe?
+
+    init(kind: NewRecord, item: Material?, recipe: Recipe?, quantity: String, price: String, party: Int64?, stock: [Material] = []) throws {
+        guard let amount = Decimal.input(quantity), amount > 0 else { throw StockError.invalid }
+        self.kind = kind
+        if kind == .production {
+            guard let recipe, recipe.outputQuantity > 0, !recipe.outputUnit.isEmpty, !recipe.name.isEmpty,
+                  !recipe.ingredients.isEmpty, recipe.ingredients.allSatisfy({ $0.quantity > 0 && !$0.material.isEmpty })
+            else { throw StockError.changed }
+            self.recipe = recipe
+            payload = Payload(ingredients: try recipe.requirements(for: amount, stock: stock),
+                              materialName: nil, productName: nil, name: recipe.name, unit: recipe.outputUnit,
+                              quantity: amount, counterpartyId: nil, price: nil)
+        } else {
+            guard let item, !item.name.isEmpty, !item.unit.isEmpty,
+                  let value = Decimal.input(price), value >= 0,
+                  amount * value <= Decimal(9_007_199_254_740_991) else { throw StockError.invalid }
+            self.recipe = nil
+            payload = Payload(materialName: kind == .purchase ? item.name : nil,
+                              productName: kind == .sale ? item.name : nil, name: nil,
+                              unit: item.unit, quantity: amount, counterpartyId: party, price: value)
+        }
+    }
+
+    func sameOrder(_ row: Purchase, now: Date = Date()) -> Bool {
+        let supplier = row.counterpartyId?.value ?? ""
+        return kind == .purchase && !row.received && row.materialName == payload.materialName &&
+            row.price == payload.price && row.unit == payload.unit &&
+            (supplier == "0" ? "" : supplier) == (payload.counterpartyId.map { String($0) } ?? "") &&
+            WarehouseDate.eventDay(row.date) == WarehouseDate.key(now)
     }
 }

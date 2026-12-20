@@ -94,6 +94,21 @@ struct WarehouseAPI {
     func purchases() async throws -> [Purchase] { try await request("supply-purchases") }
     func production() async throws -> [Production] { try await request("production") }
 
+    func recipes() async throws -> [Recipe] { try await request("recipes") }
+    func sales() async throws -> [Sale] { try await request("product-sales") }
+
+    func create(_ draft: RecordDraft) async throws {
+        let body = try JSONEncoder().encode(draft.payload)
+        switch draft.kind {
+        case .production:
+            let _: Production = try await request("production", body: body, operation: draft.operation)
+        case .purchase:
+            let _: Purchase = try await request("supply-purchases", body: body, operation: draft.operation)
+        case .sale:
+            let _: Sale = try await request("product-sales", body: body, operation: draft.operation)
+        }
+    }
+
     func products() async throws -> [Material] { try await request("products") }
     func partners() async throws -> [Partner] { try await request("counterparties") }
     func settings() async throws -> SettingsSummary { try await request("settings") }

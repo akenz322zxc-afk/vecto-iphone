@@ -59,3 +59,29 @@ precondition((try? receiving.check([expectedOrder,expectedOrder])) == nil)
 let received = try purchase(example.replacingOccurrences(of: "false", with: "true"))
 precondition(!received.canReceive && received.eventDate.isEmpty)
 print("Stock summary, dates and receiving checks passed")
+
+let flour = Material(itemId: nil, name: "Мука", unit: "кг", quantity: 1, price: 6800)
+let buying = try RecordDraft(kind: .purchase, item: flour, recipe: nil, quantity: "2,125", price: "6800", party: 7)
+precondition(buying.sameOrder(expectedOrder, now: tomorrow))
+precondition(!buying.sameOrder(expectedOrder, now: now))
+precondition(!buying.sameOrder(received, now: tomorrow))
+let selling = try RecordDraft(kind: .sale, item: flour, recipe: nil, quantity: "1", price: "7200", party: nil)
+precondition(selling.payload.productName == "Мука" && selling.payload.materialName == nil)
+precondition((try? RecordDraft(kind: .sale, item: flour, recipe: nil, quantity: "0", price: "1", party: nil)) == nil)
+let cake = Recipe(name: "Кекс", outputUnit: "шт", outputQuantity: 10, ingredients: [.init(material: "Мука", quantity: 1, unit: "кг")])
+let planned = try RecordDraft(kind: .production, item: nil, recipe: cake, quantity: "12", price: "", party: nil, stock: [flour])
+precondition(planned.payload.name == cake.name && planned.payload.price == nil && planned.payload.quantity == 12)
+print("Draft checks passed")
+
+let grams = Recipe(name: "Кекс", outputUnit: "шт", outputQuantity: 10,
+                   ingredients: [.init(material: "Мука", quantity: 1000, unit: "г")])
+let scaled = try grams.requirements(for: 12, stock: [flour])
+precondition(scaled == planned.payload.ingredients && scaled.first?.quantity == Decimal(12) / 10)
+let incompatible = Material(itemId: nil, name: "Мука", unit: "л", quantity: 20, price: nil)
+for invalidStock in [[incompatible], [flour, flour], []] {
+    precondition((try? grams.requirements(for: 12, stock: invalidStock)) == nil)
+}
+let encoded = try JSONEncoder().encode(planned.payload)
+let encodedTask = try JSONSerialization.jsonObject(with: encoded) as? [String: Any]
+precondition((encodedTask?["ingredients"] as? [[String: Any]])?.count == 1)
+print("Recipe conversion checks passed")

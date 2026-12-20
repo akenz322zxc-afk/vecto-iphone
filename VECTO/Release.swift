@@ -38,7 +38,7 @@ struct ProductionCard: View {
                 Spacer()
                 if task.status == "pending" && canRelease {
                     Button(action: release) { Label("Выпустить", systemImage: "checkmark") }
-                        .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large)
+                        .vectoAction().buttonBorderShape(.capsule).controlSize(.large)
                 }
             }
         }.panel()
@@ -99,7 +99,7 @@ struct ReleaseSheet: View {
                     }
                     Button { confirmation = plan } label: {
                         Text("Выпустить \(plan.amount.display) \(task.unit)").frame(maxWidth: .infinity)
-                    }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large).disabled(store.busy)
+                    }.vectoAction().buttonBorderShape(.capsule).controlSize(.large).disabled(store.busy)
                 }
             }
             .scrollContentBackground(.hidden).background(Backdrop())

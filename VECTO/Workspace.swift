@@ -11,6 +11,8 @@ final class Workspace: ObservableObject {
         let products: [Material]?
         let partners: [Partner]?
         let settings: SettingsSummary?
+        let recipes: [Recipe]?
+        let sales: [Sale]?
         let refreshed = Date()
         var currency: String { settings?.currency ?? "" }
         var minimum: Decimal? { settings?.lowStockThreshold }
@@ -126,9 +128,11 @@ final class Workspace: ObservableObject {
         async let jobs: [Production] = access.allows("production") ? api.production() : []
         async let settings = try? api.settings()
         async let products: [Material]? = access.allows("products") ? (try? api.products()) : nil
-        async let partners: [Partner]? = access.allows("counterparties") && access.allows("purchases") ? (try? api.partners()) : nil
+        async let partners: [Partner]? = access.allows("counterparties") ? (try? api.partners()) : nil
+        async let recipes: [Recipe]? = access.allows("recipes") ? (try? api.recipes()) : nil
+        async let sales: [Sale]? = access.allows("sales") ? (try? api.sales()) : nil
         let snapshot = try await Snapshot(access: access, stock: stock, purchases: orders, production: jobs,
-                                          products: products, partners: partners, settings: settings)
+                                          products: products, partners: partners, settings: settings, recipes: recipes, sales: sales)
         guard stamp == generation else { return }
         data = snapshot
     }
@@ -140,6 +144,40 @@ final class Workspace: ObservableObject {
         let stamp = generation
         do { try await load() }
         catch { if stamp == generation { handle(error) } }
+    }
+
+
+    func submit(_ draft: RecordDraft) async {
+        guard !busy, let token, data?.access.allows(draft.kind.permission) == true else { return }
+        let api = WarehouseAPI(token: token)
+        let stamp = generation
+        busy = true
+        defer { busy = false }
+        var sent = false
+        var confirmed = false
+        do {
+            if let recipe = draft.recipe {
+                let matches = try await api.recipes().filter { $0.name.caseInsensitiveCompare(recipe.name) == .orderedSame }
+                guard matches == [recipe] else { throw StockError.changed }
+                let stock = try await api.stock()
+                let required = try recipe.requirements(for: draft.payload.quantity, stock: stock)
+                guard required == draft.payload.ingredients else { throw StockError.changed }
+            }
+            guard stamp == generation else { return }
+            sent = true
+            try await api.create(draft)
+            confirmed = true
+            try await load()
+            if generation == stamp { alert = draft.kind == .production ? "Задание создано" : "Заказ создан" }
+        } catch {
+            guard generation == stamp else { return }
+            if case StockError.expired = error { handle(error); return }
+            if confirmed { alert = "Сохранено. Обновите список вручную."; return }
+            if case StockError.forbidden = error { alert = StockError.forbidden.errorDescription; return }
+            let message = sent ? "Нет подтверждения. Проверьте список перед повтором." : "Не удалось сверить рецепт. Обновите список."
+            do { try await load() } catch { if generation == stamp { handle(error) }; return }
+            if generation == stamp { alert = message }
+        }
     }
 
     func receive(_ plan: ReceivingPlan) async {
