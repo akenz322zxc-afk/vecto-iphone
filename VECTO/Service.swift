@@ -1,5 +1,6 @@
 import Foundation
 import Security
+import CryptoKit
 
 // Keep the warehouse session on this device. Passwords and verification codes never go into Keychain.
 enum SessionKey {
@@ -149,5 +150,42 @@ struct WarehouseAPI {
         let path = "production/" + plan.task.id + (partial ? "/partial" : "/complete")
         let result: Receipt = try await request(path, body: payload, operation: UUID())
         guard result.success else { throw StockError.failed }
+    }
+}
+
+// Drafts belong to one authenticated session. No token or credential is stored in the file.
+enum LocalLists {
+    private static func location(_ kind: NewRecord, _ token: String) throws -> URL {
+        let folder = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                                 appropriateFor: nil, create: true)
+        var directory = folder.appendingPathComponent("VectoDrafts", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        var flags = URLResourceValues()
+        flags.isExcludedFromBackup = true
+        try directory.setResourceValues(flags)
+        let id = SHA256.hash(data: Data(token.utf8)).map { String(format: "%02x", $0) }.joined()
+        return directory.appendingPathComponent(id + "-" + kind.permission + ".json")
+    }
+
+    static func write(_ list: SavedList?, kind: NewRecord, token: String) throws {
+        let path = try location(kind, token)
+        if let list {
+            try JSONEncoder().encode(list).write(to: path, options: [.atomic, .completeFileProtection])
+        } else if FileManager.default.fileExists(atPath: path.path) {
+            try FileManager.default.removeItem(at: path)
+        }
+    }
+
+    static func read(_ kind: NewRecord, token: String) throws -> SavedList? {
+        let path = try location(kind, token)
+        guard FileManager.default.fileExists(atPath: path.path) else { return nil }
+        let list = try JSONDecoder().decode(SavedList.self, from: Data(contentsOf: path))
+        guard list.records.first?.kind == kind else { throw StockError.invalid }
+        _ = try DocumentBatch(list.records)
+        return list
+    }
+
+    static func clear(_ token: String) {
+        for kind in [NewRecord.purchase, .production, .sale] { try? write(nil, kind: kind, token: token) }
     }
 }

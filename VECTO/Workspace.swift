@@ -100,6 +100,7 @@ final class Workspace: ObservableObject {
         lock()
         do {
             try SessionKey.clear()
+            if let session { LocalLists.clear(session) }
             locked = false
             if let session { try await WarehouseAPI(token: session).signOut() }
         } catch {
@@ -109,6 +110,7 @@ final class Workspace: ObservableObject {
 
     private func handle(_ error: Error) {
         if case StockError.expired = error {
+            if let token { LocalLists.clear(token) }
             try? SessionKey.clear()
             token = nil
             locked = false
@@ -147,6 +149,16 @@ final class Workspace: ObservableObject {
     }
 
 
+    func savedList(_ kind: NewRecord) throws -> SavedList? {
+        guard let token, data?.access.allows(kind.permission) == true else { throw StockError.forbidden }
+        return try LocalLists.read(kind, token: token)
+    }
+
+    func saveList(_ list: SavedList?, kind: NewRecord) throws {
+        guard let token, !busy, data?.access.allows(kind.permission) == true else { throw StockError.forbidden }
+        try LocalLists.write(list, kind: kind, token: token)
+    }
+
     func submit(_ batch: DocumentBatch, addition: PurchaseAddition? = nil) async {
         guard let draft = batch.records.first else { return }
         guard !busy, let token, data?.access.allows(draft.kind.permission) == true else { return }
@@ -157,6 +169,13 @@ final class Workspace: ObservableObject {
         var sent = false
         var confirmation: String?
         do {
+            guard try LocalLists.read(draft.kind, token: token)?.uncertain != true else {
+                alert = "Сначала сверьте предыдущую отправку."
+                return
+            }
+            let saved = try SavedList(records: batch.records)
+            try LocalLists.write(saved, kind: draft.kind, token: token)
+            var rejected: SavedList?
             if draft.kind == .production {
                 let recipes = try await api.recipes()
                 let stock = try await api.stock()
@@ -164,8 +183,9 @@ final class Workspace: ObservableObject {
                     guard let recipe = record.recipe else { throw StockError.changed }
                     let matches = recipes.filter { $0.name.caseInsensitiveCompare(recipe.name) == .orderedSame }
                     guard matches == [recipe] else { throw StockError.changed }
-                    let required = try recipe.requirements(for: record.payload.quantity, stock: stock)
-                    guard required == record.payload.ingredients else { throw StockError.changed }
+                    let required = try recipe.requirements(for: record.payload.quantity, stock: stock, replacements: record.replacements)
+                    let units = required.map { part in stock.first { $0.name == part.material }?.unit ?? "" }
+                    guard required == record.payload.ingredients, units == record.stockUnits else { throw StockError.changed }
                 }
             }
             guard stamp == generation else { return }
@@ -173,6 +193,7 @@ final class Workspace: ObservableObject {
                 guard batch.records.count == 1, draft.sameOrder(addition.original),
                       draft.payload.quantity == addition.appendQuantity else { throw StockError.changed }
             }
+            try LocalLists.write(SavedList(records: batch.records, uncertain: true), kind: draft.kind, token: token)
             sent = true
             if let addition {
                 try await api.append(addition)
@@ -183,7 +204,10 @@ final class Workspace: ObservableObject {
             } else {
                 let receipt = try await api.create(batch)
                 confirmation = try batch.summary(receipt)
+                rejected = try saved.remaining(after: receipt)
             }
+            try LocalLists.write(rejected, kind: draft.kind, token: token)
+            if rejected != nil { confirmation = (confirmation ?? "") + "\nОтклонённые строки оставлены в черновике." }
             try await load()
             if generation == stamp { alert = confirmation }
         } catch {
@@ -191,8 +215,10 @@ final class Workspace: ObservableObject {
             if case StockError.expired = error { handle(error); return }
             if let confirmation { alert = confirmation + "\nОбновите список вручную."; return }
             if case StockError.forbidden = error { alert = StockError.forbidden.errorDescription; return }
-            let message = sent ? "Нет подтверждения. Проверьте список перед повтором." : "Данные изменились или недоступны. Обновите список."
-            do { try await load() } catch { if generation == stamp { handle(error) }; return }
+            let message = sent ? "Нет подтверждения. Сверьте документы перед новой отправкой." : "Не удалось подготовить документы. Проверьте черновик и связь."
+            do { try await load() } catch {
+                if case StockError.expired = error, generation == stamp { handle(error); return }
+            }
             if generation == stamp { alert = message }
         }
     }

@@ -1,9 +1,12 @@
 import SwiftUI
+import WebKit
+import LocalAuthentication
 
 @main
 @MainActor
 struct VectoApp: App {
     @StateObject private var store = Workspace()
+    @State private var fullERP = false
     @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
@@ -15,6 +18,10 @@ struct VectoApp: App {
                     SignInView()
                 }
             }
+            .environment(\.openFullERP, { fullERP = true })
+            .fullScreenCover(isPresented: $fullERP, onDismiss: {
+                Task { await store.refresh() }
+            }) { FullERPView() }
             .environmentObject(store)
             .tint(Color.copper)
             .overlay { if phase != .active { Color(uiColor: .systemBackground).ignoresSafeArea() } }
@@ -101,6 +108,34 @@ extension View {
     }
 }
 
+private struct ERPAction: EnvironmentKey {
+    static let defaultValue: () -> Void = {}
+}
+
+private extension EnvironmentValues {
+    var openFullERP: () -> Void {
+        get { self[ERPAction.self] }
+        set { self[ERPAction.self] = newValue }
+    }
+}
+
+private struct FullERPLink: View {
+    @Environment(\.openFullERP) private var open
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: 12) {
+                Image(systemName: "square.grid.2x2.fill").foregroundStyle(Color.copper)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Полная версия VECTO").font(.headline)
+                    Text("Касса, чат и управление · отдельный вход").font(.footnote).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").foregroundStyle(.secondary)
+            }.frame(minHeight: 48).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+}
+
 struct SignInView: View {
     @EnvironmentObject private var store: Workspace
     @State private var company = ""
@@ -152,6 +187,7 @@ struct SignInView: View {
                         .disabled(store.challenge == nil ? name.isEmpty || password.isEmpty : code.isEmpty)
                         if store.challenge != nil { Button("Назад ко входу") { store.lock() } }
                     }
+                    if store.challenge == nil { FullERPLink().panel() }
                     if store.busy { ProgressView().frame(maxWidth: .infinity) }
                     Label("sklad.vectoapp.uz", systemImage: "lock.shield").font(.footnote).foregroundStyle(.secondary)
                 }
@@ -192,6 +228,8 @@ struct MainTabs: View {
     @State private var exit = false
     @State private var actions = false
     @State private var menu = false
+    @Environment(\.openFullERP) private var openFullERP
+    @State private var showERP = false
     @State private var filter = Filter.all
     @State private var query = ""
     @State private var job: Production?
@@ -252,7 +290,9 @@ struct MainTabs: View {
                     Button("Все разделы", systemImage: "person.crop.circle") { menu = true }
                 }
             }
-            .sheet(isPresented: $menu) { sections }
+            .sheet(isPresented: $menu, onDismiss: {
+                if showERP { showERP = false; openFullERP() }
+            }) { sections }
             .sheet(isPresented: $actions, onDismiss: {
                 if let next = queuedCreation { queuedCreation = nil; creation = next }
             }) { shortcuts }
@@ -370,6 +410,10 @@ struct MainTabs: View {
                         }
                     }
                 }
+                Section {
+                    FullERPLink().environment(\.openFullERP, { showERP = true; menu = false })
+                        .disabled(store.busy)
+                }
                 Section("Приложение") {
                     LabeledContent("Версия", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—")
                     if let url = URL(string: "https://github.com/akenz322zxc-afk/vecto-iphone/releases") {
@@ -379,7 +423,7 @@ struct MainTabs: View {
                 Section {
                     Button("Выйти из аккаунта", role: .destructive) { exit = true }
                         .disabled(store.busy)
-                        .confirmationDialog("Выйти из VECTO?", isPresented: $exit) {
+                        .confirmationDialog("Выйти из VECTO и удалить черновики этого сеанса?", isPresented: $exit, titleVisibility: .visible) {
                             Button("Выйти", role: .destructive) { Task { await store.logout() } }
                         }
                 }
@@ -705,7 +749,11 @@ private struct CreateDocument: View {
     @State private var price = ""
     @State private var confirmation: DocumentBatch?
     @State private var records: [RecordDraft] = []
+    @State private var replacements: [Int: String] = [:]
     @State private var discard = false
+    @State private var uncertain = false
+    @State private var restored = false
+    @State private var storageError = false
 
     private var inventory: [Material] { kind == .sale ? (data.products ?? []) : data.stock }
     private var item: Material? { inventory.first { $0.name == name } }
@@ -718,7 +766,7 @@ private struct CreateDocument: View {
         kind == .production ? (recipe?.outputUnit ?? "") : (item?.unit ?? "")
     }
     private var draft: RecordDraft? {
-        try? RecordDraft(kind: kind, item: item, recipe: recipe, quantity: quantity, price: price, party: party, stock: data.stock)
+        try? RecordDraft(kind: kind, item: item, recipe: recipe, quantity: quantity, price: price, party: party, stock: data.stock, replacements: replacements)
     }
     private var partyName: String {
         guard let party, let partner = data.partners?.first(where: { $0.id == party }) else { return "Без контрагента" }
@@ -729,6 +777,15 @@ private struct CreateDocument: View {
     var body: some View {
         NavigationStack {
             Form {
+                if storageError {
+                    Text("Не удалось открыть или сохранить черновик на iPhone. Проверьте доступное место.").foregroundStyle(.red)
+                }
+                if uncertain {
+                    Section("Нет подтверждения") {
+                        Text("Сравните эти строки с документами на сервере. Повторная отправка заблокирована.")
+                        Button("Сверено · удалить локальную копию", role: .destructive) { discard = true }
+                    }
+                }
                 if !records.isEmpty {
                     Section("В списке · \(records.count) из 100") {
                         ForEach(records, id: \.operation) { entry in
@@ -736,15 +793,23 @@ private struct CreateDocument: View {
                                 Text(entry.payload.name ?? entry.payload.materialName ?? entry.payload.productName ?? "").font(.headline)
                                 Text(detail(entry)).font(.subheadline).foregroundStyle(.secondary)
                             }
-                        }.onDelete { records.remove(atOffsets: $0) }
+                            .deleteDisabled(uncertain)
+                        }.onDelete { offsets in
+                            var kept = records
+                            kept.remove(atOffsets: offsets)
+                            if persist(kept) { records = kept }
+                        }
                         Button("Подтвердить список") { confirmation = try? DocumentBatch(records) }
-                            .disabled(!name.isEmpty || store.busy)
+                            .disabled(!name.isEmpty || store.busy || uncertain || storageError)
+                        if !uncertain && name.isEmpty {
+                            Button("Оставить в черновиках") { if persist(records) { dismiss() } }
+                        }
                         if !name.isEmpty {
                             Button("Сбросить текущую строку") { name = "" }
                         }
                     }
                 }
-                if records.count < 100 {
+                if records.count < 100 && !uncertain && !storageError {
                 Section {
                     let title = kind == .production ? "Рецепт" : kind == .sale ? "Продукция" : "Материал"
                     NavigationLink {
@@ -752,7 +817,7 @@ private struct CreateDocument: View {
                     } label: {
                         LabeledContent(title, value: name.isEmpty ? "Выбрать" : name)
                     }
-                    .onChange(of: name) { _, _ in price = ""; quantity = "" }
+                    .onChange(of: name) { _, _ in price = ""; quantity = ""; replacements = [:] }
                     if kind != .production {
                         let partyTitle = kind == .sale ? "Покупатель" : "Поставщик"
                         NavigationLink {
@@ -769,6 +834,9 @@ private struct CreateDocument: View {
                         if kind != .production {
                             TextField("Цена за \(unit), \(data.currency)", text: $price).keyboardType(.decimalPad)
                         }
+                    }
+                    if let recipe, kind == .production {
+                        substitutionSection(recipe)
                     }
                     if let draft {
                         let amount = draft.payload.quantity
@@ -792,10 +860,14 @@ private struct CreateDocument: View {
                             }
                         }.monospacedDigit()
                         Button("Добавить в список") {
+                            guard persist(records + [draft]) else { return }
                             records.append(draft)
                             name = ""
                             quantity = ""
                             price = ""
+                        }
+                        Button("Сохранить на iPhone") {
+                            if persist(records + [draft]) { dismiss() }
                         }
                         Button { confirmation = try? DocumentBatch(records + [draft]) } label: {
                             Text(records.isEmpty ? "Проверить и создать" : "Подтвердить вместе со списком").frame(maxWidth: .infinity)
@@ -809,12 +881,24 @@ private struct CreateDocument: View {
             .scrollDismissesKeyboard(.interactively)
             .scrollContentBackground(.hidden).background(Backdrop())
             .navigationTitle(kind.rawValue).navigationBarTitleDisplayMode(.inline)
-            .interactiveDismissDisabled(!records.isEmpty || !name.isEmpty)
+            .onAppear {
+                guard !restored else { return }
+                restored = true
+                do {
+                    if let saved = try store.savedList(kind) {
+                        records = saved.records
+                        uncertain = saved.uncertain
+                    }
+                } catch { storageError = true }
+            }
+            .interactiveDismissDisabled(!name.isEmpty)
             .toolbar { ToolbarItem(placement: .cancellationAction) {
                 Button("Отмена") {
-                    if records.isEmpty && name.isEmpty { dismiss() } else { discard = true }
-                }.confirmationDialog("Удалить несохранённые строки?", isPresented: $discard, titleVisibility: .visible) {
-                    Button("Удалить", role: .destructive) { dismiss() }
+                    if name.isEmpty { dismiss() } else { discard = true }
+                }.confirmationDialog(uncertain ? "Удалить только локальную копию?" : "Закрыть без сохранения текущей строки?", isPresented: $discard, titleVisibility: .visible) {
+                    Button(uncertain ? "Удалить копию" : "Закрыть", role: .destructive) {
+                        if !uncertain || persist([]) { dismiss() }
+                    }
                 }
             } }
             .confirmationDialog("Подтвердить создание?", isPresented: Binding(
@@ -837,6 +921,44 @@ private struct CreateDocument: View {
         }
     }
 
+    private func persist(_ entries: [RecordDraft]) -> Bool {
+        do {
+            let list = entries.isEmpty ? nil : try SavedList(records: entries)
+            try store.saveList(list, kind: kind)
+            return true
+        } catch {
+            storageError = true
+            return false
+        }
+    }
+
+    private func substitutionSection(_ recipe: Recipe) -> some View {
+        Section {
+            ForEach(recipe.ingredients.indices, id: \.self) { index in
+                let original = recipe.ingredients[index].material
+                let alternatives = recipe.alternatives(for: index, stock: data.stock)
+                let selection = Binding<String>(
+                    get: { replacements[index] ?? original },
+                    set: { replacements[index] = $0 == original ? nil : $0 }
+                )
+                NavigationLink {
+                    DocumentChoices(title: "Вместо «\(original)»", values: [original] + alternatives, selection: selection)
+                } label: {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(original)
+                        if let substitute = replacements[index] {
+                            Label(substitute, systemImage: "arrow.turn.down.right").foregroundStyle(Color.copper)
+                        } else {
+                            Text(alternatives.isEmpty ? "Нет совместимого сырья" : "По рецепту")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                }.disabled(alternatives.isEmpty && replacements[index] == nil)
+            }
+            if !replacements.isEmpty { Button("Вернуть состав рецепта") { replacements = [:] } }
+        } header: { Text("Замена в этой партии") } footer: { Text("Замена 1 к 1 с пересчётом единиц. Исходный рецепт сохранится.") }
+    }
+
     private func detail(_ entry: RecordDraft) -> String {
         let item = entry.payload
         var line = "\(item.quantity.display) \(item.unit)"
@@ -844,6 +966,11 @@ private struct CreateDocument: View {
             let partner = data.partners?.first { $0.id == item.counterpartyId }
             let label = partner.map { "\($0.name) №\($0.id)" } ?? "Без контрагента"
             line += " · \(label) · \((item.quantity * cost).display) \(data.currency)"
+        }
+        if let recipe = entry.recipe {
+            for index in entry.replacements.keys.sorted() {
+                line += "\n\(recipe.ingredients[index].material) → \(entry.replacements[index] ?? "")"
+            }
         }
         return line
     }
@@ -970,4 +1097,131 @@ private struct MovementView: View {
             }
         }.panel()
     }
+}
+
+// A separate in-memory website session. No native bearer, injected JavaScript or password bridge.
+private struct FullERPView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
+    @StateObject private var session = ERPBrowser()
+    @State private var locked = false
+    @State private var closing = false
+    @State private var authenticating = false
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                ERPContent(session: session)
+                    .opacity(locked || phase != .active ? 0 : 1)
+                    .allowsHitTesting(!locked && phase == .active)
+                    .accessibilityHidden(locked || phase != .active)
+                if locked || phase != .active {
+                    Backdrop()
+                    if phase == .active {
+                        Button("Продолжить работу", systemImage: "lock.open") {
+                            Task { await unlock() }
+                        }.vectoAction().disabled(authenticating)
+                    }
+                } else if session.failed {
+                    Backdrop()
+                    ContentUnavailableView {
+                        Label("Нет связи с VECTO", systemImage: "wifi.exclamationmark")
+                    } description: {
+                        Text("После входа проверьте последние операции перед повторной отправкой.")
+                    } actions: {
+                        Button("Открыть заново") { session.start() }.vectoAction()
+                    }
+                } else if session.loading { ProgressView().padding().background(.regularMaterial, in: Circle()) }
+            }
+            .navigationTitle("VECTO · ERP").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Закрыть") { closing = true }
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Назад", systemImage: "chevron.backward") { session.web.goBack() }
+                        .disabled(locked || !session.canGoBack)
+                }
+            }
+            .confirmationDialog("Закрыть полную версию?", isPresented: $closing, titleVisibility: .visible) {
+                Button("Закрыть", role: .destructive) { session.web.stopLoading(); dismiss() }
+            } message: {
+                Text("Вход в полную версию и несохранённые изменения на этом устройстве не сохранятся.")
+            }
+            .onChange(of: phase) { _, next in
+                if next == .background { locked = true }
+            }
+        }.interactiveDismissDisabled()
+    }
+
+    private func unlock() async {
+        guard !authenticating else { return }
+        authenticating = true
+        defer { authenticating = false }
+        let success = try? await LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Открыть полную версию VECTO")
+        if success == true && phase != .background { locked = false }
+    }
+}
+
+@MainActor
+private final class ERPBrowser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate {
+    let web: WKWebView
+    @Published var failed = false
+    @Published var loading = true
+    @Published var canGoBack = false
+
+    override init() {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        web = WKWebView(frame: .zero, configuration: config)
+        super.init()
+        web.navigationDelegate = self
+        web.uiDelegate = self
+        web.allowsBackForwardNavigationGestures = true
+        web.isOpaque = false
+        start()
+    }
+
+    func start() {
+        guard let url = URL(string: "https://\(ERPAddress.host)/#/dashboard") else { return }
+        failed = false
+        loading = true
+        web.load(URLRequest(url: url, timeoutInterval: 30))
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        guard let url = action.request.url, ERPAddress.allows(url) else {
+            decisionHandler(.cancel)
+            return
+        }
+        if action.targetFrame == nil {
+            decisionHandler(.cancel)
+            if action.request.httpMethod == "GET" { webView.load(action.request) }
+            return
+        }
+        decisionHandler(.allow)
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        loading = false
+        failed = false
+        canGoBack = webView.canGoBack
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        if (error as NSError).code != NSURLErrorCancelled { failed = true; loading = false }
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        self.webView(webView, didFail: navigation, withError: error)
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { failed = true; loading = false }
+}
+
+private struct ERPContent: UIViewRepresentable {
+    let session: ERPBrowser
+    func makeUIView(context: Context) -> WKWebView { session.web }
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
 }

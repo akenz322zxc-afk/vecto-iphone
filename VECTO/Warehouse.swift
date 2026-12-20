@@ -238,8 +238,8 @@ struct ReleasePlan {
     }
 }
 
-struct Recipe: Decodable, Equatable, Identifiable {
-    struct Part: Decodable, Equatable {
+struct Recipe: Codable, Equatable, Identifiable {
+    struct Part: Codable, Equatable {
         let material: String
         let quantity: Decimal
         let unit: String
@@ -263,7 +263,7 @@ struct Sale: Decodable, Identifiable, Equatable {
     let shippedDate: String?
 }
 
-enum NewRecord: String, Identifiable {
+enum NewRecord: String, Identifiable, Codable {
     case purchase = "Закупка", production = "Задание", sale = "Продажа"
     var id: String { rawValue }
     var permission: String {
@@ -292,11 +292,24 @@ extension Recipe {
         }
     }
 
-    func requirements(for amount: Decimal, stock: [Material]) throws -> [Production.Ingredient] {
+    func alternatives(for index: Int, stock: [Material]) -> [String] {
+        guard ingredients.indices.contains(index) else { return [] }
+        let part = ingredients[index]
+        let dimension = Self.unitScale(part.unit).0
+        return Dictionary(grouping: stock, by: \.name).compactMap { name, rows -> String? in
+            guard !dimension.isEmpty, !name.isEmpty, name != part.material, rows.count == 1,
+                  let row = rows.first, Self.unitScale(row.unit).0 == dimension else { return nil }
+            return name
+        }.sorted()
+    }
+
+    func requirements(for amount: Decimal, stock: [Material], replacements: [Int: String] = [:]) throws -> [Production.Ingredient] {
         guard amount > 0, outputQuantity > 0, !ingredients.isEmpty else { throw StockError.changed }
         let rows = Dictionary(grouping: stock, by: \.name)
-        return try ingredients.map { part in
-            guard let matches = rows[part.material], matches.count == 1, let row = matches.first else {
+        guard replacements.keys.allSatisfy(ingredients.indices.contains) else { throw StockError.changed }
+        return try ingredients.enumerated().map { index, part in
+            let material = replacements[index] ?? part.material
+            guard !material.isEmpty, let matches = rows[material], matches.count == 1, let row = matches.first else {
                 throw StockError.changed
             }
             let source = Self.unitScale(part.unit)
@@ -304,14 +317,15 @@ extension Recipe {
             guard !source.0.isEmpty, source.0 == target.0 else { throw StockError.changed }
             let quantity = (part.quantity * source.1 / target.1) * amount / outputQuantity
             guard quantity > 0 else { throw StockError.invalid }
-            return Production.Ingredient(material: part.material, quantity: quantity)
+            return Production.Ingredient(material: material, quantity: quantity)
         }
     }
 }
 
-struct RecordDraft {
-    struct Payload: Encodable {
+struct RecordDraft: Codable {
+    struct Payload: Codable {
         var ingredients: [Production.Ingredient]? = nil
+        var fixedIngredients: Bool? = nil
         let materialName: String?
         let productName: String?
         let name: String?
@@ -320,26 +334,34 @@ struct RecordDraft {
         let counterpartyId: Int64?
         let price: Decimal?
     }
-    let operation = UUID()
+    let operation: UUID
     let kind: NewRecord
     let payload: Payload
     let recipe: Recipe?
+    let replacements: [Int: String]
+    let stockUnits: [String]
 
-    init(kind: NewRecord, item: Material?, recipe: Recipe?, quantity: String, price: String, party: Int64?, stock: [Material] = []) throws {
+    init(kind: NewRecord, item: Material?, recipe: Recipe?, quantity: String, price: String, party: Int64?, stock: [Material] = [], replacements: [Int: String] = [:]) throws {
         guard let amount = Decimal.input(quantity), amount > 0 else { throw StockError.invalid }
+        operation = UUID()
         self.kind = kind
+        self.replacements = replacements
         if kind == .production {
             guard let recipe, recipe.outputQuantity > 0, !recipe.outputUnit.isEmpty, !recipe.name.isEmpty,
                   !recipe.ingredients.isEmpty, recipe.ingredients.allSatisfy({ $0.quantity > 0 && !$0.material.isEmpty })
             else { throw StockError.changed }
             self.recipe = recipe
-            payload = Payload(ingredients: try recipe.requirements(for: amount, stock: stock),
+            let parts = try recipe.requirements(for: amount, stock: stock, replacements: replacements)
+            stockUnits = parts.map { part in stock.first { $0.name == part.material }?.unit ?? "" }
+            payload = Payload(ingredients: parts, fixedIngredients: replacements.isEmpty ? nil : true,
                               materialName: nil, productName: nil, name: recipe.name, unit: recipe.outputUnit,
                               quantity: amount, counterpartyId: nil, price: nil)
         } else {
             guard let item, !item.name.isEmpty, !item.unit.isEmpty,
                   let value = Decimal.input(price), value >= 0,
                   amount * value <= Decimal(9_007_199_254_740_991) else { throw StockError.invalid }
+            guard replacements.isEmpty else { throw StockError.invalid }
+            stockUnits = []
             self.recipe = nil
             payload = Payload(materialName: kind == .purchase ? item.name : nil,
                               productName: kind == .sale ? item.name : nil, name: nil,
@@ -486,5 +508,30 @@ struct PurchaseAddition: Encodable {
         try state.encode(original.date, forKey: .date)
         try state.encode(original.received, forKey: .received)
         try state.encode(original.receivedDate, forKey: .receivedDate)
+    }
+}
+
+enum ERPAddress {
+    static let host = "sklad.vectoapp.uz"
+    static func allows(_ url: URL) -> Bool {
+        url.scheme?.lowercased() == "https" && url.host?.lowercased() == host &&
+        url.user == nil && url.password == nil && (url.port == nil || url.port == 443)
+    }
+}
+
+struct SavedList: Codable {
+    let records: [RecordDraft]
+    let uncertain: Bool
+    let savedAt: Date
+    init(records: [RecordDraft], uncertain: Bool = false) throws {
+        _ = try DocumentBatch(records)
+        self.records = records
+        self.uncertain = uncertain
+        savedAt = Date()
+    }
+    func remaining(after receipt: DocumentBatch.Receipt) throws -> SavedList? {
+        _ = try DocumentBatch(records).summary(receipt)
+        let failed = receipt.results.filter { !$0.ok }.map(\.index).sorted().map { records[$0] }
+        return failed.isEmpty ? nil : try SavedList(records: failed)
     }
 }

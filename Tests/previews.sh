@@ -26,6 +26,10 @@ s=s.replace("@State private var creation: NewRecord?", '@State private var creat
 s=s.replace("@State private var actions = false", '@State private var actions = ProcessInfo.processInfo.arguments.last == "Действия"')
 s=s.replace(".environmentObject(store)", '.environmentObject(store).preferredColorScheme(ProcessInfo.processInfo.arguments.contains("preview-light") ? .light : .dark)')
 s=s.replace("@State private var job: Production?", '@State private var job: Production? = ProcessInfo.processInfo.arguments.last == "Выпуск" ? Workspace.Snapshot.sample.production.first : nil')
+s=s.replace("@State private var restored = false", "@State private var restored = true")
+s=s.replace('private var name = ""', 'private var name = ProcessInfo.processInfo.arguments.last == "Задание" ? "Хлеб белый" : ""')
+s=s.replace('private var quantity = ""', 'private var quantity = ProcessInfo.processInfo.arguments.last == "Задание" ? "10" : ""')
+s=s.replace('@State private var menu = false', '@State private var menu = ProcessInfo.processInfo.arguments.last == "Меню"')
 assert "Optional(Workspace.Snapshot.sample)" in s
 p.write_text(s)
 PY
@@ -55,7 +59,7 @@ xcrun simctl bootstatus "$phone" -b
 xcrun simctl install "$phone" "$work/build/Build/Products/Debug-iphonesimulator/VECTO.app"
 for mode in dark light; do
     xcrun simctl ui "$phone" appearance "$mode"
-    for screen in Обзор Склад Закупки Производство Продукция Рецепты Продажи Контрагенты Действия Закупка Выпуск; do
+    for screen in Обзор Склад Закупки Производство Продукция Рецепты Продажи Контрагенты Действия Закупка Выпуск Меню Задание; do
         xcrun simctl launch --terminate-running-process "$phone" uz.vectoapp.warehouse "preview-$mode" "$screen"
         if [ "$screen" = Обзор ]; then sleep 8; else sleep 3; fi
         xcrun simctl io "$phone" screenshot "$out/$mode-$screen.png"

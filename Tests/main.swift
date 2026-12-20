@@ -137,3 +137,26 @@ let patch = try JSONSerialization.jsonObject(with: patchData) as! [String: Any]
 let state = patch["expectedPriceState"] as! [String: Any]
 precondition(state.count == 9 && state["total"] is NSNull && state["counterpartyId"] as? Int == 7)
 print("Repeat purchase checks passed")
+
+let rye = Material(itemId: "2", name: "Мука ржаная", unit: "г", quantity: 2000, price: 12)
+let milk = Material(itemId: "3", name: "Молоко", unit: "л", quantity: 10, price: 8000)
+let supplies = [flour, rye, milk]
+let alternate = try RecordDraft(kind: .production, item: nil, recipe: cake, quantity: "12", price: "", party: nil,
+                                stock: supplies, replacements: [0: rye.name])
+precondition(alternate.payload.fixedIngredients == true && planned.payload.fixedIngredients == nil)
+precondition(alternate.payload.ingredients?.first?.quantity == 1200 && alternate.stockUnits == ["г"])
+precondition(alternate.recipe == cake && cake.alternatives(for: 0, stock: supplies) == [rye.name])
+for bad in [[0: milk.name], [0: "Нет"], [1: rye.name]] {
+    precondition((try? cake.requirements(for: 12, stock: supplies, replacements: bad)) == nil)
+}
+let local = try SavedList(records: [alternate], uncertain: true)
+let reopened = try decoder.decode(SavedList.self, from: JSONEncoder().encode(local))
+precondition(reopened.uncertain && reopened.records.first?.operation == alternate.operation)
+precondition(reopened.records.first?.replacements[0] == rye.name)
+let rejected = try SavedList(records: hundred.records).remaining(after: .init(results: results))
+precondition(rejected?.records.count == 1 && rejected?.records.first?.operation == hundred.records[42].operation)
+precondition(ERPAddress.allows(URL(string: "https://sklad.vectoapp.uz/#/dashboard")!))
+for url in ["http://sklad.vectoapp.uz","https://other.invalid","https://sklad.vectoapp.uz:8443","https://sklad.vectoapp.uz.invalid/"] {
+    precondition(!ERPAddress.allows(URL(string: url)!))
+}
+print("Substitution, draft recovery and ERP origin checks passed")
