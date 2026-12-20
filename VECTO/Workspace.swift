@@ -147,34 +147,51 @@ final class Workspace: ObservableObject {
     }
 
 
-    func submit(_ draft: RecordDraft) async {
+    func submit(_ batch: DocumentBatch, addition: PurchaseAddition? = nil) async {
+        guard let draft = batch.records.first else { return }
         guard !busy, let token, data?.access.allows(draft.kind.permission) == true else { return }
         let api = WarehouseAPI(token: token)
         let stamp = generation
         busy = true
         defer { busy = false }
         var sent = false
-        var confirmed = false
+        var confirmation: String?
         do {
-            if let recipe = draft.recipe {
-                let matches = try await api.recipes().filter { $0.name.caseInsensitiveCompare(recipe.name) == .orderedSame }
-                guard matches == [recipe] else { throw StockError.changed }
+            if draft.kind == .production {
+                let recipes = try await api.recipes()
                 let stock = try await api.stock()
-                let required = try recipe.requirements(for: draft.payload.quantity, stock: stock)
-                guard required == draft.payload.ingredients else { throw StockError.changed }
+                for record in batch.records {
+                    guard let recipe = record.recipe else { throw StockError.changed }
+                    let matches = recipes.filter { $0.name.caseInsensitiveCompare(recipe.name) == .orderedSame }
+                    guard matches == [recipe] else { throw StockError.changed }
+                    let required = try recipe.requirements(for: record.payload.quantity, stock: stock)
+                    guard required == record.payload.ingredients else { throw StockError.changed }
+                }
             }
             guard stamp == generation else { return }
+            if let addition {
+                guard batch.records.count == 1, draft.sameOrder(addition.original),
+                      draft.payload.quantity == addition.appendQuantity else { throw StockError.changed }
+            }
             sent = true
-            try await api.create(draft)
-            confirmed = true
+            if let addition {
+                try await api.append(addition)
+                confirmation = "Заказ обновлён · \(addition.after.display) \(addition.original.unit ?? "")"
+            } else if batch.records.count == 1 {
+                try await api.create(draft)
+                confirmation = draft.kind == .production ? "Задание создано" : "Заказ создан"
+            } else {
+                let receipt = try await api.create(batch)
+                confirmation = try batch.summary(receipt)
+            }
             try await load()
-            if generation == stamp { alert = draft.kind == .production ? "Задание создано" : "Заказ создан" }
+            if generation == stamp { alert = confirmation }
         } catch {
             guard generation == stamp else { return }
             if case StockError.expired = error { handle(error); return }
-            if confirmed { alert = "Сохранено. Обновите список вручную."; return }
+            if let confirmation { alert = confirmation + "\nОбновите список вручную."; return }
             if case StockError.forbidden = error { alert = StockError.forbidden.errorDescription; return }
-            let message = sent ? "Нет подтверждения. Проверьте список перед повтором." : "Не удалось сверить рецепт. Обновите список."
+            let message = sent ? "Нет подтверждения. Проверьте список перед повтором." : "Данные изменились или недоступны. Обновите список."
             do { try await load() } catch { if generation == stamp { handle(error) }; return }
             if generation == stamp { alert = message }
         }
@@ -216,6 +233,42 @@ final class Workspace: ObservableObject {
             guard stamp == generation else { return }
             if case StockError.expired = error { handle(error); return }
             alert = "Не удалось проверить приёмку. Обновите закупки перед повтором."
+        }
+    }
+
+    func ship(_ plan: ShipmentPlan) async {
+        guard !busy, let token, let access = data?.access,
+              access.allows("sales"), access.allows("products") else { return }
+        busy = true
+        defer { busy = false }
+        let stamp = generation
+        let api = WarehouseAPI(token: token)
+        var attempted = false
+        do {
+            async let sales = api.sales()
+            async let products = api.products()
+            try await plan.check(sales, products: products)
+            guard generation == stamp else { return }
+            attempted = true
+            try await api.ship(plan)
+        } catch {
+            guard generation == stamp else { return }
+            if case StockError.expired = error { handle(error); return }
+            if case StockError.forbidden = error { alert = StockError.forbidden.errorDescription; return }
+        }
+        do {
+            try await load()
+            guard generation == stamp else { return }
+            if let row = data?.sales?.first(where: { $0.id == plan.sale.id }), row.shipped {
+                alert = "Отгружено · \(row.productName)\n\(row.quantity.display) \(row.unit ?? "")"
+            } else {
+                alert = attempted ? "Нет подтверждения отгрузки. Проверьте продажу перед повтором." :
+                    "Не удалось сверить продажу и остаток. Проверьте обновлённые данные."
+            }
+        } catch {
+            guard generation == stamp else { return }
+            if case StockError.expired = error { handle(error); return }
+            alert = "Проверьте статус продажи перед повторной отгрузкой."
         }
     }
 

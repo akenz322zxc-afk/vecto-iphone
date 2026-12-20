@@ -188,6 +188,7 @@ struct MainTabs: View {
     @State private var query = ""
     @State private var job: Production?
     @State private var order: Purchase?
+    @State private var shipment: ShipmentPlan?
     @EnvironmentObject private var store: Workspace
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Namespace private var pill
@@ -247,6 +248,17 @@ struct MainTabs: View {
             }) { shortcuts }
             .sheet(item: $creation) { kind in CreateDocument(kind: kind, data: data) }
             .sheet(item: $job) { row in ReleaseSheet(task: row, stock: data.stock) }
+            .confirmationDialog("Отгрузить продукцию?", isPresented: Binding(
+                get: { shipment != nil }, set: { if !$0 { shipment = nil } }
+            ), titleVisibility: .visible, presenting: shipment) { plan in
+                Button("Отгрузить \(plan.sale.quantity.display) \(plan.sale.unit ?? "")") {
+                    Task { await store.ship(plan) }
+                }
+                Button("Отмена", role: .cancel) {}
+            } message: { plan in
+                let row = plan.sale
+                Text("\(row.productName) · \(customer(row))\nСумма \(money(row.price.map { $0 * row.quantity }))\nОстаток \(plan.available.display) → \(plan.remaining.display) \(row.unit ?? "")")
+            }
             .confirmationDialog("Принять на склад?", isPresented: Binding(
                 get: { order != nil }, set: { if !$0 { order = nil } }
             ), titleVisibility: .visible, presenting: order) { row in
@@ -256,12 +268,13 @@ struct MainTabs: View {
                 }
                 Button("Отмена", role: .cancel) {}
             } message: { row in
-                Text("\(row.materialName) · \(data.supplier(row))\nЗаказ от \(WarehouseDate.label(row.date))\nСумма \(money(row.total))")
+                Text("\(row.materialName) · \(data.supplier(row))\nЗаказ от \(WarehouseDate.label(row.date))\nСумма \(money(row.amount))")
             }
         }
         .onChange(of: tabs) { _, available in
             if !available.contains(selected) { open(.overview) }
             if !available.contains(.purchases) { order = nil }
+            if !available.contains(.sales) || !available.contains(.products) { shipment = nil }
             if !available.contains(.production) || !available.contains(.materials) { job = nil }
         }
     }
@@ -335,6 +348,15 @@ struct MainTabs: View {
                                 Spacer()
                                 if selected == tab { Image(systemName: "checkmark") }
                             }
+                        }
+                    }
+                }
+                if data.access.allows("reports") {
+                    Section("Аналитика") {
+                        NavigationLink {
+                            MovementView(data: data)
+                        } label: {
+                            Label("Движение за период", systemImage: "chart.bar")
                         }
                     }
                 }
@@ -498,6 +520,15 @@ struct MainTabs: View {
                         Text(row.shipped ? "Отгружено · \(row.shippedDate.map(WarehouseDate.label) ?? "дата не указана")" :
                                 "К отгрузке · \(WarehouseDate.label(row.date))")
                             .font(.subheadline).foregroundStyle(row.shipped ? Color.green : Color.copper)
+                        if !row.shipped, let products = data.products {
+                            if let plan = try? ShipmentPlan(sale: row, products: products) {
+                                Button { shipment = plan } label: {
+                                    Label("Отгрузить", systemImage: "truck.box").frame(maxWidth: .infinity)
+                                }.vectoAction().controlSize(.large).disabled(store.busy)
+                            } else {
+                                Text("Проверьте остаток продукции, единицу и цену.").font(.footnote)
+                            }
+                        }
                     }.panel()
                 }
             } else { failedPage }
@@ -637,7 +668,7 @@ struct MainTabs: View {
                 if let price = row.price {
                     LabeledContent("Цена", value: money(price))
                     Divider()
-                    LabeledContent("Сумма", value: money(row.total)).fontWeight(.semibold)
+                    LabeledContent("Сумма", value: money(row.amount)).fontWeight(.semibold)
                 }
             }.font(.subheadline.monospacedDigit()).padding(12)
                 .background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 14))
@@ -662,7 +693,9 @@ private struct CreateDocument: View {
     @State private var party: Int64?
     @State private var quantity = ""
     @State private var price = ""
-    @State private var confirmation: RecordDraft?
+    @State private var confirmation: DocumentBatch?
+    @State private var records: [RecordDraft] = []
+    @State private var discard = false
 
     private var inventory: [Material] { kind == .sale ? (data.products ?? []) : data.stock }
     private var item: Material? { inventory.first { $0.name == name } }
@@ -686,6 +719,22 @@ private struct CreateDocument: View {
     var body: some View {
         NavigationStack {
             Form {
+                if !records.isEmpty {
+                    Section("В списке · \(records.count) из 100") {
+                        ForEach(records, id: \.operation) { entry in
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(entry.payload.name ?? entry.payload.materialName ?? entry.payload.productName ?? "").font(.headline)
+                                Text(detail(entry)).font(.subheadline).foregroundStyle(.secondary)
+                            }
+                        }.onDelete { records.remove(atOffsets: $0) }
+                        Button("Подтвердить список") { confirmation = try? DocumentBatch(records) }
+                            .disabled(!name.isEmpty || store.busy)
+                        if !name.isEmpty {
+                            Button("Сбросить текущую строку") { name = "" }
+                        }
+                    }
+                }
+                if records.count < 100 {
                 Section {
                     let title = kind == .production ? "Рецепт" : kind == .sale ? "Продукция" : "Материал"
                     NavigationLink {
@@ -728,36 +777,87 @@ private struct CreateDocument: View {
                                 Text("Сырьё спишется при выпуске.").font(.footnote)
                             }
                             if data.waiting.contains(where: { draft.sameOrder($0) }) {
-                                Text("Такая закупка уже в пути. Если продолжить, будет создан отдельный заказ.")
+                                Text("Такая закупка уже в пути. Проверьте совпадение перед подтверждением.")
                                     .foregroundStyle(Color.copper)
                             }
                         }.monospacedDigit()
-                        Button { confirmation = draft } label: {
-                            Text("Проверить и создать").frame(maxWidth: .infinity)
+                        Button("Добавить в список") {
+                            records.append(draft)
+                            name = ""
+                            quantity = ""
+                            price = ""
+                        }
+                        Button { confirmation = try? DocumentBatch(records + [draft]) } label: {
+                            Text(records.isEmpty ? "Проверить и создать" : "Подтвердить вместе со списком").frame(maxWidth: .infinity)
                         }.vectoAction().controlSize(.large).disabled(store.busy)
                     } else if !quantity.isEmpty && (kind == .production || !price.isEmpty) {
                         Text(kind == .production ? "Проверьте количество, состав и единицы сырья на складе." : "Проверьте количество, цену и данные позиции.").foregroundStyle(Color.copper)
                     }
                 }
+                }
             }
             .scrollDismissesKeyboard(.interactively)
             .scrollContentBackground(.hidden).background(Backdrop())
             .navigationTitle(kind.rawValue).navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() } } }
-            .confirmationDialog("Создать документ?", isPresented: Binding(
+            .interactiveDismissDisabled(!records.isEmpty || !name.isEmpty)
+            .toolbar { ToolbarItem(placement: .cancellationAction) {
+                Button("Отмена") {
+                    if records.isEmpty && name.isEmpty { dismiss() } else { discard = true }
+                }.confirmationDialog("Удалить несохранённые строки?", isPresented: $discard, titleVisibility: .visible) {
+                    Button("Удалить", role: .destructive) { dismiss() }
+                }
+            } }
+            .confirmationDialog("Подтвердить создание?", isPresented: Binding(
                 get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }
-            ), titleVisibility: .visible, presenting: confirmation) { record in
-                Button(data.waiting.contains { record.sameOrder($0) } ? "Создать отдельный заказ" : "Создать") {
+            ), titleVisibility: .visible, presenting: confirmation) { batch in
+                if let addition = additionFor(batch) {
+                    Button("Добавить к заказу") {
+                        dismiss()
+                        Task { await store.submit(batch, addition: addition) }
+                    }
+                }
+                Button(additionFor(batch) == nil ? "Создать · \(batch.records.count)" : "Отдельный заказ") {
                     dismiss()
-                    Task { await store.submit(record) }
+                    Task { await store.submit(batch) }
                 }
                 Button("Отмена", role: .cancel) {}
-            } message: { record in
-                let amount = record.payload.quantity
-                let extra = record.payload.price.map { "\n\(partyName) · \((amount * $0).display) \(data.currency)" } ?? ""
-                Text("\(name) · \(amount.display) \(unit)\(extra)")
+            } message: { batch in
+                Text(summary(batch))
             }
         }
+    }
+
+    private func detail(_ entry: RecordDraft) -> String {
+        let item = entry.payload
+        var line = "\(item.quantity.display) \(item.unit)"
+        if let cost = item.price {
+            let partner = data.partners?.first { $0.id == item.counterpartyId }
+            let label = partner.map { "\($0.name) №\($0.id)" } ?? "Без контрагента"
+            line += " · \(label) · \((item.quantity * cost).display) \(data.currency)"
+        }
+        return line
+    }
+
+    private func additionFor(_ batch: DocumentBatch) -> PurchaseAddition? {
+        guard batch.records.count == 1, let first = batch.records.first else { return nil }
+        return PurchaseAddition(first, orders: data.waiting)
+    }
+
+    private func summary(_ batch: DocumentBatch) -> String {
+        let orders = batch.records
+        var line = "Позиций: \(orders.count)"
+        if orders.count == 1, let entry = orders.first {
+            line = (entry.payload.name ?? entry.payload.materialName ?? entry.payload.productName ?? "") + "\n" + detail(entry)
+        } else if kind != .production {
+            let total = orders.reduce(Decimal.zero) { $0 + $1.payload.quantity * ($1.payload.price ?? 0) }
+            line += "\nВсего \(total.display) \(data.currency)"
+        }
+        if let addition = additionFor(batch) {
+            line += "\nЗаказ №\(addition.original.id)\nБыло \(addition.original.quantity.display) → станет \(addition.after.display) \(addition.original.unit ?? "")"
+        } else if orders.contains(where: { entry in data.waiting.contains { entry.sameOrder($0) } }) {
+            line += "\nЕсть совпадения с закупками в пути. Будут созданы отдельные заказы."
+        }
+        return line
     }
 }
 
@@ -811,5 +911,53 @@ private struct DocumentChoices<Key: Hashable>: View {
         .navigationTitle(title)
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Поиск по названию")
         .autocorrectionDisabled()
+    }
+}
+
+private struct MovementView: View {
+    let data: Workspace.Snapshot
+    @State private var days = 7
+
+    var body: some View {
+        let report = MovementReport(days: days, now: data.refreshed, purchases: data.purchases,
+                                    sales: data.sales ?? [], jobs: data.production)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Picker("Период", selection: $days) {
+                    Text("Сегодня").tag(1)
+                    Text("7 дней").tag(7)
+                    Text("30 дней").tag(30)
+                }.pickerStyle(.segmented)
+                Text("\(WarehouseDate.label(report.first)) — \(WarehouseDate.label(report.last)) · Ташкент")
+                    .font(.footnote).foregroundStyle(.secondary)
+                if data.access.allows("purchases") { metric("Принято", report.received) }
+                if data.access.allows("sales") {
+                    if data.sales != nil { metric("Отгружено", report.shipped) }
+                    else { Text("Продажи не загрузились").panel() }
+                }
+                if data.access.allows("production") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Label("Выпущено", systemImage: "flask").font(.headline)
+                        if report.production.isEmpty { Text("Нет завершённых заданий").foregroundStyle(.secondary) }
+                        ForEach(report.production.keys.sorted(), id: \.self) { unit in
+                            Text("\((report.production[unit] ?? 0).display) \(unit)").font(.title2.bold())
+                        }
+                    }.panel()
+                }
+                Text("По загруженным документам на дату приёмки, отгрузки или выпуска. Без даты исключено: \(report.missingDates).")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }.monospacedDigit().padding()
+        }.background(Backdrop()).navigationTitle("Движение").navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func metric(_ label: String, _ item: MovementReport.Metric) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            LabeledContent(label, value: "\(item.count) док.").font(.headline)
+            if item.missing == 0 && !data.currency.isEmpty {
+                Text("\(item.value.display) \(data.currency)").font(.title2.bold())
+            } else {
+                Text("Недостаточно данных для суммы").foregroundStyle(.secondary)
+            }
+        }.panel()
     }
 }

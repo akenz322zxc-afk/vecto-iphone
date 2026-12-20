@@ -46,7 +46,7 @@ func purchase(_ value: String) throws -> Purchase {
 }
 let expectedOrder = try purchase(example)
 let receiving = ReceivingPlan(purchase: expectedOrder)
-precondition(expectedOrder.canReceive && expectedOrder.total == 14450)
+precondition(expectedOrder.canReceive && expectedOrder.amount == 14450)
 try receiving.check([expectedOrder])
 let stringID = try purchase(example.replacingOccurrences(of: ":7,", with: ":\"7\","))
 try receiving.check([stringID])
@@ -85,3 +85,55 @@ let encoded = try JSONEncoder().encode(planned.payload)
 let encodedTask = try JSONSerialization.jsonObject(with: encoded) as? [String: Any]
 precondition((encodedTask?["ingredients"] as? [[String: Any]])?.count == 1)
 print("Recipe conversion checks passed")
+
+func sampleSale(shipped: Bool = false, price: Decimal = 7200) -> Sale {
+    Sale(id: 1, productName: flour.name, unit: flour.unit, price: price, quantity: 1,
+         counterpartyId: nil, date: "2026-12-18", shipped: shipped, shippedDate: nil)
+}
+let shipment = try ShipmentPlan(sale: sampleSale(), products: [flour])
+precondition(shipment.remaining == 0)
+try shipment.check([sampleSale()], products: [flour])
+for rows in [[sampleSale(shipped: true)], [sampleSale(price: 7000)], [sampleSale(), sampleSale()], []] {
+    precondition((try? shipment.check(rows, products: [flour])) == nil)
+}
+for quantity: Decimal in [0, 0.99, 2] {
+    let updated = Material(itemId: nil, name: flour.name, unit: flour.unit, quantity: quantity, price: nil)
+    precondition((try? shipment.check([sampleSale()], products: [updated])) == nil)
+}
+print("Shipment checks passed")
+
+let delivered = try purchase(example.replacingOccurrences(of: "false", with: #"true,"receivedDate":"2026-12-18T19:00:00Z""#))
+let dayReport = MovementReport(days: 1, now: tomorrow, purchases: [expectedOrder, received, delivered],
+                               sales: [sampleSale()], jobs: [job])
+precondition(dayReport.received.count == 1 && dayReport.received.value == 14450 && dayReport.missingDates == 1)
+precondition(dayReport.shipped.count == 0 && dayReport.production.isEmpty)
+let beforeDelivery = MovementReport(days: 7, now: now, purchases: [delivered], sales: [], jobs: [])
+precondition(beforeDelivery.received.count == 0)
+print("Reporting checks passed")
+
+let purchaseList = try (0..<101).map { i in
+    try RecordDraft(kind: .purchase, item: flour, recipe: nil, quantity: String(i+1), price: "6800", party: 7)
+}
+precondition((try? DocumentBatch([])) == nil)
+precondition((try? DocumentBatch([buying, selling])) == nil)
+precondition((try? DocumentBatch([buying, buying])) == nil)
+precondition((try? DocumentBatch(purchaseList)) == nil)
+let hundred = try DocumentBatch(Array(purchaseList.prefix(100)))
+let results = (0..<100).map { i in
+    DocumentBatch.Receipt.Row(index: i, ok: i != 42, error: i == 42 ? "Проверьте цену" : nil)
+}
+let message = try hundred.summary(.init(results: Array(results.reversed())))
+precondition(message.contains("99 из 100") && message.contains("№43 Мука") && message.contains("Проверьте цену"))
+precondition((try? hundred.summary(.init(results: Array(results.dropLast())))) == nil)
+precondition((try? hundred.summary(.init(results: Array(results.dropLast()) + [results[0]]))) == nil)
+print("Batch checks passed")
+
+let addition = PurchaseAddition(buying, orders: [expectedOrder], now: tomorrow)!
+precondition(addition.after == Decimal(425) / 100)
+precondition(PurchaseAddition(buying, orders: [expectedOrder, stringID], now: tomorrow) == nil)
+precondition(PurchaseAddition(buying, orders: [received], now: tomorrow) == nil)
+let patchData = try JSONEncoder().encode(addition)
+let patch = try JSONSerialization.jsonObject(with: patchData) as! [String: Any]
+let state = patch["expectedPriceState"] as! [String: Any]
+precondition(state.count == 9 && state["total"] is NSNull && state["counterpartyId"] as? Int == 7)
+print("Repeat purchase checks passed")

@@ -42,15 +42,23 @@ struct Purchase: Decodable, Identifiable, Equatable {
     let price: Decimal?
     let counterpartyId: PartnerID?
     var canReceive: Bool { !received && id > 0 && quantity > 0 && (price ?? -1) >= 0 }
-    var total: Decimal? { price.map { $0 * quantity } }
+    var total: Decimal? = nil
+    var amount: Decimal? { total ?? price.map { $0 * quantity } }
     var eventDate: String { received ? (receivedDate ?? "") : date }
 
-    struct PartnerID: Decodable, Equatable {
+    struct PartnerID: Codable, Equatable {
+        let numeric: Bool
+        static func == (lhs: Self, rhs: Self) -> Bool { lhs.value == rhs.value }
+        func encode(to encoder: Encoder) throws {
+            var field = encoder.singleValueContainer()
+            if numeric, let number = Int64(value) { try field.encode(number) }
+            else { try field.encode(value) }
+        }
         let value: String
         init(from decoder: Decoder) throws {
             let field = try decoder.singleValueContainer()
-            if let number = try? field.decode(Int64.self) { value = String(number) }
-            else { value = try field.decode(String.self) }
+            if let number = try? field.decode(Int64.self) { value = String(number); numeric = true }
+            else { value = try field.decode(String.self); numeric = false }
         }
     }
 }
@@ -243,7 +251,7 @@ struct Recipe: Decodable, Equatable, Identifiable {
     var id: String { name }
 }
 
-struct Sale: Decodable, Identifiable {
+struct Sale: Decodable, Identifiable, Equatable {
     let id: Int64
     let productName: String
     let unit: String?
@@ -345,5 +353,138 @@ struct RecordDraft {
             row.price == payload.price && row.unit == payload.unit &&
             (supplier == "0" ? "" : supplier) == (payload.counterpartyId.map { String($0) } ?? "") &&
             WarehouseDate.eventDay(row.date) == WarehouseDate.key(now)
+    }
+}
+
+struct ShipmentPlan {
+    let sale: Sale
+    let operation = UUID()
+    let available: Decimal
+    var remaining: Decimal { available - sale.quantity }
+
+    init(sale: Sale, products: [Material]) throws {
+        let matching = products.filter { $0.name == sale.productName }
+        guard sale.id > 0, !sale.shipped, sale.quantity > 0, let price = sale.price, price >= 0,
+              matching.count == 1, let product = matching.first, !product.unit.isEmpty,
+              sale.unit == product.unit else { throw StockError.changed }
+        guard product.quantity >= sale.quantity else { throw StockError.short(sale.productName) }
+        self.sale = sale
+        available = product.quantity
+    }
+
+    func check(_ sales: [Sale], products: [Material]) throws {
+        guard sales.filter({ $0.id == sale.id }) == [sale] else { throw StockError.changed }
+        let fresh = try ShipmentPlan(sale: sale, products: products)
+        guard fresh.available == available else { throw StockError.changed }
+    }
+}
+
+struct MovementReport {
+    struct Metric {
+        private(set) var count = 0
+        private(set) var value: Decimal = 0
+        private(set) var missing = 0
+        mutating func add(_ amount: Decimal?) {
+            count += 1
+            if let amount { value += amount } else { missing += 1 }
+        }
+    }
+    var received = Metric()
+    var shipped = Metric()
+    var production: [String: Decimal] = [:]
+    var missingDates = 0
+    let first: String
+    let last: String
+
+    init(days: Int, now: Date, purchases: [Purchase], sales: [Sale], jobs: [Production]) {
+        let start = WarehouseDate.key(now.addingTimeInterval(-86400 * Double(max(0, days - 1))))
+        let end = WarehouseDate.key(now)
+        first = start
+        last = end
+        let formatter = WarehouseDate.formatter("yyyy-MM-dd")
+        func includes(_ raw: String?, missing: inout Int) -> Bool {
+            let day = WarehouseDate.eventDay(raw ?? "")
+            guard day.count == 10, let date = formatter.date(from: day), formatter.string(from: date) == day else {
+                missing += 1
+                return false
+            }
+            return day >= start && day <= end
+        }
+        for row in purchases where row.received {
+            if includes(row.receivedDate, missing: &missingDates) { received.add(row.amount) }
+        }
+        for sale in sales where sale.shipped {
+            if includes(sale.shippedDate, missing: &missingDates) { shipped.add(sale.price.map { $0 * sale.quantity }) }
+        }
+        for job in jobs where job.status == "completed" {
+            if includes(job.completedDate, missing: &missingDates) { production[job.unit, default: 0] += job.quantity }
+        }
+    }
+}
+
+struct DocumentBatch {
+    let records: [RecordDraft]
+    let operation = UUID()
+
+    init(_ records: [RecordDraft]) throws {
+        guard let first = records.first, records.count <= 100,
+              records.allSatisfy({ $0.kind == first.kind }),
+              Set(records.map(\.operation)).count == records.count else { throw StockError.invalid }
+        self.records = records
+    }
+
+    struct Receipt: Decodable {
+        struct Row: Decodable {
+            let index: Int
+            let ok: Bool
+            let error: String?
+        }
+        let results: [Row]
+    }
+
+    func summary(_ receipt: Receipt) throws -> String {
+        guard receipt.results.map(\.index).sorted() == Array(records.indices) else { throw StockError.failed }
+        let failures = receipt.results.filter { !$0.ok }
+        let lines = failures.map { row -> String in
+            let payload = records[row.index].payload
+            let name = payload.name ?? payload.productName ?? payload.materialName ?? ""
+            return "№\(row.index + 1) \(name) · \(row.error ?? "не сохранено")"
+        }
+        return (["Сохранено \(records.count - failures.count) из \(records.count)"] + lines).joined(separator: "\n")
+    }
+}
+
+struct PurchaseAddition: Encodable {
+    let original: Purchase
+    let appendQuantity: Decimal
+    let operation = UUID()
+    var after: Decimal { original.quantity + appendQuantity }
+
+    init?(_ draft: RecordDraft, orders: [Purchase], now: Date = Date()) {
+        let matches = orders.filter { draft.sameOrder($0, now: now) }
+        guard matches.count == 1, let row = matches.first, row.canReceive, let price = row.price,
+              (row.quantity + draft.payload.quantity) * price <= Decimal(9_007_199_254_740_991)
+        else { return nil }
+        original = row
+        appendQuantity = draft.payload.quantity
+    }
+
+    enum Keys: String, CodingKey {
+        case expectedPriceState, appendQuantity, materialName, quantity, counterpartyId, unit, price, total, date, received, receivedDate
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var body = encoder.container(keyedBy: Keys.self)
+        try body.encode(appendQuantity, forKey: .appendQuantity)
+        var state = body.nestedContainer(keyedBy: Keys.self, forKey: .expectedPriceState)
+        try state.encode(original.materialName, forKey: .materialName)
+        try state.encode(original.counterpartyId, forKey: .counterpartyId)
+        try state.encode(original.quantity, forKey: .quantity)
+        try state.encode(original.unit, forKey: .unit)
+        try state.encode(original.price, forKey: .price)
+        try state.encode(original.total, forKey: .total)
+        try state.encode(original.date, forKey: .date)
+        try state.encode(original.received, forKey: .received)
+        try state.encode(original.receivedDate, forKey: .receivedDate)
     }
 }

@@ -55,14 +55,14 @@ struct WarehouseAPI {
     }()
 
     let token: String?
-    private func request<T: Decodable>(_ path: String, body: Data? = nil, operation: UUID? = nil) async throws -> T {
+    private func request<T: Decodable>(_ path: String, body: Data? = nil, operation: UUID? = nil, method: String = "POST") async throws -> T {
         guard let url = URL(string: "https://sklad.vectoapp.uz/api/" + path) else { throw StockError.invalid }
         var request = URLRequest(url: url)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.cachePolicy = .reloadIgnoringLocalCacheData
         if let token { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
         if let body {
-            request.httpMethod = "POST"
+            request.httpMethod = method
             request.httpBody = body
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
@@ -97,6 +97,18 @@ struct WarehouseAPI {
     func recipes() async throws -> [Recipe] { try await request("recipes") }
     func sales() async throws -> [Sale] { try await request("product-sales") }
 
+    func create(_ batch: DocumentBatch) async throws -> DocumentBatch.Receipt {
+        guard let kind = batch.records.first?.kind else { throw StockError.invalid }
+        let endpoint: String
+        switch kind {
+        case .purchase: endpoint = "supply-purchases/batch"
+        case .production: endpoint = "production/batch"
+        case .sale: endpoint = "product-sales/batch"
+        }
+        let body = try JSONEncoder().encode(["items": batch.records.map(\.payload)])
+        return try await request(endpoint, body: body, operation: batch.operation)
+    }
+
     func create(_ draft: RecordDraft) async throws {
         let body = try JSONEncoder().encode(draft.payload)
         switch draft.kind {
@@ -113,8 +125,20 @@ struct WarehouseAPI {
     func partners() async throws -> [Partner] { try await request("counterparties") }
     func settings() async throws -> SettingsSummary { try await request("settings") }
 
+    func append(_ addition: PurchaseAddition) async throws {
+        let result: Receipt = try await request("supply-purchases/\(addition.original.id)",
+                                               body: JSONEncoder().encode(addition), operation: addition.operation, method: "PATCH")
+        guard result.success else { throw StockError.failed }
+    }
+
     func receive(_ plan: ReceivingPlan) async throws {
         let result: Receipt = try await request("supply-purchases/\(plan.purchase.id)/receive",
+                                               body: Data("{}".utf8), operation: plan.operation)
+        guard result.success else { throw StockError.failed }
+    }
+
+    func ship(_ plan: ShipmentPlan) async throws {
+        let result: Receipt = try await request("product-sales/\(plan.sale.id)/ship",
                                                body: Data("{}".utf8), operation: plan.operation)
         guard result.success else { throw StockError.failed }
     }
