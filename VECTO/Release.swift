@@ -71,7 +71,7 @@ struct ReleaseSheet: View {
                     LabeledContent("Остаток задания", value: "\(task.quantity.display) \(task.unit)")
                     Toggle("Выпустить часть", isOn: $partial)
                     if partial {
-                        TextField("Выпустить сейчас, \(task.unit)", text: $quantity).keyboardType(.decimalPad)
+                        AmountField(title: "Выпустить сейчас, \(task.unit)", value: $quantity)
                         DatePicker("Продолжить", selection: $day, displayedComponents: .date)
                             .environment(\.timeZone, TimeZone(identifier: "Asia/Tashkent") ?? .current)
                     }

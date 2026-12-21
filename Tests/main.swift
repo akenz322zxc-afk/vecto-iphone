@@ -165,3 +165,15 @@ precondition((try? TillReceipt(lines: [tillLine, tillLine], method: "cash", stoc
 precondition((try? TillReceipt(lines: [tillLine], method: "cash", stock: [])) == nil)
 precondition((try? TillReceipt(lines: [tillLine], method: "invalid", stock: [biscuit])) == nil)
 print("Checkout checks passed")
+
+let split = try TillReceipt(lines: [tillLine], method: "split", stock: [biscuit], discount: 200, cashPart: 500)
+precondition(split.total == 2200 && split.payments.map(\.amount) == [500, 1700])
+for bad: Decimal in [-1, 0, 2200, 2500] {
+    precondition((try? TillReceipt(lines: [tillLine], method: "split", stock: [biscuit], discount: 200, cashPart: bad)) == nil)
+}
+for bad: Decimal in [-1, 2400, 2500] {
+    precondition((try? TillReceipt(lines: [tillLine], method: "cash", stock: [biscuit], discount: bad)) == nil)
+}
+let savedCheck = TillDraft(shift: "one", lines: [tillLine], method: "split", discount: "200", cashPart: "500", pending: split.opId)
+let restoredCheck = try JSONDecoder().decode(TillDraft.self, from: JSONEncoder().encode(savedCheck))
+precondition(savedCheck == restoredCheck)

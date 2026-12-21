@@ -560,8 +560,17 @@ struct TillShift: Decodable {
     let report: Report
 }
 
+struct TillDraft: Codable, Equatable {
+    let shift: String
+    var lines: [TillReceipt.Line]
+    var method: String
+    var discount: String
+    var cashPart: String
+    var pending: UUID?
+}
+
 struct TillReceipt: Encodable {
-    struct Line: Encodable, Identifiable {
+    struct Line: Codable, Identifiable, Equatable {
         let itemId: String
         let quantity: Decimal
         let price: Decimal
@@ -575,10 +584,11 @@ struct TillReceipt: Encodable {
     let warehouseId = "main"
     let lines: [Line]
     let payments: [Payment]
-    var total: Decimal { lines.reduce(0) { $0 + $1.quantity * $1.price } }
+    let discount: Decimal
+    let total: Decimal
 
-    init(lines: [Line], method: String, stock: [Material]) throws {
-        guard !lines.isEmpty, ["cash","card","transfer"].contains(method),
+    init(lines: [Line], method: String, stock: [Material], discount: Decimal = 0, cashPart: Decimal? = nil) throws {
+        guard !lines.isEmpty, ["cash","card","transfer","split"].contains(method),
               Set(lines.map(\.itemId)).count == lines.count else { throw StockError.invalid }
         var sum = Decimal.zero
         for line in lines {
@@ -590,6 +600,16 @@ struct TillReceipt: Encodable {
         }
         guard sum > 0, sum <= Decimal(9_007_199_254_740_991) else { throw StockError.invalid }
         self.lines = lines
-        payments = [Payment(method: method, amount: sum)]
+        guard discount >= 0, discount < sum else { throw StockError.invalid }
+        self.discount = discount
+        let due = sum - discount
+        total = due
+        if method == "split" {
+            guard let cashPart, cashPart > 0, cashPart < due else { throw StockError.invalid }
+            payments = [Payment(method: "cash", amount: cashPart), Payment(method: "card", amount: due - cashPart)]
+        } else {
+            guard cashPart == nil else { throw StockError.invalid }
+            payments = [Payment(method: method, amount: due)]
+        }
     }
 }

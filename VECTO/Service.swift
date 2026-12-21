@@ -155,7 +155,7 @@ struct WarehouseAPI {
 
 // Drafts belong to one authenticated session. No token or credential is stored in the file.
 enum LocalLists {
-    private static func location(_ kind: NewRecord, _ token: String) throws -> URL {
+    private static func location(_ kind: NewRecord?, _ token: String) throws -> URL {
         let folder = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
                                                  appropriateFor: nil, create: true)
         var directory = folder.appendingPathComponent("VectoDrafts", isDirectory: true)
@@ -164,7 +164,7 @@ enum LocalLists {
         flags.isExcludedFromBackup = true
         try directory.setResourceValues(flags)
         let id = SHA256.hash(data: Data(token.utf8)).map { String(format: "%02x", $0) }.joined()
-        return directory.appendingPathComponent(id + "-" + kind.permission + ".json")
+        return directory.appendingPathComponent(id + "-" + (kind?.permission ?? "till") + ".json")
     }
 
     static func write(_ list: SavedList?, kind: NewRecord, token: String) throws {
@@ -185,7 +185,23 @@ enum LocalLists {
         return list
     }
 
+    static func till(_ token: String) throws -> TillDraft? {
+        let url = try location(nil, token)
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        return try JSONDecoder().decode(TillDraft.self, from: Data(contentsOf: url))
+    }
+
+    static func saveTill(_ draft: TillDraft?, token: String) throws {
+        let url = try location(nil, token)
+        if let draft {
+            try JSONEncoder().encode(draft).write(to: url, options: [.atomic, .completeFileProtection])
+        } else if FileManager.default.fileExists(atPath: url.path) {
+            try FileManager.default.removeItem(at: url)
+        }
+    }
+
     static func clear(_ token: String) {
+        try? saveTill(nil, token: token)
         for kind in [NewRecord.purchase, .production, .sale] { try? write(nil, kind: kind, token: token) }
     }
 }
@@ -210,6 +226,15 @@ extension WarehouseAPI {
         try await request("team/chat", body: JSONEncoder().encode(["body":body]), operation: UUID())
     }
     func staff() async throws -> [StaffMember] { try await request("users") }
+    func setRole(_ role: String, for member: StaffMember) async throws {
+        guard member.role != "admin", role != member.role, ["storekeeper", "manager", "technologist"].contains(role),
+              let fresh = try await staff().first(where: { $0.id == member.id }),
+              fresh.username == member.username, fresh.role == member.role, fresh.deleted != true,
+              fresh.disabled == member.disabled else { throw StockError.changed }
+        let reply: Receipt = try await request("users/\(member.id)/role",
+            body: JSONEncoder().encode(["role": role]), operation: UUID(), method: "PUT")
+        guard reply.success else { throw StockError.failed }
+    }
     func setDisabled(_ member: StaffMember) async throws {
         let list = try await staff()
         guard let fresh = list.first(where: { $0.id == member.id }), fresh.username == member.username,
@@ -260,7 +285,9 @@ extension WarehouseAPI {
     func pay(_ receipt: TillReceipt, shift: TillShift) async throws {
         guard try await currentShift()?.id == shift.id, let payment = receipt.payments.first else { throw StockError.changed }
         let products = try await tillStock()
-        _ = try TillReceipt(lines: receipt.lines, method: payment.method, stock: products)
+        _ = try TillReceipt(lines: receipt.lines, method: receipt.payments.count == 2 ? "split" : payment.method,
+                            stock: products, discount: receipt.discount,
+                            cashPart: receipt.payments.count == 2 ? payment.amount : nil)
         let reply: Paid = try await request("pos/receipts", body: JSONEncoder().encode(receipt), operation: receipt.opId)
         guard reply.id == receipt.opId, reply.status == "paid", reply.total == receipt.total else { throw StockError.failed }
     }
