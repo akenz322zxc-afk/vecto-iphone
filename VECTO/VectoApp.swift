@@ -709,6 +709,15 @@ struct MainTabs: View {
     private var inventory: Bool { selected == .materials || selected == .products }
 
     @ViewBuilder private var register: some View {
+        if selected == .sales {
+            NavigationLink { CustomerOrders(data: data) } label: {
+                HStack {
+                    Label("Заказы покупателей", systemImage: "doc.text")
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.caption)
+                }.font(.subheadline.bold()).panel()
+            }
+        }
         HStack {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
             TextField(selected == .purchases ? "Материал или поставщик" : "Поиск по названию", text: $query)

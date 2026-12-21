@@ -255,3 +255,11 @@ let orderJSON = try JSONEncoder().encode(contractOrder)
 let orderBody = try JSONSerialization.jsonObject(with: orderJSON) as! [String: Any]
 precondition(orderBody["paymentTermDays"] == nil && orderBody["partyId"] as? Int == 7)
 print("Customer orders, terms, payment limits and revision guards passed")
+
+let retryTest = PendingOrder(draft: contractOrder, key: UUID(), created: now)
+let retrySaved = try JSONDecoder().decode(PendingOrder.self, from: JSONEncoder().encode(retryTest))
+precondition(retrySaved == retryTest && retrySaved.total == 240000)
+precondition(retrySaved.mayRetry(at: now.addingTimeInterval(300)))
+precondition(!retrySaved.mayRetry(at: now.addingTimeInterval(-5)))
+precondition(!retrySaved.mayRetry(at: now.addingTimeInterval(23 * 3600)))
+print("Order recovery and safe retry deadline passed")

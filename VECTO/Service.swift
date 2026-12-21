@@ -213,7 +213,31 @@ enum LocalLists {
         }
     }
 
+    static func pendingOrder(_ owner: String) throws -> PendingOrder? {
+        let url = try location(nil, owner).deletingPathExtension().appendingPathExtension("order")
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        return try JSONDecoder().decode(PendingOrder.self, from: Data(contentsOf: url))
+    }
+
+    static func reserveOrder(_ draft: NewOrder, owner: String) throws -> PendingOrder {
+        if let current = try pendingOrder(owner) {
+            guard current.draft == draft, current.mayRetry(at: Date()) else { throw StockError.changed }
+            return current
+        }
+        let saved = PendingOrder(draft: draft, key: UUID(), created: Date())
+        let url = try location(nil, owner).deletingPathExtension().appendingPathExtension("order")
+        try JSONEncoder().encode(saved).write(to: url, options: [.atomic, .completeFileProtection])
+        return saved
+    }
+
+    static func resolveOrder(_ order: PendingOrder, owner: String) throws {
+        guard try pendingOrder(owner)?.key == order.key else { return }
+        let url = try location(nil, owner).deletingPathExtension().appendingPathExtension("order")
+        try FileManager.default.removeItem(at: url)
+    }
+
     static func clear(_ owner: String) {
+        if let pending = try? pendingOrder(owner) { try? resolveOrder(pending, owner: owner) }
         try? saveTill(nil, owner: owner)
         for kind in [NewRecord.purchase, .production, .sale] { try? write(nil, kind: kind, owner: owner) }
     }
@@ -329,8 +353,11 @@ struct OrderNotice: Decodable, LocalizedError {
 extension WarehouseAPI {
     func orders() async throws -> [CustomerOrder] { try await request("orders?revisions=1") }
     func orderPolicy() async throws -> OrderPolicy { try await request("orders/credit-policy") }
-    func createOrder(_ draft: NewOrder, key: UUID) async throws -> CustomerOrder {
-        try await request("orders?revisions=1", body: JSONEncoder().encode(draft), operation: key)
+    func createOrder(_ pending: PendingOrder) async throws -> CustomerOrder {
+        guard pending.mayRetry(at: Date()) else { throw StockError.changed }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        return try await request("orders?revisions=1", body: encoder.encode(pending.draft), operation: pending.key)
     }
     func changeOrder(_ order: CustomerOrder, action: CustomerOrder.Action,
                      amount: Decimal?, key: UUID) async throws -> CustomerOrder {

@@ -763,8 +763,8 @@ struct OrderPolicy: Decodable {
     let canSetTerms: Bool
 }
 
-struct NewOrder: Encodable, Equatable {
-    struct Item: Encodable, Equatable {
+struct NewOrder: Codable, Equatable {
+    struct Item: Codable, Equatable {
         let itemId: String
         let quantity, price: Decimal
     }
@@ -783,4 +783,18 @@ struct NewOrder: Encodable, Equatable {
         partyId = party
         lines = rows.map { Item(itemId: $0.itemId, quantity: $0.quantity, price: $0.price) }
     }
+}
+
+// Only a confirmed tap can send an order. Keep the original key across app restarts.
+struct PendingOrder: Codable, Equatable {
+    let draft: NewOrder
+    let key: UUID
+    let created: Date
+
+    func mayRetry(at now: Date) -> Bool {
+        // Server retains the response for 24 hours. Leave an hour for clock skew.
+        let age = now.timeIntervalSince(created)
+        return age >= 0 && age < 23 * 3600
+    }
+    var total: Decimal { draft.lines.reduce(Decimal.zero) { $0 + $1.quantity * $1.price } }
 }

@@ -7,6 +7,10 @@ struct CustomerOrders: View {
     @State private var selected: String?
     @State private var query = ""
     @State private var composing = false
+    @State private var pending: PendingOrder?
+    @State private var retrying = false
+    @State private var verified = false
+    @State private var storageError = false
     @State private var loading = false
     @State private var readError = ""
     @State private var readID = UUID()
@@ -44,9 +48,15 @@ struct CustomerOrders: View {
                     Button("Обновить") { Task { await store.reconcile(); await reload() } }
                 }
             }
-            if data.access.allows("products") && data.access.allows("counterparties") {
+            if storageError {
+                Text("Не удалось прочитать неподтверждённый заказ. Проверьте доступ к данным на iPhone.")
+            } else if let pending {
+                recovery(pending)
+            } else if canCreate && store.draftKey == nil {
+                Button("Проверить соединение со складом") { Task { await store.reconcile() } }
+            } else if canCreate {
                 Button { composing = true } label: { Label("Новый заказ", systemImage: "plus") }
-                    .disabled(working || store.stale || !readError.isEmpty)
+                    .disabled(working || loading || store.stale || !readError.isEmpty || store.draftKey == nil)
             }
             Section("Заказы · \(visible.count)") {
                 if rows.isEmpty && loading { ProgressView("Загружаем заказы") }
@@ -67,7 +77,7 @@ struct CustomerOrders: View {
         .scrollDismissesKeyboard(.interactively)
         .task(id: store.pulse) { await reload() }
         .refreshable { await reload() }
-        .sheet(isPresented: $composing) {
+        .sheet(isPresented: $composing, onDismiss: { readPending() }) {
             OrderComposer(data: data) { created in
                 query = ""
                 accept(created)
@@ -86,6 +96,61 @@ struct CustomerOrders: View {
         .alert("Заказ", isPresented: Binding(get: { !message.isEmpty }, set: { if !$0 { message = "" } })) {
             Button("Понятно") {}
         } message: { Text(message) }
+    }
+
+    private var canCreate: Bool {
+        let access = store.data?.access ?? data.access
+        return ["materials", "products", "sales", "counterparties"].allSatisfy { access.allows($0) }
+    }
+
+    private func readPending() {
+        guard let owner = store.draftKey else { return }
+        do {
+            pending = try LocalLists.pendingOrder(owner)
+            storageError = false
+        } catch { storageError = true }
+    }
+
+    private func recovery(_ saved: PendingOrder) -> some View {
+        Section {
+            Label("Проверьте отправку", systemImage: "clock.arrow.circlepath").font(.headline)
+            Text(data.index.partnerNames[String(saved.draft.partyId)] ?? "Покупатель №\(saved.draft.partyId)")
+            LabeledContent("\(saved.draft.lines.count) поз.", value: "\(saved.total.display) \(data.currency)")
+            Text(saved.created, style: .time).font(.caption)
+            Text("Нет подтверждения от склада. Сначала сверьте заказ со списком.").font(.footnote)
+            if canCreate && saved.mayRetry(at: Date()) {
+                Button("Отправить с прежним номером запроса") { retrying = true }
+                    .confirmationDialog("Повторить запрос? Если склад уже создал заказ, он вернёт его номер.",
+                                        isPresented: $retrying, titleVisibility: .visible) {
+                        Button("Повторить") { Task { await retry(saved) } }
+                    }
+            }
+            Button("Уже сверил со складом") { verified = true }
+                .confirmationDialog("Убрать напоминание? Заказы на складе сохранятся.",
+                                    isPresented: $verified, titleVisibility: .visible) {
+                    Button("Убрать", role: .destructive) {
+                        guard let owner = store.draftKey else { return }
+                        do { try LocalLists.resolveOrder(saved, owner: owner); readPending() }
+                        catch { message = error.localizedDescription }
+                    }
+                }
+        }.disabled(working || store.stale || loading || !readError.isEmpty)
+    }
+
+    private func retry(_ saved: PendingOrder) async {
+        guard !working, !store.stale, canCreate, let owner = store.draftKey, let api = store.sessionAPI else { return }
+        working = true
+        do {
+            guard try LocalLists.pendingOrder(owner) == saved else { throw StockError.changed }
+            let result = try await api.createOrder(saved)
+            try LocalLists.resolveOrder(saved, owner: owner)
+            query = ""
+            accept(result)
+        } catch { message = error.localizedDescription }
+        readPending()
+        working = false
+        await reload()
+        await store.reconcile()
     }
 
     private func summary(_ order: CustomerOrder) -> some View {
@@ -180,6 +245,7 @@ struct CustomerOrders: View {
     }
 
     private func reload() async {
+        readPending()
         guard !working, let api = store.sessionAPI else { return }
         let ticket = UUID()
         readID = ticket
@@ -224,8 +290,6 @@ private struct OrderComposer: View {
     @State private var price = ""
     @State private var days = ""
     @State private var lines: [CustomerOrder.Line] = []
-    @State private var pending: NewOrder?
-    @State private var key = UUID()
     @State private var loading = false
     @State private var saving = false
     @State private var confirm = false
@@ -341,20 +405,23 @@ private struct OrderComposer: View {
     }
 
     private func create() async {
-        guard let api = store.sessionAPI, !saving, let draft, !store.stale else { return }
+        guard let api = store.sessionAPI, let owner = store.draftKey, !saving, let draft, !store.stale else { return }
         saving = true
         defer { saving = false }
-        if pending != draft { pending = draft; key = UUID() }
+        let saved: PendingOrder
+        do { saved = try LocalLists.reserveOrder(draft, owner: owner) }
+        catch { message = "Заказ не отправлен. Закройте форму и проверьте предыдущую отправку."; return }
         do {
-            let created = try await api.createOrder(draft, key: key)
+            let created = try await api.createOrder(saved)
+            try LocalLists.resolveOrder(saved, owner: owner)
             onCreated(created)
             dismiss()
             await store.reconcile()
         } catch let notice as OrderNotice {
-            pending = nil
+            try? LocalLists.resolveOrder(saved, owner: owner)
             message = notice.localizedDescription
         } catch {
-            message = error.localizedDescription + "\nПроверьте список заказов. У неизменённого заказа при повторе сохранится номер запроса."
+            message = error.localizedDescription + "\nЗакройте форму и сверьте заказы. Номер запроса сохранён на iPhone."
         }
     }
 }

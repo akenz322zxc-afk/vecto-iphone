@@ -86,7 +86,20 @@ import UIKit
         let list = try LocalLists.read(.purchase, owner: owner)
         let otherList = try LocalLists.read(.purchase, owner: other)
         precondition(list?.uncertain == true && list?.records.first?.operation == row.operation && otherList == nil)
+        let item = CustomerOrder.Line(itemId: "test", name: "Хлеб", unit: "шт", quantity: 2, price: 1200)
+        let order = NewOrder(party: 7, rows: [item], days: "", mayChange: false)!
+        let saved = try LocalLists.reserveOrder(order, owner: owner)
+        let retry = try LocalLists.reserveOrder(order, owner: owner)
+        let unrelated = try LocalLists.pendingOrder(other)
+        precondition(retry.key == saved.key && unrelated == nil)
+        let changed = NewOrder(party: 8, rows: [item], days: "", mayChange: false)!
+        precondition((try? LocalLists.reserveOrder(changed, owner: owner)) == nil)
+        try LocalLists.resolveOrder(saved, owner: owner)
+        let replacement = try LocalLists.reserveOrder(changed, owner: owner)
+        precondition(replacement.key != saved.key)
         LocalLists.clear(owner)
+        let erasedOrder = try LocalLists.pendingOrder(owner)
+        precondition(erasedOrder == nil)
         let erased = try LocalLists.till(owner)
         precondition(erased == nil)
     }
@@ -111,7 +124,7 @@ import UIKit
 """
 p.write_text(s)
 w=Path("VECTO/Workspace.swift")
-w.write_text(w.read_text().replace("var drafts: [SavedList] = []", """var drafts: [SavedList] = {
+w.write_text(w.read_text().replace("private(set) var draftKey: String?", 'private(set) var draftKey: String? = "fixture"').replace("var drafts: [SavedList] = []", """var drafts: [SavedList] = {
     guard ProcessInfo.processInfo.arguments.last == "Действия" else { return [] }
     let flour = Material(itemId: "7", name: "Мука", unit: "кг", quantity: 20, price: 6800)
     let row = try! RecordDraft(kind: .purchase, item: flour, recipe: nil, quantity: "25", price: "6800", party: 7)
