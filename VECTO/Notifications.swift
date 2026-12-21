@@ -31,6 +31,7 @@ enum DailyReminder {
 struct NoticeCenter: View {
     @EnvironmentObject private var store: Workspace
     @Environment(\.dismiss) private var dismiss
+    @Binding var size: PresentationDetent
     let open: (SectionTab) -> Void
     @State private var overdue: Int?
     @State private var checking = false
@@ -46,12 +47,17 @@ struct NoticeCenter: View {
                 } else if let data = store.data {
                     inbox(data)
                 }
-                ReminderSettings()
+                if size == .large {
+                    ReminderSettings()
+                }
             }
             .navigationTitle("Уведомления")
             .navigationBarTitleDisplayMode(.inline)
             .scrollContentBackground(.hidden).background(Backdrop())
             .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Настройки", systemImage: "slider.horizontal.3") { size = .large }
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Готово") { dismiss() }
                 }
@@ -80,7 +86,7 @@ struct NoticeCenter: View {
             task("К отгрузке", "arrow.up.right.square", count.shipments, .sales)
             task("Мало или нет сырья", "exclamationmark.triangle", count.shortages, .materials)
             if data.access.allows("sales") {
-                NavigationLink { CustomerOrders(data: data) } label: {
+                NavigationLink { CustomerOrders(data: data).onAppear { size = .large } } label: {
                     HStack {
                         Label("Просроченные заказы", systemImage: "calendar.badge.clock")
                         Spacer()
@@ -90,7 +96,7 @@ struct NoticeCenter: View {
                 }
             }
             if data.access.hiddenSections?.contains("chat") != true {
-                NavigationLink { ChatView() } label: {
+                NavigationLink { ChatView().onAppear { size = .large } } label: {
                     HStack {
                         Label("Общий чат", systemImage: "bubble.left.and.bubble.right")
                         Spacer()
@@ -100,9 +106,7 @@ struct NoticeCenter: View {
             }
         } header: {
             HStack { Text("На контроле"); Spacer(); Text(data.refreshed, style: .time) }
-        } footer: {
-            Text("Список обновляется при открытом приложении. После приёмки и выпуска сверяется с данными склада.")
-        }
+        }.listRowBackground(Color.primary.opacity(0.035))
     }
 
     @ViewBuilder private func task(_ title: String, _ icon: String, _ count: Int, _ tab: SectionTab) -> some View {

@@ -47,6 +47,7 @@ final class Workspace: ObservableObject {
         }
     }
 
+    @Published private(set) var displayName: String?
     @Published private(set) var data: Snapshot?
     @Published private(set) var challenge: String?
     @Published private(set) var busy = false
@@ -202,7 +203,10 @@ final class Workspace: ObservableObject {
             }
             guard response.success, let session = response.token, !session.isEmpty else { throw StockError.credentials }
             challenge = nil
-            try SessionKey.save(session)
+            let fullName = response.user?.fullName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let label = fullName.isEmpty ? response.user?.username ?? name : fullName
+            try SessionKey.save(session, name: label)
+            displayName = label
             token = session
             locked = false
             try await load()
@@ -213,6 +217,7 @@ final class Workspace: ObservableObject {
 
     func lock() {
         unread = nil
+        displayName = nil
         draftKey = nil
         drafts = []
         draftReadFailed = false
@@ -240,6 +245,7 @@ final class Workspace: ObservableObject {
             let allowed = try await LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Открыть склад VECTO")
             guard allowed, stamp == generation else { return }
             guard let session = SessionKey.read() else { throw StockError.expired }
+            displayName = SessionKey.displayName()
             token = session
             locked = false
             try await load()
@@ -270,6 +276,7 @@ final class Workspace: ObservableObject {
     }
 
     private func handle(_ error: Error) {
+        displayName = nil
         draftKey = nil
         drafts = []
         draftReadFailed = false
@@ -317,6 +324,31 @@ final class Workspace: ObservableObject {
     }
 
     func refresh() async { await reconcile() }
+
+    func correct(_ payload: StockCorrection, product: Bool, key: UUID) async throws {
+        guard !busy, !stale, let api = sessionAPI, let data,
+              data.access.allows(product ? "products" : "materials") else { throw StockError.unavailable }
+        let stamp = generation
+        loadID = UUID()
+        busy = true
+        defer { busy = false }
+        do {
+            try await api.correct(payload, product: product, key: key)
+        } catch {
+            if generation == stamp {
+                do { try await load() } catch { stale = true }
+            }
+            throw error
+        }
+        guard generation == stamp else { return }
+        do { try await load() }
+        catch {
+            if generation == stamp {
+                stale = true
+                alert = "Изменение сохранено. Обновите список, когда появится связь."
+            }
+        }
+    }
 
     func savedList(_ kind: NewRecord) throws -> SavedList? {
         guard let draftKey, data?.access.allows(kind.permission) == true else { throw StockError.forbidden }

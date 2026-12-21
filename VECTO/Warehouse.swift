@@ -26,6 +26,8 @@ struct Material: Decodable, Identifiable {
     let unit: String
     let quantity: Decimal
     let price: Decimal?
+    var basePrice: Decimal? = nil
+    var revision: String? = nil
     var id: String { itemId ?? name }
     func needsStock(_ minimum: Decimal?) -> Bool {
         quantity <= 0 || minimum.map { quantity < $0 } == true
@@ -808,5 +810,30 @@ struct WarehouseAttention {
         production = index.pending.count
         shortages = stock.filter { $0.needsStock(minimum) }.count
         shipments = index.sales?.filter { !$0.shipped }.count ?? 0
+    }
+}
+
+struct StockCorrection: Encodable {
+    let name, expectedRevision: String
+    let change, basePrice, price: Decimal?
+
+    init?(row: Material, product: Bool, quantity: String, amount: String) {
+        guard let revision = row.revision, !revision.isEmpty else { return nil }
+        name = row.name
+        expectedRevision = revision
+        let oldPrice = product ? row.price : (row.basePrice ?? row.price)
+        if quantity.isEmpty { change = nil }
+        else {
+            guard let next = Decimal.input(quantity), next >= 0 else { return nil }
+            change = next == row.quantity ? nil : next - row.quantity
+        }
+        var replacement: Decimal?
+        if !amount.isEmpty {
+            guard let oldPrice, let next = Decimal.input(amount), next >= 0 else { return nil }
+            if next != oldPrice { replacement = next }
+        }
+        price = product ? replacement : nil
+        basePrice = product ? nil : replacement
+        guard change != nil || replacement != nil else { return nil }
     }
 }

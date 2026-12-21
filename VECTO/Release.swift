@@ -8,7 +8,8 @@ struct ProductionCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top) {
-                Text(task.name).font(.headline)
+                SectionGlyph(symbol: "flask", hue: task.status == "completed" ? .stockOK : .copper)
+                Text(task.name).font(.headline).padding(.top, 6)
                 Spacer()
                 Text(task.status == "completed" ? "Готово" : task.status == "pending" ? "В работе" : "Другое")
                     .font(.caption.bold()).foregroundStyle(task.status == "completed" ? Color.stockOK : Color.copper)
@@ -29,6 +30,7 @@ struct ProductionCard: View {
                 }.font(.subheadline)
                 ProgressView(value: ratio)
             }
+            Divider()
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(task.status == "completed" ? "Выпущено" : (task.planQuantity ?? task.quantity) > task.quantity ? "Осталось" : "План")
@@ -67,7 +69,10 @@ struct ReleaseSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    Text(task.name).font(.headline)
+                    HStack {
+                        SectionGlyph(symbol: "flask")
+                        Text(task.name).font(.headline)
+                    }
                     LabeledContent("Остаток задания", value: "\(task.quantity.display) \(task.unit)")
                     Toggle("Выпустить часть", isOn: $partial)
                     if partial {

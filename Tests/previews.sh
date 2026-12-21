@@ -35,10 +35,28 @@ s=s.replace("@State private var job: Production?", '@State private var job: Prod
 s=s.replace("@State private var restored = false", "@State private var restored = true")
 s=s.replace('private var name = ""', 'private var name = ProcessInfo.processInfo.arguments.last == "Задание" ? "Хлеб белый" : ""')
 s=s.replace('private var quantity = ""', 'private var quantity = ProcessInfo.processInfo.arguments.last == "Задание" ? "10" : ""')
-s=s.replace('@State private var menu = false', '@State private var menu = ProcessInfo.processInfo.arguments.last == "Меню"')
+s=s.replace('@State private var notices = false', '@State private var notices = ProcessInfo.processInfo.arguments.last == "Уведомления"')
+s=s.replace('@State private var profile = false', '@State private var profile = ProcessInfo.processInfo.arguments.last == "Профиль"')
+s=s.replace('@AppStorage("vecto.board") private var layout = 0', '@State private var layout = ["Аналитика":1,"Компактный":2][ProcessInfo.processInfo.arguments.last ?? ""] ?? 0')
+s=s.replace('@State private var editing: Material?', '@State private var editing: Material? = ProcessInfo.processInfo.arguments.last == "Правка" ? Workspace.Snapshot.sample.stock.first : nil')
+s=s.replace('SectionTab(rawValue: ProcessInfo.processInfo.arguments.last ?? "")', 'SectionTab(rawValue: ["Правка":"Склад","Приёмка":"Закупки","Карточка":"Склад"][ProcessInfo.processInfo.arguments.last ?? ""] ?? ProcessInfo.processInfo.arguments.last ?? "")')
+s=s.replace('@State private var order: Purchase?', '@State private var order: Purchase? = ProcessInfo.processInfo.arguments.last == "Приёмка" ? Workspace.Snapshot.sample.waiting.first : nil')
+s=s.replace('ProcessInfo.processInfo.arguments.last == "Выпуск" ? Workspace.Snapshot.sample.production.first : nil','["Выпуск","Частично"].contains(ProcessInfo.processInfo.arguments.last ?? "") ? Workspace.Snapshot.sample.pending.first : nil')
+s=s.replace('return HStack(spacing: 8) {\n        DisclosureGroup {','return HStack(spacing: 8) {\n        DisclosureGroup(isExpanded: .constant(ProcessInfo.processInfo.arguments.last == "Карточка" && row.name == "Мука")) {')
+s=s.replace('@State private var entries: [TillHistoryEntry] = []','@State private var entries: [TillHistoryEntry] = [.init(id: "test", number: "181", date: "2026-12-20T09:00:00Z", warehouseId: "main", isReturn: false, status: "paid", total: 12000, discount: 0, lines: [.init(name: "Хлеб белый", itemId: "1", quantity: 2, price: 6000)], payments: [.init(method: "cash", amount: 12000)])]').replace('@State private var loading = true','@State private var loading = false')
+extra=Path("VECTO/PhoneViews.swift")
+extra.write_text(extra.read_text().replace('private var quantity = ""','private var quantity = "420"').replace('private var amount = ""','private var amount = "6950"'))
+rel=Path("VECTO/Release.swift")
+rel.write_text(rel.read_text().replace('private var partial = false','private var partial = ProcessInfo.processInfo.arguments.last == "Частично"').replace('private var quantity = ""','private var quantity = "100"'))
+o.write_text(o.read_text().replace('private var composing = false','private var composing = ProcessInfo.processInfo.arguments.last == "Новый-заказ"').replace('private var policy: OrderPolicy?', 'private var policy: OrderPolicy? = OrderPolicy(terms: ["7": 30], canSetTerms: true)').replace('private var catalog: [Material] = []','private var catalog: [Material] = Workspace.Snapshot.sample.products ?? []').replace('private var buyer: Int64?', 'private var buyer: Int64? = 7').replace('private var lines: [CustomerOrder.Line] = []','private var lines: [CustomerOrder.Line] = [.init(itemId: "1", name: "Хлеб белый", unit: "шт", quantity: 40, price: 6000)]'))
+s=s.replace('@State private var menu = false' , '@State private var menu = ProcessInfo.processInfo.arguments.last == "Меню"')
 s=s.replace("MainTabs(data: data)", """Group {
                         switch ProcessInfo.processInfo.arguments.last {
-                        case "Уведомления": NoticeCenter { _ in }
+                        case "Напоминание": NoticeCenter(size: .constant(.large)) { _ in }
+                        case "Вход": SignInView()
+                        case "Движение": NavigationStack { MovementView(data: data) }
+                        case "История": NavigationStack { TillHistory(currency: "UZS") }
+                        case "Новый-заказ": NavigationStack { CustomerOrders(data: data) }
                         case "Заказы": NavigationStack { CustomerOrders(data: data) }
                         case "Касса": NavigationStack { TillView(currency: "UZS") }
                         case "Чат": NavigationStack { ChatView() }
@@ -140,7 +158,7 @@ extension Workspace.Snapshot {
     static var sample: Workspace.Snapshot {
         let quantities: [Decimal] = [431.33,236.64,0,37.985,16,6.58]
         let stock: [Material] = ["Мука", "Сахар", "Корица молотая", "Масло сливочное", "Соль", "Дрожжи"].enumerated().map { i, name in
-            Material(itemId: nil, name: name, unit: "кг", quantity: quantities[i], price: 6800)
+            Material(itemId: nil, name: name, unit: "кг", quantity: quantities[i], price: 6800, basePrice: 6800, revision: "fixture")
         }
         let purchases: [Purchase] = (0..<4).map { (i: Int) -> Purchase in
             Purchase(id: Int64(i + 1), received: i == 2, receivedDate: i == 2 ? "2026-12-18T10:30:00Z" : nil, materialName: stock[i].name, quantity: 240, unit: "кг", date: "2026-12-17", price: 6800, counterpartyId: nil)
@@ -150,7 +168,7 @@ extension Workspace.Snapshot {
         {"id":2,"name":"Крем сливочный с ванилью","quantity":24.15,"unit":"кг","date":"2026-12-14","status":"pending","ingredients":[{"material":"Сахар","quantity":8}]},
         {"id":3,"name":"Хлеб белый","quantity":120,"unit":"шт","date":"2026-12-11","status":"completed","ingredients":[]}]
         """.utf8))
-        return Workspace.Snapshot(access: Access(sections: ["materials","products","production","purchases","sales","counterparties","recipes"], hiddenSections:nil), stock:stock, purchases:purchases, production:jobs, products:[Material(itemId:nil,name:"Хлеб белый",unit:"шт",quantity:120,price:6000)],partners:[Partner(id:7,name:"Нурли Савдо")],settings:SettingsSummary(companyName:"Кондитерская «Ширин»",currency:"UZS",lowStockThreshold:10),recipes:[Recipe(name:"Хлеб белый",outputUnit:"шт",outputQuantity:1,ingredients:[.init(material:"Мука",quantity:400,unit:"г")])],
+        return Workspace.Snapshot(access: Access(role:"admin",sections: ["reports","materials","products","production","purchases","sales","counterparties","recipes"], hiddenSections:nil), stock:stock, purchases:purchases, production:jobs, products:[Material(itemId:nil,name:"Хлеб белый",unit:"шт",quantity:120,price:6000,revision:"fixture")],partners:[Partner(id:7,name:"Нурли Савдо")],settings:SettingsSummary(companyName:"Кондитерская «Ширин»",currency:"UZS",lowStockThreshold:10),recipes:[Recipe(name:"Хлеб белый",outputUnit:"шт",outputQuantity:1,ingredients:[.init(material:"Мука",quantity:400,unit:"г")])],
             sales:[Sale(id:1,productName:"Хлеб белый",unit:"шт",price:6000,quantity:12,counterpartyId:nil,date:"2026-12-18",shipped:false,shippedDate:nil)])
     }
 }
@@ -160,9 +178,9 @@ xcrun simctl bootstatus "$phone" -b
 xcrun simctl install "$phone" "$work/build/Build/Products/Debug-iphonesimulator/VECTO.app"
 for mode in dark light; do
     xcrun simctl ui "$phone" appearance "$mode"
-    for screen in Обзор Склад Закупки Производство Продукция Рецепты Продажи Контрагенты Действия Закупка Выпуск Меню Задание Касса Чат Сотрудники Заказы Уведомления; do
+    for screen in Обзор Аналитика Компактный Меню Склад Правка Карточка Уведомления Профиль Действия Закупки Производство Продукция Рецепты Продажи Контрагенты Заказы Новый-заказ Касса Закупка Задание Выпуск Частично Продажа Приёмка Чат Сотрудники Напоминание Движение История Вход; do
         xcrun simctl launch --terminate-running-process "$phone" uz.vectoapp.warehouse "preview-$mode" "$screen"
-        if [ "$screen" = Обзор ]; then sleep 8; else sleep 3; fi
+        if [ "$screen" = Обзор ]; then sleep 8; else sleep 2.4; fi
         if [ "$screen" = Обзор ]; then
             container=$(xcrun simctl get_app_container "$phone" uz.vectoapp.warehouse data)
             test -s "$container/Documents/frames.txt"

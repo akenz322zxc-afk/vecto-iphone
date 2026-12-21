@@ -9,19 +9,23 @@ enum SessionKey {
          kSecAttrService as String: "uz.vectoapp.warehouse.stable",
          kSecAttrAccount as String: "active"]
     }
-    static func read() -> String? {
+    private struct Saved: Codable { let token: String; let displayName: String? }
+    private static func readEntry() -> Saved? {
         var request = query
         request[kSecReturnData as String] = true
         var value: CFTypeRef?
         guard SecItemCopyMatching(request as CFDictionary, &value) == errSecSuccess,
               let data = value as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
+        if let saved = try? JSONDecoder().decode(Saved.self, from: data) { return saved }
+        return String(data: data, encoding: .utf8).map { Saved(token: $0, displayName: nil) }
     }
-    static func save(_ token: String) throws {
+    static func read() -> String? { readEntry()?.token }
+    static func displayName() -> String? { readEntry()?.displayName }
+    static func save(_ token: String, name: String?) throws {
         try clear()
         var entry = query
         entry[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        entry[kSecValueData as String] = Data(token.utf8)
+        entry[kSecValueData as String] = try JSONEncoder().encode(Saved(token: token, displayName: name))
         guard SecItemAdd(entry as CFDictionary, nil) == errSecSuccess else { throw StockError.failed }
     }
     static func clear() throws {
@@ -41,6 +45,8 @@ private final class SameOrigin: NSObject, URLSessionTaskDelegate {
 
 struct WarehouseAPI {
     struct Login: Decodable {
+        struct Account: Decodable { let fullName: String?; let username: String? }
+        let user: Account?
         let success: Bool
         let token: String?
         let mfaRequired: Bool?
@@ -94,7 +100,16 @@ struct WarehouseAPI {
     }
     func phoneWorkspace() async throws -> PhoneWorkspace { try await request("phone/session") }
     func access() async throws -> Access { try await request("auth/access") }
-    func stock() async throws -> [Material] { try await request("materials") }
+    func stock() async throws -> [Material] { try await request("materials?revisions=1") }
+    func correct(_ payload: StockCorrection, product: Bool, key: UUID) async throws {
+        let body = try JSONEncoder().encode(payload)
+        if product {
+            let _: Material = try await request("products", body: body, operation: key)
+        } else {
+            let result: Receipt = try await request("materials/update", body: body, operation: key)
+            guard result.success else { throw StockError.failed }
+        }
+    }
     func purchases() async throws -> [Purchase] { try await request("supply-purchases") }
     func production() async throws -> [Production] { try await request("production") }
 
@@ -125,7 +140,7 @@ struct WarehouseAPI {
         }
     }
 
-    func products() async throws -> [Material] { try await request("products") }
+    func products() async throws -> [Material] { try await request("products?revisions=1") }
     func partners() async throws -> [Partner] { try await request("counterparties") }
     func settings() async throws -> SettingsSummary { try await request("settings") }
 

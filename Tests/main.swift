@@ -272,3 +272,15 @@ let belowLimit = Material(itemId: "low", name: "Мука", unit: "кг", quantit
 precondition(WarehouseAttention(clearedIndex, stock: [belowLimit], minimum: 4).shortages == 1)
 precondition(WarehouseAttention(clearedIndex, stock: [belowLimit], minimum: 3).shortages == 0)
 print("Notification counts follow actual open operations")
+
+let inventoryRow = Material(itemId: nil, name: "Мука", unit: "кг", quantity: 25, price: 4800, basePrice: 4672.5, revision: "rev-1")
+let corrected = StockCorrection(row: inventoryRow, product: false, quantity: "22,875", amount: "5543,25")!
+precondition(corrected.change == -2.125 && corrected.basePrice == 5543.25 && corrected.price == nil)
+let updatedProduct = StockCorrection(row: inventoryRow, product: true, quantity: "", amount: "5250")!
+precondition(updatedProduct.price == 5250 && updatedProduct.change == nil && updatedProduct.basePrice == nil)
+precondition(StockCorrection(row: inventoryRow, product: false, quantity: "25", amount: "4672.5") == nil)
+precondition(StockCorrection(row: inventoryRow, product: false, quantity: "-1", amount: "") == nil)
+precondition(StockCorrection(row: belowLimit, product: false, quantity: "10", amount: "") == nil)
+let correctionJSON = try JSONSerialization.jsonObject(with: JSONEncoder().encode(corrected)) as! [String: Any]
+precondition(correctionJSON["price"] == nil && correctionJSON["expectedRevision"] as? String == "rev-1")
+print("Stock correction, product price, revision, negative and no-op guards passed")
