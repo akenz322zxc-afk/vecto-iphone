@@ -187,7 +187,7 @@ struct SignInView: View {
     }
 }
 
-private enum SectionTab: String, Hashable {
+enum SectionTab: String, Hashable {
     case overview = "Обзор", materials = "Склад", purchases = "Закупки", production = "Производство", products = "Продукция"
     case recipes = "Рецепты", sales = "Продажи", partners = "Контрагенты"
     var icon: String {
@@ -317,6 +317,7 @@ struct MainTabs: View {
     @State private var creation: NewRecord?
     @State private var exit = false
     @State private var actions = false
+    @State private var notices = false
     @State private var menu = false
     @State private var filter = Filter.all
     @State private var query = ""
@@ -363,6 +364,13 @@ struct MainTabs: View {
                           create: { actions = true }, more: { menu = true })
         }
         .sheet(isPresented: $menu) { sections }
+        .sheet(isPresented: $notices) {
+            NoticeCenter { section in
+                notices = false
+                open(section, .open)
+            }
+        }
+        .task(id: store.chatPulse) { await store.refreshUnread() }
         .tint(Color.copper)
         .onChange(of: tabs) { _, available in
             if !available.contains(selected) { open(.overview) }
@@ -405,6 +413,14 @@ struct MainTabs: View {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     if store.busy { ProgressView() }
                     else { Button("Обновить", systemImage: "arrow.clockwise") { Task { await store.refresh() } } }
+                    Button { notices = true } label: {
+                        Image(systemName: "bell")
+                            .overlay(alignment: .topTrailing) {
+                                if !store.stale && (data.attention.total > 0 || (store.unread ?? 0) > 0) {
+                                    Circle().fill(Color.copper).frame(width: 9, height: 9).offset(x: 2, y: -2)
+                                }
+                            }
+                    }.accessibilityLabel("Уведомления")
                     Button("Все разделы", systemImage: "person.crop.circle") { menu = true }
                 }
             }
@@ -1217,7 +1233,7 @@ private struct MovementView: View {
     }
 }
 
-private struct ChatView: View {
+struct ChatView: View {
     @EnvironmentObject private var store: Workspace
     @State private var rows: [TeamMessage] = []
     @State private var message = ""
@@ -1240,6 +1256,10 @@ private struct ChatView: View {
                                 }.font(.footnote)
                                 Text(row.body).textSelection(.enabled)
                             }.panel().id(row.id)
+                                .onAppear {
+                                    guard row.id == rows.last?.id else { return }
+                                    Task { await store.readChat(through: row.id) }
+                                }
                         }
                     }.padding(.horizontal)
                 }.refreshable { await fetch() }

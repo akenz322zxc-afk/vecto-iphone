@@ -258,6 +258,18 @@ extension WarehouseAPI {
         return bytes
     }
 
+    func unreadGeneral() async throws -> Int {
+        struct Summary: Decodable {
+            struct General: Decodable { let unread: Int }
+            let general: General
+        }
+        let result: Summary = try await request("team/chat/people")
+        return max(result.general.unread, 0)
+    }
+    func readGeneral(through id: Int64) async throws {
+        guard id > 0 else { throw StockError.invalid }
+        let _: Receipt = try await request("team/chat/read", body: JSONEncoder().encode(["lastId": id]))
+    }
     func messages() async throws -> [TeamMessage] { try await request("team/chat") }
     func sendMessage(_ body: String) async throws -> TeamMessage {
         try await request("team/chat", body: JSONEncoder().encode(["body":body]), operation: UUID())

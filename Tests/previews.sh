@@ -19,6 +19,8 @@ xcrun simctl boot "$phone"
 trap 'xcrun simctl shutdown "$phone" || true' EXIT
 python3 - <<'PY'
 from pathlib import Path
+notice=Path("VECTO/Notifications.swift")
+notice.write_text(notice.read_text().replace("if let data = store.data {", "if let data = Optional(Workspace.Snapshot.sample) {").replace("private var overdue: Int?", "private var overdue: Int? = 0").replace("else { overdue = nil; return }", "else { return }"))
 o=Path("VECTO/Orders.swift")
 fixture = '{"id":"3059825f-47b3-42fd-ab4b-456312345678","number":"ЗК-0184","invoiceNumber":"СЧ-0184","status":"shipped","date":"2026-12-20","revision":"v3","shippedAt":"2026-12-21T12:01:00Z","partyId":7,"paymentTermDays":30,"paymentDueDate":"2027-01-20","overdue":false,"paid":90000,"due":150000,"total":240000,"lines":[{"itemId":"p1","name":"Хлеб белый","unit":"шт","quantity":40,"price":6000}]}'
 orders=o.read_text().replace("@State private var rows: [CustomerOrder] = []", '@State private var rows = try! JSONDecoder().decode([CustomerOrder].self, from: Data(#"[' + fixture + ']"#.utf8))')
@@ -36,6 +38,7 @@ s=s.replace('private var quantity = ""', 'private var quantity = ProcessInfo.pro
 s=s.replace('@State private var menu = false', '@State private var menu = ProcessInfo.processInfo.arguments.last == "Меню"')
 s=s.replace("MainTabs(data: data)", """Group {
                         switch ProcessInfo.processInfo.arguments.last {
+                        case "Уведомления": NoticeCenter { _ in }
                         case "Заказы": NavigationStack { CustomerOrders(data: data) }
                         case "Касса": NavigationStack { TillView(currency: "UZS") }
                         case "Чат": NavigationStack { ChatView() }
@@ -157,7 +160,7 @@ xcrun simctl bootstatus "$phone" -b
 xcrun simctl install "$phone" "$work/build/Build/Products/Debug-iphonesimulator/VECTO.app"
 for mode in dark light; do
     xcrun simctl ui "$phone" appearance "$mode"
-    for screen in Обзор Склад Закупки Производство Продукция Рецепты Продажи Контрагенты Действия Закупка Выпуск Меню Задание Касса Чат Сотрудники Заказы; do
+    for screen in Обзор Склад Закупки Производство Продукция Рецепты Продажи Контрагенты Действия Закупка Выпуск Меню Задание Касса Чат Сотрудники Заказы Уведомления; do
         xcrun simctl launch --terminate-running-process "$phone" uz.vectoapp.warehouse "preview-$mode" "$screen"
         if [ "$screen" = Обзор ]; then sleep 8; else sleep 3; fi
         if [ "$screen" = Обзор ]; then

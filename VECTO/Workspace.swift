@@ -8,6 +8,7 @@ final class Workspace: ObservableObject {
         let access: Access
         let stock: [Material]
         let index: WarehouseIndex
+        let attention: WarehouseAttention
         var purchases: [Purchase] { index.purchases }
         var production: [Production] { index.production }
         let products: [Material]?
@@ -24,7 +25,9 @@ final class Workspace: ObservableObject {
             self.partners = partners
             self.settings = settings
             self.recipes = recipes
-            index = WarehouseIndex(purchases: purchases, production: production, sales: sales, partners: partners)
+            let viewIndex = WarehouseIndex(purchases: purchases, production: production, sales: sales, partners: partners)
+            index = viewIndex
+            attention = WarehouseAttention(viewIndex, stock: stock, minimum: settings?.lowStockThreshold)
         }
 
         nonisolated static func prepare(access: Access, stock: [Material], purchases: [Purchase], production: [Production],
@@ -92,6 +95,29 @@ final class Workspace: ObservableObject {
         draftReadFailed = failed || draftKey == nil
     }
     @Published private(set) var chatPulse = 0
+    @Published private(set) var unread: Int?
+    private var unreadID = UUID()
+
+    func refreshUnread() async {
+        guard let api = sessionAPI, let access = data?.access,
+              access.hiddenSections?.contains("chat") != true else { unread = nil; return }
+        let ticket = UUID()
+        unreadID = ticket
+        let stamp = generation
+        let count = try? await api.unreadGeneral()
+        if ticket == unreadID && stamp == generation && !Task.isCancelled { unread = count }
+    }
+
+    func readChat(through id: Int64) async {
+        guard let api = sessionAPI, let access = data?.access,
+              access.hiddenSections?.contains("chat") != true else { return }
+        let stamp = generation
+        do {
+            try await api.readGeneral(through: id)
+            if stamp == generation { await refreshUnread() }
+        } catch { /* Keep the server count until the next refresh. */ }
+    }
+
     private var scheduled: Task<Void, Never>?
     private var needsStock = false
     private var needsChat = false
@@ -186,6 +212,7 @@ final class Workspace: ObservableObject {
     }
 
     func lock() {
+        unread = nil
         draftKey = nil
         drafts = []
         draftReadFailed = false
@@ -230,6 +257,7 @@ final class Workspace: ObservableObject {
         defer { busy = false }
         let session = token ?? SessionKey.read()
         let owner = draftKey
+        DailyReminder.cancel()
         lock()
         do {
             try SessionKey.clear()

@@ -798,3 +798,15 @@ struct PendingOrder: Codable, Equatable {
     }
     var total: Decimal { draft.lines.reduce(Decimal.zero) { $0 + $1.quantity * $1.price } }
 }
+
+struct WarehouseAttention {
+    let transit, production, shortages, shipments: Int
+    var total: Int { transit + production + shortages + shipments }
+
+    init(_ index: WarehouseIndex, stock: [Material], minimum: Decimal?) {
+        transit = index.waiting.count
+        production = index.pending.count
+        shortages = stock.filter { $0.needsStock(minimum) }.count
+        shipments = index.sales?.filter { !$0.shipped }.count ?? 0
+    }
+}
