@@ -70,6 +70,8 @@ struct WarehouseAPI {
         if let operation { request.setValue(operation.uuidString, forHTTPHeaderField: "Idempotency-Key") }
         let (data, response) = try await Self.connection.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw StockError.unavailable }
+        if path.hasPrefix("orders"), [400, 404, 409].contains(http.statusCode),
+           let notice = try? JSONDecoder().decode(OrderNotice.self, from: data) { throw notice }
         switch http.statusCode {
         case 200...299: return try JSONDecoder().decode(T.self, from: data)
         case 401: throw token == nil ? StockError.credentials : StockError.expired
@@ -316,5 +318,26 @@ extension WarehouseAPI {
     func pay(_ receipt: TillReceipt) async throws {
         let reply: Paid = try await request("pos/receipts", body: JSONEncoder().encode(receipt), operation: receipt.opId)
         guard reply.id == receipt.opId, reply.status == "paid", reply.total == receipt.total else { throw StockError.failed }
+    }
+}
+
+struct OrderNotice: Decodable, LocalizedError {
+    let error: String
+    var errorDescription: String? { error }
+}
+
+extension WarehouseAPI {
+    func orders() async throws -> [CustomerOrder] { try await request("orders?revisions=1") }
+    func orderPolicy() async throws -> OrderPolicy { try await request("orders/credit-policy") }
+    func createOrder(_ draft: NewOrder, key: UUID) async throws -> CustomerOrder {
+        try await request("orders?revisions=1", body: JSONEncoder().encode(draft), operation: key)
+    }
+    func changeOrder(_ order: CustomerOrder, action: CustomerOrder.Action,
+                     amount: Decimal?, key: UUID) async throws -> CustomerOrder {
+        struct Change: Encodable { let expectedRevision: String; let amount: Decimal? }
+        guard let revision = order.revision, order.permits(action, amount: amount) else { throw StockError.changed }
+        let body = Change(expectedRevision: revision, amount: action == .pay ? amount : nil)
+        return try await request("orders/\(order.id)/\(action.rawValue)?revisions=1",
+                                 body: JSONEncoder().encode(body), operation: key)
     }
 }

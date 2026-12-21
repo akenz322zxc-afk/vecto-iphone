@@ -463,6 +463,11 @@ struct MainTabs: View {
                     }
                 }
                 Section("Рабочее место") {
+                    if data.access.allows("sales") {
+                        NavigationLink { CustomerOrders(data: data) } label: {
+                            Label("Заказы покупателей", systemImage: "doc.text")
+                        }
+                    }
                     if data.access.allows("sales") && data.access.allows("products") && data.access.allows("materials") {
                         NavigationLink { TillView(currency: data.currency) } label: { Label("Касса", systemImage: "creditcard") }
                     }
@@ -1102,7 +1107,7 @@ private struct CreateDocument: View {
     }
 }
 
-private struct DocumentChoices<Key: Hashable>: View {
+struct DocumentChoices<Key: Hashable>: View {
     private struct Choice: Identifiable {
         let id: Key
         let title: String

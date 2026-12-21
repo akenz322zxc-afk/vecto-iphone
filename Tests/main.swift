@@ -234,3 +234,24 @@ let inactive = try sampleWorkspace("u1", active: false)
 let wrongCompany = PhoneWorkspace(workspaceId: "other", generation: "g1", capability: scope.capability, ready: true, phase: "ACTIVE")
 precondition(inactive.draftKey == nil && wrongCompany.draftKey == nil)
 print("Cart merge, totals, session recovery and account isolation passed")
+
+let customerFixture = #"{"id":"3059825f-47b3-42fd-ab4b-456312345678","number":"ЗК-0184","invoiceNumber":"СЧ-0184","status":"shipped","date":"2026-12-20","revision":"v3","shippedAt":"2026-12-21T12:01:00Z","partyId":7,"paymentTermDays":30,"paymentDueDate":"2027-01-20","overdue":false,"paid":90000,"due":150000,"total":240000,"lines":[{"itemId":"p1","name":"Хлеб белый","unit":"шт","quantity":40,"price":6000}]}"#
+let customerOrder = try JSONDecoder().decode(CustomerOrder.self, from: Data(customerFixture.utf8))
+precondition(customerOrder.lines[0].subtotal == customerOrder.total)
+precondition(customerOrder.paid + customerOrder.due == customerOrder.total)
+precondition(!customerOrder.permits(.ship) && !customerOrder.permits(.invoice) && !customerOrder.permits(.cancel))
+precondition(!customerOrder.permits(.pay, amount: 0) && !customerOrder.permits(.pay, amount: 150001))
+precondition(customerOrder.permits(.pay, amount: 1) && customerOrder.permits(.pay, amount: 150000))
+let noRevision = try JSONDecoder().decode(CustomerOrder.self, from: Data(customerFixture.replacingOccurrences(of: #""revision":"v3","#, with: "").utf8))
+precondition(!noRevision.permits(.pay, amount: 10))
+for days in ["-1", "366", "3,2", "0", "30", "365", ""] {
+    let validTerm = ["", "0", "30", "365"].contains(days)
+    let authorized = NewOrder(party: 7, rows: customerOrder.lines, days: days, mayChange: true)
+    let standard = NewOrder(party: 7, rows: customerOrder.lines, days: days, mayChange: false)
+    precondition((authorized != nil) == validTerm && (standard != nil) == days.isEmpty)
+}
+let contractOrder = NewOrder(party: 7, rows: customerOrder.lines, days: "", mayChange: false)!
+let orderJSON = try JSONEncoder().encode(contractOrder)
+let orderBody = try JSONSerialization.jsonObject(with: orderJSON) as! [String: Any]
+precondition(orderBody["paymentTermDays"] == nil && orderBody["partyId"] as? Int == 7)
+print("Customer orders, terms, payment limits and revision guards passed")

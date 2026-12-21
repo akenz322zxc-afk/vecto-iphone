@@ -1,0 +1,360 @@
+import SwiftUI
+
+struct CustomerOrders: View {
+    @EnvironmentObject private var store: Workspace
+    let data: Workspace.Snapshot
+    @State private var rows: [CustomerOrder] = []
+    @State private var selected: String?
+    @State private var query = ""
+    @State private var composing = false
+    @State private var loading = false
+    @State private var readError = ""
+    @State private var readID = UUID()
+    @State private var payment = ""
+    @State private var confirmation: Change?
+    @State private var working = false
+    @State private var message = ""
+
+    private struct Change: Identifiable {
+        let id = UUID()
+        let order: CustomerOrder
+        let action: CustomerOrder.Action
+        let amount: Decimal?
+        let title: String
+    }
+
+    private func buyer(_ order: CustomerOrder) -> String {
+        data.index.partnerNames[String(order.partyId)] ?? "Покупатель №\(order.partyId)"
+    }
+
+    private var visible: [CustomerOrder] {
+        let term = query.trimmingCharacters(in: .whitespaces)
+        return rows.filter {
+            term.isEmpty || buyer($0).localizedStandardContains(term) || $0.number.localizedStandardContains(term)
+                || ($0.invoiceNumber ?? "").localizedStandardContains(term)
+                || $0.lines.contains { $0.name.localizedStandardContains(term) }
+        }
+    }
+
+    var body: some View {
+        List {
+            if !readError.isEmpty || store.stale {
+                Section {
+                    Text(store.stale ? "Нет связи со складом. Данные могут быть устаревшими." : readError)
+                    Button("Обновить") { Task { await store.reconcile(); await reload() } }
+                }
+            }
+            if data.access.allows("products") && data.access.allows("counterparties") {
+                Button { composing = true } label: { Label("Новый заказ", systemImage: "plus") }
+                    .disabled(working || store.stale || !readError.isEmpty)
+            }
+            Section("Заказы · \(visible.count)") {
+                if rows.isEmpty && loading { ProgressView("Загружаем заказы") }
+                else if visible.isEmpty && readError.isEmpty { Text("Заказов не найдено").foregroundStyle(.secondary) }
+                ForEach(visible) { order in
+                    DisclosureGroup(isExpanded: Binding(get: { selected == order.id }, set: { open in
+                        selected = open ? order.id : nil
+                        payment = ""
+                    })) {
+                        details(order)
+                    } label: { summary(order) }
+                }
+            }
+        }
+        .scrollContentBackground(.hidden).background(Backdrop())
+        .navigationTitle("Заказы покупателей").navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $query, prompt: "Покупатель, номер или товар")
+        .scrollDismissesKeyboard(.interactively)
+        .task(id: store.pulse) { await reload() }
+        .refreshable { await reload() }
+        .sheet(isPresented: $composing) {
+            OrderComposer(data: data) { created in
+                query = ""
+                accept(created)
+            }
+        }
+        .interactiveDismissDisabled(working)
+        .alert(confirmation?.title ?? "", isPresented: Binding(get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }),
+               presenting: confirmation) { change in
+            Button("Подтвердить", role: change.action == .cancel ? .destructive : nil) {
+                Task { await submit(change) }
+            }
+            Button("Назад", role: .cancel) {}
+        } message: { change in
+            Text("\(buyer(change.order)) · \(change.order.number)\nСумма заказа \(change.order.total.display) \(data.currency)")
+        }
+        .alert("Заказ", isPresented: Binding(get: { !message.isEmpty }, set: { if !$0 { message = "" } })) {
+            Button("Понятно") {}
+        } message: { Text(message) }
+    }
+
+    private func summary(_ order: CustomerOrder) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text("\(order.number)  ·  \(WarehouseDate.label(order.date))").font(.caption).foregroundStyle(.secondary)
+            Text(buyer(order)).font(.headline)
+            ViewThatFits(in: .horizontal) {
+                HStack { stage(order); Spacer(); amount(order) }
+                VStack(alignment: .leading) { stage(order); amount(order) }
+            }
+        }.padding(.vertical, 5)
+    }
+
+    private func stage(_ order: CustomerOrder) -> some View {
+        Text(order.overdue == true ? "Просрочен" : order.stage).font(.subheadline)
+            .foregroundStyle(order.overdue == true ? Color.red : Color.secondary)
+    }
+
+    private func amount(_ order: CustomerOrder) -> some View {
+        Text("\(order.total.display) \(data.currency)").font(.headline).monospacedDigit()
+    }
+
+    @ViewBuilder private func details(_ order: CustomerOrder) -> some View {
+        ForEach(order.lines.indices, id: \.self) { index in
+            OrderLineView(line: order.lines[index], currency: data.currency)
+        }
+        if let invoice = order.invoiceNumber { LabeledContent("Счёт", value: invoice) }
+        if let days = order.paymentTermDays { LabeledContent("Отсрочка", value: "\(days) дн.") }
+        if let deadline = order.paymentDueDate { LabeledContent("Оплатить до", value: WarehouseDate.label(deadline)) }
+        if order.status != "cancelled" {
+            LabeledContent("Оплачено", value: "\(order.paid.display) \(data.currency)")
+            LabeledContent("К оплате", value: "\(order.due.display) \(data.currency)").bold()
+        }
+        if working { ProgressView("Проверяем заказ") }
+        else if order.revision?.isEmpty != false {
+            Text("Для изменения заказа нужно обновить сервер.").font(.footnote)
+        } else {
+            Group {
+                if order.permits(.invoice) {
+                    Button("Выставить счёт") { ask(order, .invoice, "Выставить счёт?") }
+                }
+                if order.permits(.ship) {
+                    Button("Отгрузить") { ask(order, .ship, "Списать продукцию и отгрузить заказ?") }
+                }
+                if order.permits(.pay, amount: order.due) {
+                    AmountField(title: "Платёж", value: $payment)
+                    Button("Вся сумма") { payment = NSDecimalNumber(decimal: order.due).stringValue }
+                    Button("Принять оплату") {
+                        if let value = Decimal.input(payment) {
+                            ask(order, .pay, "Принять \(value.display) \(data.currency)?", value)
+                        }
+                    }.disabled(!order.permits(.pay, amount: Decimal.input(payment)))
+                }
+                if order.permits(.cancel) {
+                    Button("Отменить заказ", role: .destructive) { ask(order, .cancel, "Отменить заказ?") }
+                }
+            }.disabled(store.stale || !readError.isEmpty)
+        }
+    }
+
+    private func ask(_ order: CustomerOrder, _ action: CustomerOrder.Action, _ title: String, _ amount: Decimal? = nil) {
+        confirmation = Change(order: order, action: action, amount: amount, title: title)
+    }
+
+    private func accept(_ order: CustomerOrder) {
+        readID = UUID()
+        loading = false
+        if let index = rows.firstIndex(where: { $0.id == order.id }) { rows[index] = order }
+        else { rows.insert(order, at: 0) }
+        selected = order.id
+        payment = ""
+    }
+
+    private func submit(_ change: Change) async {
+        guard !working, !store.stale, let api = store.sessionAPI else { return }
+        guard rows.contains(change.order) else { message = StockError.changed.localizedDescription; return }
+        working = true
+        readID = UUID()
+        loading = false
+        do {
+            let updated = try await api.changeOrder(change.order, action: change.action,
+                                                    amount: change.amount, key: change.id)
+            accept(updated)
+        } catch {
+            payment = ""
+            readError = "Сверьте статус перед повтором."
+            message = error.localizedDescription + "\nСверьте статус перед повтором."
+        }
+        working = false
+        await reload()
+        await store.reconcile()
+    }
+
+    private func reload() async {
+        guard !working, let api = store.sessionAPI else { return }
+        let ticket = UUID()
+        readID = ticket
+        loading = true
+        defer { if ticket == readID { loading = false } }
+        do {
+            let list = try await api.orders()
+            guard ticket == readID, !Task.isCancelled else { return }
+            if let id = selected, list.first(where: { $0.id == id }) != rows.first(where: { $0.id == id }) {
+                payment = ""
+            }
+            rows = list
+            readError = ""
+        } catch {
+            if ticket == readID && !Task.isCancelled { readError = error.localizedDescription }
+        }
+    }
+}
+
+private struct OrderLineView: View {
+    let line: CustomerOrder.Line
+    let currency: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(line.name).font(.subheadline.weight(.medium))
+            Text("\(line.quantity.display) \(line.unit) × \(line.price.display) = \(line.subtotal.display) \(currency)")
+                .font(.footnote).foregroundStyle(.secondary).monospacedDigit()
+        }
+    }
+}
+
+private struct OrderComposer: View {
+    @EnvironmentObject private var store: Workspace
+    @Environment(\.dismiss) private var dismiss
+    let data: Workspace.Snapshot
+    let onCreated: (CustomerOrder) -> Void
+    @State private var buyer: Int64?
+    @State private var policy: OrderPolicy?
+    @State private var catalog: [Material] = []
+    @State private var product = ""
+    @State private var quantity = ""
+    @State private var price = ""
+    @State private var days = ""
+    @State private var lines: [CustomerOrder.Line] = []
+    @State private var pending: NewOrder?
+    @State private var key = UUID()
+    @State private var loading = false
+    @State private var saving = false
+    @State private var confirm = false
+    @State private var message = ""
+
+    private var draft: NewOrder? {
+        guard product.isEmpty, quantity.isEmpty, price.isEmpty, policy != nil else { return nil }
+        return NewOrder(party: buyer, rows: lines, days: days, mayChange: policy?.canSetTerms == true)
+    }
+    private var item: Material? { catalog.first { $0.name == product } }
+    private var line: CustomerOrder.Line? {
+        guard let item, let id = item.itemId, let count = Decimal.input(quantity), count > 0,
+              let unitPrice = Decimal.input(price), unitPrice >= 0 else { return nil }
+        return .init(itemId: id, name: item.name, unit: item.unit, quantity: count, price: unitPrice)
+    }
+    private var total: Decimal { lines.reduce(Decimal.zero) { $0 + $1.subtotal } }
+    private var buyerName: String { buyer.flatMap { data.index.partnerNames[String($0)] } ?? "Выбрать покупателя" }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if loading { ProgressView("Загружаем продукцию") }
+                else if policy == nil || catalog.isEmpty {
+                    Text("Проверьте доступ к продукции и условиям оплаты.")
+                    Button("Обновить") { Task { await load() } }
+                } else {
+                    customer
+                    products
+                    if !lines.isEmpty {
+                        Section {
+                            ForEach(lines.indices, id: \.self) { index in
+                                OrderLineView(line: lines[index], currency: data.currency)
+                            }.onDelete { lines.remove(atOffsets: $0) }
+                            LabeledContent("Итого", value: "\(total.display) \(data.currency)").bold()
+                        } header: { Text("Позиции · \(lines.count)") }
+                        Section {
+                            Button { confirm = true } label: {
+                                Text("Создать заказ").frame(maxWidth: .infinity)
+                            }.vectoAction().disabled(draft == nil || store.stale)
+                        } footer: {
+                            Text("Цены сохранятся для этого покупателя. Товар спишется при отгрузке.")
+                        }
+                    }
+                }
+            }
+            .disabled(saving)
+            .scrollContentBackground(.hidden).background(Backdrop())
+            .scrollDismissesKeyboard(.interactively)
+            .navigationTitle("Новый заказ").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Закрыть") { dismiss() }.disabled(saving)
+                }
+                if saving { ToolbarItem(placement: .confirmationAction) { ProgressView() } }
+            }
+            .task { if policy == nil { await load() } }
+            .alert("Создать заказ?", isPresented: $confirm) {
+                Button("Создать") { Task { await create() } }
+                Button("Назад", role: .cancel) {}
+            } message: { Text("\(buyerName)\n\(total.display) \(data.currency) · \(lines.count) поз.") }
+            .alert("Заказ", isPresented: Binding(get: { !message.isEmpty }, set: { if !$0 { message = "" } })) {
+                Button("Понятно") {}
+            } message: { Text(message) }
+        }.interactiveDismissDisabled(saving || !lines.isEmpty)
+    }
+
+    private var customer: some View {
+        Section("Покупатель") {
+            NavigationLink(buyerName) {
+                DocumentChoices(title: "Покупатель", partners: data.partners ?? [], selection: $buyer)
+            }.onChange(of: buyer) { _, _ in days = "" }
+            if let buyer, let policy {
+                let term = policy.terms[String(buyer)]
+                LabeledContent("По договору", value: term.map { "\($0) дн." } ?? "Не задано")
+                if policy.canSetTerms {
+                    TextField("Дней отсрочки для заказа · 0–365", text: $days).keyboardType(.numberPad)
+                    if !days.isEmpty && !(0...365).contains(Int(days) ?? -1) {
+                        Text("Введите от 0 до 365 дней").foregroundStyle(.red)
+                    }
+                }
+            }
+        }
+    }
+
+    private var products: some View {
+        Section("Продукция") {
+            NavigationLink(product.isEmpty ? "Выбрать продукцию" : product) {
+                DocumentChoices(title: "Продукция", values: catalog.map(\.name).sorted(), selection: $product)
+            }.onChange(of: product) { _, _ in quantity = ""; price = "" }
+            if let item {
+                LabeledContent("На складе", value: "\(item.quantity.display) \(item.unit)")
+                AmountField(title: "Количество, \(item.unit)", value: $quantity)
+                AmountField(title: "Цена, \(data.currency)", value: $price)
+                Button("Добавить позицию") {
+                    if let line { lines.append(line); product = "" }
+                }.disabled(line == nil)
+                Button("Сбросить позицию") { product = "" }
+            }
+        }
+    }
+
+    private func load() async {
+        guard let api = store.sessionAPI, !loading else { return }
+        loading = true
+        defer { loading = false }
+        do {
+            async let items = api.tillStock()
+            async let terms = api.orderPolicy()
+            let (stock, limits) = try await (items, terms)
+            catalog = stock
+            policy = limits
+        } catch { if !Task.isCancelled { message = error.localizedDescription } }
+    }
+
+    private func create() async {
+        guard let api = store.sessionAPI, !saving, let draft, !store.stale else { return }
+        saving = true
+        defer { saving = false }
+        if pending != draft { pending = draft; key = UUID() }
+        do {
+            let created = try await api.createOrder(draft, key: key)
+            onCreated(created)
+            dismiss()
+            await store.reconcile()
+        } catch let notice as OrderNotice {
+            pending = nil
+            message = notice.localizedDescription
+        } catch {
+            message = error.localizedDescription + "\nПроверьте список заказов. У неизменённого заказа при повторе сохранится номер запроса."
+        }
+    }
+}

@@ -718,3 +718,69 @@ struct WarehouseIndex {
         byMaterial = Dictionary(grouping: purchases, by: \.materialName)
     }
 }
+
+struct CustomerOrder: Decodable, Identifiable, Equatable {
+    struct Line: Codable, Equatable {
+        let itemId, name, unit: String
+        let quantity, price: Decimal
+        var subtotal: Decimal { quantity * price }
+    }
+    enum Action: String { case invoice, ship, pay, cancel }
+    let id, number, status, date: String
+    let invoiceNumber, shippedAt, revision: String?
+    let partyId: Int64
+    let paymentTermDays: Int?
+    let paymentDueDate: String?
+    let overdue: Bool?
+    let total, paid, due: Decimal
+    let lines: [Line]
+
+    var stage: String {
+        switch status {
+        case "order": return "Заказ"
+        case "invoiced": return "Счёт выставлен"
+        case "shipped": return "Отгружен"
+        case "closed": return "Закрыт"
+        case "cancelled": return "Отменён"
+        default: return "Обновите приложение"
+        }
+    }
+
+    func permits(_ action: Action, amount: Decimal? = nil) -> Bool {
+        guard UUID(uuidString: id) != nil, revision?.isEmpty == false,
+              ["order", "invoiced", "shipped"].contains(status) else { return false }
+        switch action {
+        case .pay: return amount.map { $0 > 0 && $0 <= due } ?? false
+        case .ship: return shippedAt == nil && status != "shipped"
+        case .invoice: return invoiceNumber == nil
+        case .cancel: return paid == 0 && shippedAt == nil && status != "shipped"
+        }
+    }
+}
+
+struct OrderPolicy: Decodable {
+    let terms: [String: Int]
+    let canSetTerms: Bool
+}
+
+struct NewOrder: Encodable, Equatable {
+    struct Item: Encodable, Equatable {
+        let itemId: String
+        let quantity, price: Decimal
+    }
+    let partyId: Int64
+    let lines: [Item]
+    let paymentTermDays: Int?
+
+    init?(party: Int64?, rows: [CustomerOrder.Line], days: String, mayChange: Bool) {
+        guard let party, party > 0, !rows.isEmpty,
+              rows.allSatisfy({ !$0.itemId.isEmpty && $0.quantity > 0 && $0.price >= 0 }) else { return nil }
+        if days.isEmpty { paymentTermDays = nil }
+        else {
+            guard mayChange, let term = Int(days), (0...365).contains(term) else { return nil }
+            paymentTermDays = term
+        }
+        partyId = party
+        lines = rows.map { Item(itemId: $0.itemId, quantity: $0.quantity, price: $0.price) }
+    }
+}
