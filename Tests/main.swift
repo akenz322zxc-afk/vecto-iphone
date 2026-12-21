@@ -177,3 +177,22 @@ for bad: Decimal in [-1, 2400, 2500] {
 let savedCheck = TillDraft(shift: "one", lines: [tillLine], method: "split", discount: "200", cashPart: "500", pending: split.opId)
 let restoredCheck = try JSONDecoder().decode(TillDraft.self, from: JSONEncoder().encode(savedCheck))
 precondition(savedCheck == restoredCheck)
+
+let receiptBody = """
+{"id":"\(split.opId.uuidString)","status":"paid","warehouseId":"main","isReturn":false,
+ "discount":200,"total":2200,"lines":[{"itemId":"p1","quantity":2,"price":1200}],
+ "payments":[{"method":"cash","amount":500},{"method":"card","amount":1700}]}
+"""
+let proof = try JSONDecoder().decode(TillHistoryEntry.self, from: Data(receiptBody.utf8))
+precondition(proof.confirms(savedCheck))
+var mismatch = savedCheck
+mismatch.pending = UUID()
+precondition(!proof.confirms(mismatch))
+mismatch = savedCheck
+mismatch.cashPart = "499"
+precondition(!proof.confirms(mismatch))
+for bad in ["paid": "held", "main": "other", "2200": "2300", "false": "true", "p1": "p2"] {
+    let other = receiptBody.replacingOccurrences(of: bad.key, with: bad.value)
+    let wrong = try JSONDecoder().decode(TillHistoryEntry.self, from: Data(other.utf8))
+    precondition(!wrong.confirms(savedCheck))
+}

@@ -276,6 +276,14 @@ extension WarehouseAPI {
         }
     }
 
+    func receiptHistory(day: String) async throws -> [TillHistoryEntry] {
+        try await request("pos/receipts?warehouse=main&from=\(day)&to=\(day)")
+    }
+
+    func receiptDetails(_ id: UUID) async throws -> TillHistoryEntry {
+        try await request("pos/receipts/\(id.uuidString)")
+    }
+
     private struct Paid: Decodable {
         let id: UUID
         let status: String?

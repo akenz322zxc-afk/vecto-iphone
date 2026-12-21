@@ -164,6 +164,111 @@ private enum Filter: String, CaseIterable {
     case all = "Все", open = "В работе", finished = "Готово"
 }
 
+private struct WarehouseDock: View {
+    let tabs: [SectionTab]
+    let selected: SectionTab
+    let purchases: Int
+    let jobs: Int
+    let offersActions: Bool
+    let choose: (SectionTab) -> Void
+    let create: () -> Void
+    let more: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.dynamicTypeSize) private var type
+    @GestureState private var touch: CGFloat?
+
+    var body: some View {
+        HStack(spacing: 3) {
+            GeometryReader { frame in
+                let width = frame.size.width / CGFloat(tabs.count)
+                let index = tabs.firstIndex(of: selected)
+                let x = min(max(width / 2, touch ?? (CGFloat(index ?? 0) + 0.5) * width), frame.size.width - width / 2)
+                ZStack(alignment: .leading) {
+                    if index != nil || touch != nil {
+                        Capsule().fill(Color.primary.opacity(0.12))
+                            .frame(width: width, height: 46)
+                            .offset(x: x - width / 2)
+                            .animation(reduced || touch != nil ? nil : .snappy(duration: 0.22), value: x)
+                    }
+                    HStack(spacing: 0) {
+                        ForEach(tabs, id: \.self) { tab in
+                            item(tab, width: width)
+                        }
+                    }
+                }
+                .coordinateSpace(name: "tabs")
+                .simultaneousGesture(DragGesture(minimumDistance: 8, coordinateSpace: .named("tabs"))
+                    .updating($touch) { event, value, _ in
+                        if !reduced && abs(event.translation.width) > abs(event.translation.height) { value = event.location.x }
+                    }
+                    .onEnded { event in
+                        guard width > 0, abs(event.translation.width) > abs(event.translation.height),
+                              abs(event.translation.height) < 48 else { return }
+                        let target = min(tabs.count - 1, max(0, Int(event.location.x / width)))
+                        if tabs[target] != selected { choose(tabs[target]) }
+                    })
+            }.frame(height: 46)
+            if offersActions {
+                Button(action: create) {
+                    Image(systemName: "plus").font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(Color(red: 0.16, green: 0.09, blue: 0.04))
+                        .frame(width: 42, height: 42)
+                        .background(LinearGradient(colors: [Color(red: 1, green: 0.73, blue: 0.48),
+                                                           Color(red: 0.92, green: 0.56, blue: 0.32)],
+                                                   startPoint: .topLeading, endPoint: .bottomTrailing), in: Circle())
+                        .frame(width: 44, height: 46).contentShape(Rectangle())
+                }.accessibilityLabel("Быстрые действия")
+            }
+            Button(action: more) {
+                Image(systemName: "square.grid.3x3.fill").font(.system(size: 18))
+                    .foregroundStyle(tabs.contains(selected) ? Color.primary : Color.copper)
+                    .frame(width: 44, height: 46).contentShape(Rectangle())
+            }.accessibilityLabel("Все разделы")
+        }
+        .buttonStyle(.plain).padding(5).frame(maxWidth: 540)
+        .modifier(DockGlass(opaque: opaque))
+        .padding(.horizontal, 10).padding(.vertical, 5)
+    }
+
+    private func item(_ tab: SectionTab, width: CGFloat) -> some View {
+        let count = tab == .purchases ? purchases : tab == .production ? jobs : 0
+        return Button { if touch == nil { choose(tab) } } label: {
+            VStack(spacing: 3) {
+                Image(systemName: tab.icon).font(.system(size: 18, weight: .medium))
+                    .frame(height: 21)
+                    .overlay(alignment: .topTrailing) {
+                        if count > 0 {
+                            Text(count > 99 ? "99+" : String(count)).font(.system(size: 9, weight: .bold))
+                                .foregroundStyle(.black).padding(.horizontal, 3).frame(minWidth: 15, minHeight: 15)
+                                .background(tab == .production ? Color(red: 1, green: 0.56, blue: 0.52) : .orange, in: Capsule())
+                                .fixedSize().offset(x: 10, y: -6)
+                        }
+                    }
+                if width >= 53 && !type.isAccessibilitySize {
+                    Text(tab == .production ? "Выпуск" : tab.rawValue)
+                        .font(.system(size: 10, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.85)
+                }
+            }.foregroundStyle(tab == selected ? Color.copper : Color.primary)
+                .frame(width: width, height: 46).contentShape(Rectangle())
+        }.accessibilityLabel(tab.rawValue).accessibilityValue(count > 0 ? String(count) : "")
+            .accessibilityAddTraits(tab == selected ? .isSelected : [])
+    }
+}
+
+private struct DockGlass: ViewModifier {
+    let opaque: Bool
+    @ViewBuilder func body(content: Content) -> some View {
+        if opaque {
+            content.background(Color(uiColor: .secondarySystemBackground), in: Capsule())
+        } else if #available(iOS 26.0, *) {
+            content.glassEffect(.regular, in: Capsule())
+        } else {
+            content.background(.regularMaterial, in: Capsule()).shadow(color: .black.opacity(0.14), radius: 8, y: 3)
+        }
+    }
+}
+
 struct MainTabs: View {
     let data: Workspace.Snapshot
     @State private var selected = SectionTab.overview
@@ -203,33 +308,20 @@ struct MainTabs: View {
         tabs.filter { [.overview, .materials, .purchases, .production].contains($0) }
     }
 
-    private var currentTab: String {
-        menu || !primary.contains(selected) ? "more" : selected.rawValue
+    private var offersActions: Bool {
+        canCreate(.purchase) || canCreate(.production) || canCreate(.sale) || tabs.contains(.purchases)
+            || (tabs.contains(.production) && tabs.contains(.materials))
     }
 
     var body: some View {
-        TabView(selection: Binding(get: { currentTab }, set: { value in
-            if let tab = SectionTab(rawValue: value) {
-                open(tab, tab == .production || tab == .purchases ? .open : .all)
-            } else { menu = true }
-        })) {
-            ForEach(primary, id: \.self) { tab in
-                ZStack {
-                    if !menu && selected == tab { page }
-                    else { Backdrop() }
-                }
-                .tabItem { Label(tab == .production ? "Выпуск" : tab.rawValue, systemImage: tab.icon) }
-                .badge(tab == .purchases ? data.waiting.count : tab == .production ? data.pending.count : 0)
-                .tag(tab.rawValue)
-            }
-            ZStack {
-                if menu { sections }
-                else if !primary.contains(selected) { page }
-                else { Backdrop() }
-            }
-            .tabItem { Label("Ещё", systemImage: "square.grid.3x3.fill") }
-            .tag("more")
+        page
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            WarehouseDock(tabs: primary, selected: selected, purchases: data.waiting.count,
+                          jobs: data.pending.count, offersActions: offersActions,
+                          choose: { open($0, $0 == .production || $0 == .purchases ? .open : .all) },
+                          create: { actions = true }, more: { menu = true })
         }
+        .sheet(isPresented: $menu) { sections }
         .tint(Color.copper)
         .onChange(of: tabs) { _, available in
             if !available.contains(selected) { open(.overview) }
@@ -269,9 +361,7 @@ struct MainTabs: View {
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     if store.busy { ProgressView() }
-                    if canCreate(.purchase) || canCreate(.production) || canCreate(.sale) || tabs.contains(.purchases) || (tabs.contains(.production) && tabs.contains(.materials)) {
-                        Button("Быстрые действия", systemImage: "plus") { actions = true }
-                    }
+                    else { Button("Обновить", systemImage: "arrow.clockwise") { Task { await store.refresh() } } }
                     Button("Все разделы", systemImage: "person.crop.circle") { menu = true }
                 }
             }
@@ -1183,6 +1273,64 @@ struct AmountField: View {
     }
 }
 
+private struct TillHistory: View {
+    @EnvironmentObject private var store: Workspace
+    let currency: String
+    @State private var date = Date()
+    @State private var entries: [TillHistoryEntry] = []
+    @State private var loading = true
+    @State private var failed = false
+    @State private var attempt = UUID()
+
+    var body: some View {
+        List {
+            DatePicker("Дата чека", selection: $date, displayedComponents: .date)
+                .environment(\.timeZone, TimeZone(identifier: "Asia/Tashkent") ?? .current)
+            if loading { ProgressView() }
+            else if failed {
+                Button("Не удалось загрузить · повторить") { attempt = UUID() }
+            } else if entries.isEmpty { Text("За этот день чеков нет").foregroundStyle(.secondary) }
+            ForEach(entries) { entry in
+                DisclosureGroup {
+                    ForEach(entry.lines.indices, id: \.self) { i in
+                        let line = entry.lines[i]
+                        LabeledContent(line.name ?? line.itemId,
+                                       value: "\(line.quantity.display) × \(line.price.display)")
+                    }
+                    if entry.discount > 0 { LabeledContent("Скидка", value: entry.discount.display) }
+                    ForEach(entry.payments.indices, id: \.self) { i in
+                        let part = entry.payments[i]
+                        let names = ["cash":"Наличные", "card":"Карта", "transfer":"Перевод", "credit":"В долг", "other":"Прочее"]
+                        LabeledContent(names[part.method] ?? part.method, value: part.amount.display)
+                    }
+                    Text(entry.id).font(.caption2.monospaced()).textSelection(.enabled)
+                } label: {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text((entry.isReturn ? "Возврат" : "Чек") + " №" + (entry.number ?? "—")).font(.headline)
+                        Text(entry.date.map(WarehouseDate.label) ?? "").font(.caption).foregroundStyle(.secondary)
+                        Text("\(entry.total.display) \(currency)").bold().monospacedDigit()
+                    }
+                }
+            }
+        }.navigationTitle("История чеков").scrollContentBackground(.hidden).background(Backdrop())
+            .task(id: WarehouseDate.key(date) + attempt.uuidString + String(store.pulse)) {
+                guard let api = store.sessionAPI else { return }
+                loading = true
+                failed = false
+                entries = []
+                do {
+                    let result = try await api.receiptHistory(day: WarehouseDate.key(date))
+                    guard !Task.isCancelled else { return }
+                    entries = Array(result.reversed())
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    failed = true
+                }
+                loading = false
+            }
+    }
+}
+
 private struct TillView: View {
     @EnvironmentObject private var store: Workspace
     let currency: String
@@ -1240,7 +1388,8 @@ private struct TillView: View {
             if !status.isEmpty { Text(status).foregroundStyle(Color.copper) }
             if let pending = uncertain {
                 Section("Нет подтверждения оплаты") {
-                    Text("Проверьте чек в истории кассы перед новой оплатой.")
+                    Text("Сверьте чек с историей. Повторной оплаты не будет.")
+                    Button("Проверить на сервере") { Task { await fetch() } }
                     Text(pending.uuidString).font(.caption.monospaced()).textSelection(.enabled)
                     Button("Сверено · очистить чек") { confirmClear = true }
                         .confirmationDialog("Вы сверили чек с историей кассы?", isPresented: $confirmClear, titleVisibility: .visible) {
@@ -1278,6 +1427,11 @@ private struct TillView: View {
                     }
                 }
             } else if status.isEmpty { ProgressView() }
+            Section {
+                NavigationLink { TillHistory(currency: currency) } label: {
+                    Label("История чеков", systemImage: "receipt")
+                }
+            }
         }
         .disabled(working)
         .scrollContentBackground(.hidden).background(Backdrop()).navigationTitle("Касса")
@@ -1357,8 +1511,21 @@ private struct TillView: View {
             let (fresh, catalog) = try await (lookup, items)
             guard version == key, !Task.isCancelled else { return }
             guard let token = api.token else { return }
-            if !restored || fresh?.id != shift?.id {
-                let saved = try LocalLists.till(token)
+            if !restored || fresh?.id != shift?.id || uncertain != nil {
+                var saved = try LocalLists.till(token)
+                if let draft = saved, let pending = draft.pending {
+                    let proof = try? await api.receiptDetails(pending)
+                    guard version == key, !Task.isCancelled, store.sessionAPI?.token == token,
+                          try LocalLists.till(token) == draft else { return }
+                    if let proof, proof.confirms(draft) {
+                        try LocalLists.saveTill(nil, token: token)
+                        saved = nil
+                        status = "Оплата подтверждена · \(proof.total.display) \(currency)"
+                        Task { await store.reconcile() }
+                    } else {
+                        status = "Чек не подтверждён. Сверьте его перед очисткой."
+                    }
+                }
                 cash = ""
                 change = false
                 showShift = false

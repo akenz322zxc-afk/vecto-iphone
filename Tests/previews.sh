@@ -45,6 +45,40 @@ s=s.replace("@State private var lines: [TillReceipt.Line] = []", '@State private
 s=s.replace("@State private var rows: [StaffMember] = []", '@State private var rows: [StaffMember] = [.init(id: 1, username: "Менеджер", role: "manager", disabled: false, deleted: false)]')
 s=s.replace("@State private var rows: [TeamMessage] = []", '@State private var rows: [TeamMessage] = [.init(id: 1, author_name: "Анна", body: "Поставка принята. Сверьте остатки.", created: "2026-12-18T10:30:00Z")]')
 assert "Optional(Workspace.Snapshot.sample)" in s
+s=s.replace("        .safeAreaInset(edge: .bottom, spacing: 0) {", """
+        .task {
+            guard ProcessInfo.processInfo.arguments.last == "Обзор" else { return }
+            try? await Task.sleep(for: .seconds(1))
+            let probe = PreviewFrames()
+            probe.start()
+            for tab in [SectionTab.materials, .purchases, .production, .overview] {
+                open(tab)
+                try? await Task.sleep(for: .milliseconds(420))
+            }
+            probe.stop()
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {""", 1)
+s += """
+import UIKit
+@MainActor private final class PreviewFrames: NSObject {
+    private var link: CADisplayLink?
+    private var times: [Double] = []
+    func start() {
+        let driver = CADisplayLink(target: self, selector: #selector(tick))
+        driver.add(to: .main, forMode: .common)
+        link = driver
+    }
+    @objc private func tick() { times.append(CACurrentMediaTime()) }
+    func stop() {
+        link?.invalidate()
+        let samples = zip(times, times.dropFirst()).map { pair in Int((pair.1 - pair.0) * 1000) }.sorted()
+        guard !samples.isEmpty else { return }
+        let result = "frames=\\(samples.count) median_ms=\\(samples[samples.count/2]) p95_ms=\\(samples[samples.count*95/100])"
+        let url = URL.documentsDirectory.appendingPathComponent("frames.txt")
+        try? result.write(to: url, atomically: true, encoding: .utf8)
+    }
+}
+"""
 p.write_text(s)
 PY
 cat >> VECTO/Workspace.swift <<'SWIFT'
@@ -76,6 +110,10 @@ for mode in dark light; do
     for screen in Обзор Склад Закупки Производство Продукция Рецепты Продажи Контрагенты Действия Закупка Выпуск Меню Задание Касса Чат Сотрудники; do
         xcrun simctl launch --terminate-running-process "$phone" uz.vectoapp.warehouse "preview-$mode" "$screen"
         if [ "$screen" = Обзор ]; then sleep 8; else sleep 3; fi
+        if [ "$screen" = Обзор ]; then
+            container=$(xcrun simctl get_app_container "$phone" uz.vectoapp.warehouse data)
+            echo "$mode dock $(cat "$container/Documents/frames.txt" || echo unavailable)"
+        fi
         xcrun simctl io "$phone" screenshot "$out/$mode-$screen.png"
     done
 done

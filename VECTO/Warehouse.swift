@@ -576,7 +576,7 @@ struct TillReceipt: Encodable {
         let price: Decimal
         var id: String { itemId }
     }
-    struct Payment: Encodable {
+    struct Payment: Codable, Equatable {
         let method: String
         let amount: Decimal
     }
@@ -611,5 +611,38 @@ struct TillReceipt: Encodable {
             guard cashPart == nil else { throw StockError.invalid }
             payments = [Payment(method: method, amount: due)]
         }
+    }
+}
+
+struct TillHistoryEntry: Decodable, Identifiable {
+    let id: String
+    let number: String?
+    let date: String?
+    let warehouseId: String
+    let isReturn: Bool
+    let status: String
+    let total: Decimal
+    let discount: Decimal
+    struct Item: Decodable {
+        let name: String?
+        let itemId: String
+        let quantity: Decimal
+        let price: Decimal
+        var line: TillReceipt.Line { .init(itemId: itemId, quantity: quantity, price: price) }
+    }
+    let lines: [Item]
+    let payments: [TillReceipt.Payment]
+
+    func confirms(_ draft: TillDraft) -> Bool {
+        guard let pending = draft.pending, UUID(uuidString: id) == pending, status == "paid",
+              warehouseId == "main", !isReturn, !lines.isEmpty, lines.map(\.line) == draft.lines,
+              discount == Decimal.input(draft.discount.isEmpty ? "0" : draft.discount),
+              total > 0, total == lines.reduce(Decimal.zero, { $0 + $1.price * $1.quantity }) - discount
+        else { return false }
+        if draft.method == "split" {
+            guard let cash = Decimal.input(draft.cashPart), cash > 0, cash < total else { return false }
+            return payments == [.init(method: "cash", amount: cash), .init(method: "card", amount: total - cash)]
+        }
+        return payments == [.init(method: draft.method, amount: total)]
     }
 }
