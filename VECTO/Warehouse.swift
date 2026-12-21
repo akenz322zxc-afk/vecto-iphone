@@ -560,6 +560,35 @@ struct TillShift: Decodable {
     let report: Report
 }
 
+// Identity comes only from the authenticated phone/session response, never from a typed login.
+// This selects local files. The server authorizes every operation independently.
+struct PhoneWorkspace: Decodable {
+    let workspaceId: String
+    let generation: String
+    let capability: String
+    let ready: Bool
+    let phase: String
+
+    private struct Actor: Decodable {
+        let workspaceId: String
+        let subjectId: String
+        let kind: String
+    }
+
+    var draftKey: String? {
+        guard ready, phase == "ACTIVE", !workspaceId.isEmpty, !generation.isEmpty,
+              let payload = capability.split(separator: ".", omittingEmptySubsequences: false).first else { return nil }
+        var encoded = String(payload).replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        encoded += String(repeating: "=", count: (4 - encoded.count % 4) % 4)
+        guard let bytes = Data(base64Encoded: encoded),
+              let actor = try? JSONDecoder().decode(Actor.self, from: bytes),
+              actor.kind == "user", actor.workspaceId == workspaceId, !actor.subjectId.isEmpty,
+              let key = try? JSONEncoder().encode(["sklad.vectoapp.uz", workspaceId, generation, actor.subjectId])
+        else { return nil }
+        return key.base64EncodedString()
+    }
+}
+
 struct TillDraft: Codable, Equatable {
     let shift: String
     var lines: [TillReceipt.Line]
@@ -576,6 +605,23 @@ struct TillReceipt: Encodable {
         let price: Decimal
         var id: String { itemId }
     }
+    static func adding(_ item: Material, quantity: Decimal, to lines: [Line]) throws -> [Line] {
+        guard let id = item.itemId, !id.isEmpty, quantity > 0, let price = item.price, price > 0 else {
+            throw StockError.invalid
+        }
+        var result = lines
+        if let index = lines.firstIndex(where: { $0.itemId == id }) {
+            let previous = lines[index]
+            let total = previous.quantity + quantity
+            guard previous.price == price, total <= item.quantity else { throw StockError.changed }
+            result[index] = Line(itemId: id, quantity: total, price: price)
+        } else {
+            guard quantity <= item.quantity else { throw StockError.changed }
+            result.append(Line(itemId: id, quantity: quantity, price: price))
+        }
+        return result
+    }
+
     struct Payment: Codable, Equatable {
         let method: String
         let amount: Decimal

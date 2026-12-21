@@ -203,3 +203,34 @@ precondition(screenIndex.waiting.count == 1 && screenIndex.pending.count == 1)
 precondition(screenIndex.inTransit["7"] == 1 && screenIndex.partnerNames["7"] == "QA")
 precondition(screenIndex.byMaterial["Мука"]?.count == 2 && screenIndex.sales == nil)
 precondition(screenIndex.purchases.first?.received == false)
+
+let moreCakes = try TillReceipt.adding(biscuit, quantity: 3, to: [tillLine])
+precondition(moreCakes.count == 1 && moreCakes[0].quantity == 5)
+let exactLimit = try TillReceipt.adding(biscuit, quantity: 5, to: moreCakes)
+precondition(exactLimit.first?.quantity == 10)
+precondition((try? TillReceipt.adding(biscuit, quantity: 6, to: moreCakes)) == nil)
+precondition((try? TillReceipt.adding(biscuit, quantity: 0, to: [])) == nil)
+let changedCake = Material(itemId: "p1", name: "Кекс", unit: "шт", quantity: 10, price: 1400)
+precondition((try? TillReceipt.adding(changedCake, quantity: 1, to: [tillLine])) == nil)
+let anotherCheck = try TillReceipt(lines: moreCakes, method: "cash", stock: [biscuit])
+precondition(anotherCheck.total == 6000)
+
+func sampleWorkspace(_ user: String, company: String = "test", generation: String = "g1",
+                     session: String = "one", active: Bool = true) throws -> PhoneWorkspace {
+    let data = try JSONEncoder().encode(["kind":"user", "subjectId":user, "workspaceId":company, "session":session])
+    let text = data.base64EncodedString().replacingOccurrences(of: "+", with: "-")
+        .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+    return PhoneWorkspace(workspaceId: company, generation: generation, capability: text + ".server",
+                          ready: active, phase: "ACTIVE")
+}
+let scope = try sampleWorkspace("u1")
+let otherSession = try sampleWorkspace("u1", session: "two")
+precondition(scope.draftKey != nil && otherSession.draftKey == scope.draftKey)
+let unrelated = [try sampleWorkspace("u2"), try sampleWorkspace("u1", company: "other"), try sampleWorkspace("u1", generation: "g2")]
+for other in unrelated {
+    precondition(other.draftKey != nil && other.draftKey != scope.draftKey)
+}
+let inactive = try sampleWorkspace("u1", active: false)
+let wrongCompany = PhoneWorkspace(workspaceId: "other", generation: "g1", capability: scope.capability, ready: true, phase: "ACTIVE")
+precondition(inactive.draftKey == nil && wrongCompany.draftKey == nil)
+print("Cart merge, totals, session recovery and account isolation passed")

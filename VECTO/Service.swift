@@ -90,6 +90,7 @@ struct WarehouseAPI {
     func signOut() async throws {
         let _: Receipt = try await request("auth/logout", body: Data("{}".utf8))
     }
+    func phoneWorkspace() async throws -> PhoneWorkspace { try await request("phone/session") }
     func access() async throws -> Access { try await request("auth/access") }
     func stock() async throws -> [Material] { try await request("materials") }
     func purchases() async throws -> [Purchase] { try await request("supply-purchases") }
@@ -153,9 +154,9 @@ struct WarehouseAPI {
     }
 }
 
-// Drafts belong to one authenticated session. No token or credential is stored in the file.
+// Keep drafts isolated by workspace, data generation and account. No credential goes into the file.
 enum LocalLists {
-    private static func location(_ kind: NewRecord?, _ token: String) throws -> URL {
+    private static func location(_ kind: NewRecord?, _ owner: String) throws -> URL {
         let folder = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
                                                  appropriateFor: nil, create: true)
         var directory = folder.appendingPathComponent("VectoDrafts", isDirectory: true)
@@ -163,12 +164,22 @@ enum LocalLists {
         var flags = URLResourceValues()
         flags.isExcludedFromBackup = true
         try directory.setResourceValues(flags)
-        let id = SHA256.hash(data: Data(token.utf8)).map { String(format: "%02x", $0) }.joined()
+        let id = SHA256.hash(data: Data(owner.utf8)).map { String(format: "%02x", $0) }.joined()
         return directory.appendingPathComponent(id + "-" + (kind?.permission ?? "till") + ".json")
     }
 
-    static func write(_ list: SavedList?, kind: NewRecord, token: String) throws {
-        let path = try location(kind, token)
+    static func adoptSessionDrafts(_ session: String, owner: String) throws {
+        for kind: NewRecord? in [.purchase, .production, .sale, nil] {
+            let legacy = try location(kind, session)
+            guard FileManager.default.fileExists(atPath: legacy.path) else { continue }
+            let target = try location(kind, owner)
+            guard !FileManager.default.fileExists(atPath: target.path) else { throw StockError.changed }
+            try FileManager.default.moveItem(at: legacy, to: target)
+        }
+    }
+
+    static func write(_ list: SavedList?, kind: NewRecord, owner: String) throws {
+        let path = try location(kind, owner)
         if let list {
             try JSONEncoder().encode(list).write(to: path, options: [.atomic, .completeFileProtection])
         } else if FileManager.default.fileExists(atPath: path.path) {
@@ -176,8 +187,8 @@ enum LocalLists {
         }
     }
 
-    static func read(_ kind: NewRecord, token: String) throws -> SavedList? {
-        let path = try location(kind, token)
+    static func read(_ kind: NewRecord, owner: String) throws -> SavedList? {
+        let path = try location(kind, owner)
         guard FileManager.default.fileExists(atPath: path.path) else { return nil }
         let list = try JSONDecoder().decode(SavedList.self, from: Data(contentsOf: path))
         guard list.records.first?.kind == kind else { throw StockError.invalid }
@@ -185,14 +196,14 @@ enum LocalLists {
         return list
     }
 
-    static func till(_ token: String) throws -> TillDraft? {
-        let url = try location(nil, token)
+    static func till(_ owner: String) throws -> TillDraft? {
+        let url = try location(nil, owner)
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
         return try JSONDecoder().decode(TillDraft.self, from: Data(contentsOf: url))
     }
 
-    static func saveTill(_ draft: TillDraft?, token: String) throws {
-        let url = try location(nil, token)
+    static func saveTill(_ draft: TillDraft?, owner: String) throws {
+        let url = try location(nil, owner)
         if let draft {
             try JSONEncoder().encode(draft).write(to: url, options: [.atomic, .completeFileProtection])
         } else if FileManager.default.fileExists(atPath: url.path) {
@@ -200,9 +211,9 @@ enum LocalLists {
         }
     }
 
-    static func clear(_ token: String) {
-        try? saveTill(nil, token: token)
-        for kind in [NewRecord.purchase, .production, .sale] { try? write(nil, kind: kind, token: token) }
+    static func clear(_ owner: String) {
+        try? saveTill(nil, owner: owner)
+        for kind in [NewRecord.purchase, .production, .sale] { try? write(nil, kind: kind, owner: owner) }
     }
 }
 
@@ -252,8 +263,10 @@ extension WarehouseAPI {
             let quantity: Decimal
             let unit: String
         }
-        let levels: [Level] = try await request("warehouses/stock?warehouse=main")
-        let catalog = Dictionary(grouping: try await products(), by: \.name)
+        async let inventory: [Level] = request("warehouses/stock?warehouse=main")
+        async let prices = products()
+        let (levels, items) = try await (inventory, prices)
+        let catalog = Dictionary(grouping: items, by: \.name)
         return levels.compactMap { row in
             guard row.collection == "products", let matches = catalog[row.name], matches.count == 1,
                   let product = matches.first, product.unit == row.unit else { return nil }
@@ -290,12 +303,17 @@ extension WarehouseAPI {
         let total: Decimal?
         let repeated: Bool?
     }
-    func pay(_ receipt: TillReceipt, shift: TillShift) async throws {
-        guard try await currentShift()?.id == shift.id, let payment = receipt.payments.first else { throw StockError.changed }
-        let products = try await tillStock()
+    func checkPayment(_ receipt: TillReceipt, shift: TillShift) async throws {
+        async let current = currentShift()
+        async let catalog = tillStock()
+        let (fresh, products) = try await (current, catalog)
+        guard fresh?.id == shift.id, let payment = receipt.payments.first else { throw StockError.changed }
         _ = try TillReceipt(lines: receipt.lines, method: receipt.payments.count == 2 ? "split" : payment.method,
                             stock: products, discount: receipt.discount,
                             cashPart: receipt.payments.count == 2 ? payment.amount : nil)
+    }
+
+    func pay(_ receipt: TillReceipt) async throws {
         let reply: Paid = try await request("pos/receipts", body: JSONEncoder().encode(receipt), operation: receipt.opId)
         guard reply.id == receipt.opId, reply.status == "paid", reply.total == receipt.total else { throw StockError.failed }
     }

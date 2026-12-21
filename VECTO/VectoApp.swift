@@ -55,10 +55,55 @@ extension Color {
 struct Backdrop: View {
     @Environment(\.colorScheme) private var scheme
     var body: some View {
+        let night = scheme == .dark
         ZStack {
-            (scheme == .dark ? Color(red: 0.085, green: 0.076, blue: 0.071) : Color(red: 0.98, green: 0.966, blue: 0.95))
-            RadialGradient(colors: [.copper.opacity(0.24), .clear], center: .topTrailing, startRadius: 0, endRadius: 460)
+            (night ? Color(red: 0.075, green: 0.070, blue: 0.067) : Color(red: 0.965, green: 0.95, blue: 0.93))
+            RadialGradient(colors: [.copper.opacity(night ? 0.22 : 0.17), .clear],
+                           center: .topTrailing, startRadius: 0, endRadius: 420)
+            RadialGradient(colors: [Color(red: 0.90, green: 0.53, blue: 0.27).opacity(night ? 0.32 : 0.36), .clear],
+                           center: UnitPoint(x: 0.84, y: 1.06), startRadius: 0, endRadius: 260)
+            RadialGradient(colors: [Color(red: 0.35, green: 0.52, blue: 0.54).opacity(night ? 0.18 : 0.24), .clear],
+                           center: .bottomLeading, startRadius: 0, endRadius: 250)
         }.ignoresSafeArea()
+    }
+}
+
+// Keep data rows legible and reserve live refraction for controls.
+private struct DataSurface: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 21, style: .continuous)
+        let color = scheme == .dark ? Color(red: 0.16, green: 0.15, blue: 0.14) : Color.white
+        content.padding(16).frame(maxWidth: .infinity, alignment: .leading)
+            .background(color.opacity(opaque ? 1 : 0.86), in: shape)
+            .overlay(shape.strokeBorder(.primary.opacity(0.075)).allowsHitTesting(false))
+    }
+}
+
+private struct ControlGlass<S: Shape>: ViewModifier {
+    let shape: S
+    var tint: Color? = nil
+    var interactive = false
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.accessibilityReduceMotion) private var reduced
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if opaque {
+            content.background(tint ?? Color(uiColor: .secondarySystemBackground), in: shape)
+        } else if #available(iOS 26.0, *) {
+            let glass = tint.map { Glass.regular.tint($0) } ?? Glass.regular
+            if interactive && !reduced {
+                content.glassEffect(glass.interactive(), in: shape)
+            } else {
+                content.glassEffect(glass, in: shape)
+            }
+        } else if let tint {
+            content.background(tint, in: shape)
+        } else {
+            content.background(.regularMaterial, in: shape)
+                .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
+        }
     }
 }
 
@@ -76,9 +121,7 @@ extension View {
     }
 
     func panel() -> some View {
-        padding(16).frame(maxWidth: .infinity, alignment: .leading)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 21, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 21, style: .continuous).strokeBorder(.primary.opacity(0.09)))
+        modifier(DataSurface())
     }
 }
 
@@ -175,20 +218,33 @@ private struct WarehouseDock: View {
     let create: () -> Void
     let more: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduced
-    @Environment(\.accessibilityReduceTransparency) private var opaque
     @Environment(\.dynamicTypeSize) private var type
     @GestureState private var touch: CGFloat?
 
     var body: some View {
-        HStack(spacing: 3) {
+        Group {
+            if #available(iOS 26.0, *) {
+                GlassEffectContainer(spacing: 4) { controls }
+            } else {
+                controls
+            }
+        }
+        .buttonStyle(.plain)
+        .frame(maxWidth: 540)
+        .padding(.horizontal, 10).padding(.vertical, 5)
+    }
+
+    private var controls: some View {
+        HStack(spacing: 6) {
             GeometryReader { frame in
                 let width = frame.size.width / CGFloat(tabs.count)
                 let index = tabs.firstIndex(of: selected)
                 let x = min(max(width / 2, touch ?? (CGFloat(index ?? 0) + 0.5) * width), frame.size.width - width / 2)
                 ZStack(alignment: .leading) {
                     if index != nil || touch != nil {
-                        Capsule().fill(Color.primary.opacity(0.12))
+                        Capsule().fill(Color.copper.opacity(touch == nil ? 0.14 : 0.23))
                             .frame(width: width, height: 46)
+                            .allowsHitTesting(false)
                             .offset(x: x - width / 2)
                             .animation(reduced || touch != nil ? nil : .snappy(duration: 0.22), value: x)
                     }
@@ -209,27 +265,24 @@ private struct WarehouseDock: View {
                         let target = min(tabs.count - 1, max(0, Int(event.location.x / width)))
                         if tabs[target] != selected { choose(tabs[target]) }
                     })
-            }.frame(height: 46)
+            }.frame(height: 46).padding(4)
+                .modifier(ControlGlass(shape: Capsule(), interactive: true))
             if offersActions {
                 Button(action: create) {
-                    Image(systemName: "plus").font(.system(size: 20, weight: .semibold))
+                    Image(systemName: "plus").font(.system(size: 21, weight: .semibold))
                         .foregroundStyle(Color(red: 0.16, green: 0.09, blue: 0.04))
-                        .frame(width: 42, height: 42)
-                        .background(LinearGradient(colors: [Color(red: 1, green: 0.73, blue: 0.48),
-                                                           Color(red: 0.92, green: 0.56, blue: 0.32)],
-                                                   startPoint: .topLeading, endPoint: .bottomTrailing), in: Circle())
-                        .frame(width: 44, height: 46).contentShape(Rectangle())
-                }.accessibilityLabel("Быстрые действия")
+                        .frame(width: 48, height: 48).contentShape(Circle())
+                }
+                .modifier(ControlGlass(shape: Circle(), tint: Color(red: 1, green: 0.64, blue: 0.32), interactive: true))
+                .accessibilityLabel("Быстрые действия")
             }
             Button(action: more) {
                 Image(systemName: "square.grid.3x3.fill").font(.system(size: 18))
                     .foregroundStyle(tabs.contains(selected) ? Color.primary : Color.copper)
-                    .frame(width: 44, height: 46).contentShape(Rectangle())
-            }.accessibilityLabel("Все разделы")
+                    .frame(width: 48, height: 48).contentShape(Circle())
+            }.modifier(ControlGlass(shape: Circle(), interactive: true))
+                .accessibilityLabel("Все разделы")
         }
-        .buttonStyle(.plain).padding(5).frame(maxWidth: 540)
-        .modifier(DockGlass(opaque: opaque))
-        .padding(.horizontal, 10).padding(.vertical, 5)
     }
 
     private func item(_ tab: SectionTab, width: CGFloat) -> some View {
@@ -254,19 +307,6 @@ private struct WarehouseDock: View {
                 .frame(width: width, height: 46).contentShape(Rectangle())
         }.accessibilityLabel(tab.rawValue).accessibilityValue(count > 0 ? String(count) : "")
             .accessibilityAddTraits(tab == selected ? .isSelected : [])
-    }
-}
-
-private struct DockGlass: ViewModifier {
-    let opaque: Bool
-    @ViewBuilder func body(content: Content) -> some View {
-        if opaque {
-            content.background(Color(uiColor: .secondarySystemBackground), in: Capsule())
-        } else if #available(iOS 26.0, *) {
-            content.glassEffect(.regular, in: Capsule())
-        } else {
-            content.background(.regularMaterial, in: Capsule()).shadow(color: .black.opacity(0.14), radius: 8, y: 3)
-        }
     }
 }
 
@@ -443,7 +483,8 @@ struct MainTabs: View {
                             Button("Выйти", role: .destructive) { Task { await store.logout() } }
                         }
                 }
-            }.scrollContentBackground(.hidden).background(Backdrop()).navigationTitle("Все разделы")
+            }.scrollContentBackground(.hidden).navigationTitle("Все разделы")
+                .navigationBarTitleDisplayMode(.inline)
         }.presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
     }
 
@@ -461,12 +502,12 @@ struct MainTabs: View {
                                     VStack(alignment: .leading, spacing: 4) {
                                         Text(kind.rawValue + " · " + String(list.records.count) + " стр.").font(.headline)
                                         Text(list.uncertain ? "Сверить с сервером" : "Черновик · не отправлен")
-                                            .font(.footnote).foregroundStyle(.secondary)
+                                            .font(.footnote).foregroundStyle(Color.secondary)
                                     }
                                     Spacer()
                                     Image(systemName: "chevron.right")
                                 }.panel()
-                            }.disabled(store.busy)
+                            }.buttonStyle(.plain).disabled(store.busy)
                         }
                     }
                 }
@@ -491,7 +532,7 @@ struct MainTabs: View {
                 }.padding()
             }.navigationTitle("Быстрые действия")
                 .navigationBarTitleDisplayMode(.inline)
-                .frame(maxWidth: .infinity, maxHeight: .infinity).background(Backdrop())
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }.presentationDetents([.medium,.large]).presentationDragIndicator(.visible)
     }
 
@@ -502,8 +543,10 @@ struct MainTabs: View {
             Text(data.refreshed, style: .time).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
         }
         if store.draftReadFailed {
-            Label("Не удалось прочитать часть черновиков. Проверьте память iPhone.", systemImage: "exclamationmark.triangle")
-                .font(.footnote).foregroundStyle(Color.copper)
+            Button { Task { await store.refresh() } } label: {
+                Label("Черновики недоступны · повторить проверку", systemImage: "exclamationmark.triangle")
+                    .font(.footnote).foregroundStyle(Color.copper)
+            }
         }
         if !store.drafts.isEmpty {
             Button { actions = true } label: {
@@ -668,7 +711,8 @@ struct MainTabs: View {
             if !query.isEmpty {
                 Button("Очистить", systemImage: "xmark.circle.fill") { query = "" }.labelStyle(.iconOnly)
             }
-        }.padding(.horizontal, 14).frame(minHeight: 46).background(.regularMaterial, in: Capsule())
+        }.padding(.horizontal, 14).frame(minHeight: 46)
+            .modifier(ControlGlass(shape: Capsule()))
         if selected != .partners && selected != .recipes {
         Picker("Статус", selection: $filter) {
             Text("Все").tag(Filter.all)
@@ -828,7 +872,7 @@ private struct CreateDocument: View {
         NavigationStack {
             Form {
                 if storageError {
-                    Text("Не удалось открыть или сохранить черновик на iPhone. Проверьте доступное место.").foregroundStyle(.red)
+                    Text("Не удалось открыть или сохранить черновик. Проверьте связь и свободное место на iPhone.").foregroundStyle(.red)
                 }
                 if uncertain {
                     Section("Нет подтверждения") {
@@ -1194,7 +1238,8 @@ private struct ChatView: View {
             }
             HStack {
                 TextField("Сообщение в общий чат", text: $message, axis: .vertical)
-                    .lineLimit(1...4).padding(12).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+                    .lineLimit(1...4).padding(12)
+                    .modifier(ControlGlass(shape: RoundedRectangle(cornerRadius: 22, style: .continuous)))
                     .disabled(sending)
                 Button { Task { await send() } } label: {
                     Image(systemName: "arrow.up").frame(width: 32, height: 34)
@@ -1424,10 +1469,9 @@ private struct TillView: View {
                                 cashPart: method == "split" ? Decimal.input(cashPart) : nil)
     }
     private var payable: Bool { ready && !store.stale && shift != nil && !working && !currency.isEmpty }
-    private var nextLine: TillReceipt.Line? {
-        guard let row = item, let id = row.itemId, let price = row.price, price > 0,
-              let qty = Decimal.input(quantity), qty > 0, qty <= row.quantity else { return nil }
-        return TillReceipt.Line(itemId: id, quantity: qty, price: price)
+    private var updatedLines: [TillReceipt.Line]? {
+        guard let row = item, let qty = Decimal.input(quantity) else { return nil }
+        return try? TillReceipt.adding(row, quantity: qty, to: lines)
     }
 
     var body: some View {
@@ -1445,9 +1489,10 @@ private struct TillView: View {
                     Button("Сверено · очистить чек") { confirmClear = true }
                         .confirmationDialog("Вы сверили чек с историей кассы?", isPresented: $confirmClear, titleVisibility: .visible) {
                             Button("Очистить на iPhone", role: .destructive) {
-                                guard let token = store.sessionAPI?.token else { return }
+                                guard let owner = store.draftKey else { return }
                                 do {
-                                    try LocalLists.saveTill(nil, token: token)
+                                    guard try LocalLists.till(owner)?.pending == pending else { throw StockError.changed }
+                                    try LocalLists.saveTill(nil, owner: owner)
                                     clearCheck()
                                     status = ""
                                     Task { await fetch() }
@@ -1488,8 +1533,11 @@ private struct TillView: View {
         .scrollContentBackground(.hidden).background(Backdrop()).navigationTitle("Касса")
         .scrollDismissesKeyboard(.interactively)
         .onChange(of: draft) { _, value in
-            guard restored, !working, uncertain == nil, let token = store.sessionAPI?.token else { return }
-            do { try LocalLists.saveTill(value, token: token) }
+            guard restored, !working, uncertain == nil, let owner = store.draftKey else { return }
+            do {
+                guard try LocalLists.till(owner)?.pending == nil else { return }
+                try LocalLists.saveTill(value, owner: owner)
+            }
             catch { status = "Не удалось сохранить черновик на iPhone." }
         }
         .task(id: store.pulse) { if !working { await fetch() } }
@@ -1504,13 +1552,22 @@ private struct TillView: View {
             if let item {
                 Text("Остаток \(item.quantity.display) \(item.unit)").font(.footnote)
                 AmountField(title: "Количество, \(item.unit)", value: $quantity)
-                if let nextLine {
-                    Button("Добавить · \((nextLine.quantity * nextLine.price).display) \(currency)") {
-                        lines.append(nextLine)
+                if let updatedLines, let result = updatedLines.first(where: { $0.itemId == item.itemId }) {
+                    if let previous = lines.first(where: { $0.itemId == result.itemId }) {
+                        LabeledContent("В чеке", value: "\(previous.quantity.display) → \(result.quantity.display) \(item.unit)")
+                            .monospacedDigit()
+                    }
+                    Button("Добавить · в строке \((result.quantity * result.price).display) \(currency)") {
+                        lines = updatedLines
                         selected = ""
                         quantity = "1"
-                    }.disabled(lines.contains { $0.itemId == nextLine.itemId })
-                } else { Text("Проверьте цену продажи и остаток").foregroundStyle(Color.copper) }
+                    }
+                } else {
+                    Text("Проверьте цену и доступный остаток с учётом чека.").foregroundStyle(Color.copper)
+                }
+            }
+            if !selected.isEmpty {
+                Button("Отменить выбор") { selected = ""; quantity = "1" }
             }
             ForEach(lines) { line in
                 VStack(alignment: .leading, spacing: 5) {
@@ -1561,15 +1618,16 @@ private struct TillView: View {
             async let items = api.tillStock()
             let (fresh, catalog) = try await (lookup, items)
             guard version == key, !Task.isCancelled else { return }
-            guard let token = api.token else { return }
+            guard let token = api.token, token == store.sessionAPI?.token,
+                  let owner = store.draftKey else { throw StockError.unavailable }
             if !restored || fresh?.id != shift?.id || uncertain != nil {
-                var saved = try LocalLists.till(token)
+                var saved = try LocalLists.till(owner)
                 if let draft = saved, let pending = draft.pending {
                     let proof = try? await api.receiptDetails(pending)
                     guard version == key, !Task.isCancelled, store.sessionAPI?.token == token,
-                          try LocalLists.till(token) == draft else { return }
+                          try LocalLists.till(owner) == draft else { return }
                     if let proof, proof.confirms(draft) {
-                        try LocalLists.saveTill(nil, token: token)
+                        try LocalLists.saveTill(nil, owner: owner)
                         saved = nil
                         status = "Оплата подтверждена · \(proof.total.display) \(currency)"
                         Task { await store.reconcile() }
@@ -1617,30 +1675,42 @@ private struct TillView: View {
     }
 
     private func checkout(_ receipt: TillReceipt) async {
-        guard let api = store.sessionAPI, let shift, payable, uncertain == nil else { return }
+        guard let api = store.sessionAPI, let owner = store.draftKey, let shift,
+              payable, uncertain == nil, var saved = draft, saved.lines == receipt.lines else { return }
         working = true
         version = UUID()
         defer { working = false }
+        var submitted = false
         do {
-            guard let token = api.token, var saved = draft,
-                  saved.lines == receipt.lines, try LocalLists.till(token)?.pending == nil else {
-                status = "Сверьте последний чек перед оплатой."
+            guard try LocalLists.till(owner)?.pending == nil else {
+                restored = false
+                await fetch()
                 return
             }
-            saved.pending = receipt.opId
-            try LocalLists.saveTill(saved, token: token)
-            do { try await api.pay(receipt, shift: shift) }
-            catch StockError.changed {
-                saved.pending = nil
-                try LocalLists.saveTill(saved, token: token)
+            try LocalLists.saveTill(saved, owner: owner)
+            try await api.checkPayment(receipt, shift: shift)
+            guard store.sessionAPI?.token == api.token, store.draftKey == owner, !Task.isCancelled,
+                  !store.stale, saved == draft, try LocalLists.till(owner) == saved else {
                 throw StockError.changed
             }
-            try LocalLists.saveTill(nil, token: token)
+            saved.pending = receipt.opId
+            try LocalLists.saveTill(saved, owner: owner)
+            submitted = true
+            try await api.pay(receipt)
+            guard try LocalLists.till(owner) == saved else { return }
+            try LocalLists.saveTill(nil, owner: owner)
             clearCheck()
             status = "Проведено · \(receipt.total.display) \(currency)"
             await store.reconcile()
-        } catch StockError.changed { status = "Смена, остаток или цена изменились. Проверьте чек." }
-        catch { uncertain = receipt.opId }
-        await fetch()
+        } catch {
+            if submitted {
+                uncertain = receipt.opId
+            } else if case StockError.changed = error {
+                status = "Чек не отправлен. Проверьте смену, остатки и цены."
+            } else {
+                status = "Чек не отправлен. Проверьте связь и свободное место."
+            }
+        }
+        if store.sessionAPI?.token == api.token { await fetch() }
     }
 }

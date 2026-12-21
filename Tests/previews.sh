@@ -49,6 +49,7 @@ s=s.replace("        .safeAreaInset(edge: .bottom, spacing: 0) {", """
         .task {
             guard ProcessInfo.processInfo.arguments.last == "Обзор" else { return }
             try? await Task.sleep(for: .seconds(1))
+            try! PreviewFrames.checkDraftStorage()
             let probe = PreviewFrames()
             probe.start()
             for tab in [SectionTab.materials, .purchases, .production, .overview] {
@@ -61,6 +62,30 @@ s=s.replace("        .safeAreaInset(edge: .bottom, spacing: 0) {", """
 s += """
 import UIKit
 @MainActor private final class PreviewFrames: NSObject {
+    static func checkDraftStorage() throws {
+        let legacy = UUID().uuidString
+        let owner = UUID().uuidString
+        let other = UUID().uuidString
+        defer { LocalLists.clear(legacy); LocalLists.clear(owner); LocalLists.clear(other) }
+        let cart = TillDraft(shift: "test", lines: [.init(itemId: "1", quantity: 2, price: 6000)],
+                             method: "cash", discount: "", cashPart: "", pending: UUID())
+        try LocalLists.saveTill(cart, owner: legacy)
+        try LocalLists.adoptSessionDrafts(legacy, owner: owner)
+        let restored = try LocalLists.till(owner)
+        let foreign = try LocalLists.till(other)
+        let old = try LocalLists.till(legacy)
+        precondition(restored == cart && foreign == nil && old == nil)
+        let row = try RecordDraft(kind: .purchase, item: Workspace.Snapshot.sample.stock[0], recipe: nil,
+                                  quantity: "10", price: "6800", party: 7)
+        try LocalLists.write(SavedList(records: [row], uncertain: true), kind: .purchase, owner: owner)
+        let list = try LocalLists.read(.purchase, owner: owner)
+        let otherList = try LocalLists.read(.purchase, owner: other)
+        precondition(list?.uncertain == true && list?.records.first?.operation == row.operation && otherList == nil)
+        LocalLists.clear(owner)
+        let erased = try LocalLists.till(owner)
+        precondition(erased == nil)
+    }
+
     private var link: CADisplayLink?
     private var times: [Double] = []
     func start() {
@@ -119,7 +144,8 @@ for mode in dark light; do
         if [ "$screen" = Обзор ]; then sleep 8; else sleep 3; fi
         if [ "$screen" = Обзор ]; then
             container=$(xcrun simctl get_app_container "$phone" uz.vectoapp.warehouse data)
-            echo "$mode dock $(cat "$container/Documents/frames.txt" || echo unavailable)"
+            test -s "$container/Documents/frames.txt"
+            echo "$mode dock $(cat "$container/Documents/frames.txt")"
         fi
         xcrun simctl io "$phone" screenshot "$out/$mode-$screen.png"
     done

@@ -81,15 +81,15 @@ final class Workspace: ObservableObject {
     private func refreshDrafts() {
         var loaded: [SavedList] = []
         var failed = false
-        if let token, let access = data?.access {
+        if let draftKey, let access = data?.access {
             for kind in [NewRecord.purchase, .production, .sale] where access.allows(kind.permission) {
                 do {
-                    if let saved = try LocalLists.read(kind, token: token) { loaded.append(saved) }
+                    if let saved = try LocalLists.read(kind, owner: draftKey) { loaded.append(saved) }
                 } catch { failed = true }
             }
         }
         drafts = loaded
-        draftReadFailed = failed
+        draftReadFailed = failed || draftKey == nil
     }
     @Published private(set) var chatPulse = 0
     private var scheduled: Task<Void, Never>?
@@ -111,6 +111,7 @@ final class Workspace: ObservableObject {
         }
     }
     private var token: String?
+    private(set) var draftKey: String?
     var sessionAPI: WarehouseAPI? { token.map { WarehouseAPI(token: $0) } }
 
     // Coalesce refreshes. An event never acknowledges or replays a write.
@@ -185,6 +186,7 @@ final class Workspace: ObservableObject {
     }
 
     func lock() {
+        draftKey = nil
         drafts = []
         draftReadFailed = false
         generation = UUID()
@@ -227,10 +229,11 @@ final class Workspace: ObservableObject {
         busy = true
         defer { busy = false }
         let session = token ?? SessionKey.read()
+        let owner = draftKey
         lock()
         do {
             try SessionKey.clear()
-            if let session { LocalLists.clear(session) }
+            if let owner { LocalLists.clear(owner) }
             locked = false
             if let session { try await WarehouseAPI(token: session).signOut() }
         } catch {
@@ -239,10 +242,10 @@ final class Workspace: ObservableObject {
     }
 
     private func handle(_ error: Error) {
+        draftKey = nil
         drafts = []
         draftReadFailed = false
         if case StockError.expired = error {
-            if let token { LocalLists.clear(token) }
             try? SessionKey.clear()
             token = nil
             locked = false
@@ -259,6 +262,14 @@ final class Workspace: ObservableObject {
         let stamp = generation
         let api = WarehouseAPI(token: token)
         let access = try await api.access()
+        if draftKey == nil {
+            let profile = try? await api.phoneWorkspace()
+            guard stamp == generation, attempt == loadID else { return }
+            if let key = profile?.draftKey {
+                try LocalLists.adoptSessionDrafts(token, owner: key)
+                draftKey = key
+            }
+        }
         async let stock: [Material] = access.allows("materials") ? api.stock() : []
         async let orders: [Purchase] = access.allows("purchases") ? api.purchases() : []
         async let jobs: [Production] = access.allows("production") ? api.production() : []
@@ -274,25 +285,25 @@ final class Workspace: ObservableObject {
         let permissionsChanged = data?.access.sections != snapshot.access.sections || data?.access.hiddenSections != snapshot.access.hiddenSections
         let firstLoad = data == nil
         data = snapshot
-        if firstLoad || permissionsChanged { refreshDrafts() }
+        if firstLoad || permissionsChanged || draftReadFailed { refreshDrafts() }
     }
 
     func refresh() async { await reconcile() }
 
     func savedList(_ kind: NewRecord) throws -> SavedList? {
-        guard let token, data?.access.allows(kind.permission) == true else { throw StockError.forbidden }
-        return try LocalLists.read(kind, token: token)
+        guard let draftKey, data?.access.allows(kind.permission) == true else { throw StockError.forbidden }
+        return try LocalLists.read(kind, owner: draftKey)
     }
 
     func saveList(_ list: SavedList?, kind: NewRecord) throws {
-        guard let token, !busy, data?.access.allows(kind.permission) == true else { throw StockError.forbidden }
-        try LocalLists.write(list, kind: kind, token: token)
+        guard let draftKey, !busy, data?.access.allows(kind.permission) == true else { throw StockError.forbidden }
+        try LocalLists.write(list, kind: kind, owner: draftKey)
         refreshDrafts()
     }
 
     func submit(_ batch: DocumentBatch, addition: PurchaseAddition? = nil) async {
         guard let draft = batch.records.first else { return }
-        guard !busy, let token, data?.access.allows(draft.kind.permission) == true else { return }
+        guard !busy, let token, let draftKey, data?.access.allows(draft.kind.permission) == true else { return }
         let api = WarehouseAPI(token: token)
         let stamp = generation
         loadID = UUID()
@@ -304,12 +315,12 @@ final class Workspace: ObservableObject {
         var sent = false
         var confirmation: String?
         do {
-            guard try LocalLists.read(draft.kind, token: token)?.uncertain != true else {
+            guard try LocalLists.read(draft.kind, owner: draftKey)?.uncertain != true else {
                 alert = "Сначала сверьте предыдущую отправку."
                 return
             }
             let saved = try SavedList(records: batch.records)
-            try LocalLists.write(saved, kind: draft.kind, token: token)
+            try LocalLists.write(saved, kind: draft.kind, owner: draftKey)
             if stale {
                 alert = "Сохранено на iPhone · \(batch.records.count) стр. Проверьте список после восстановления связи."
                 return
@@ -337,7 +348,7 @@ final class Workspace: ObservableObject {
                 guard batch.records.count == 1, draft.sameOrder(addition.original),
                       draft.payload.quantity == addition.appendQuantity else { throw StockError.changed }
             }
-            try LocalLists.write(SavedList(records: batch.records, uncertain: true), kind: draft.kind, token: token)
+            try LocalLists.write(SavedList(records: batch.records, uncertain: true), kind: draft.kind, owner: draftKey)
             sent = true
             if let addition {
                 try await api.append(addition)
@@ -350,7 +361,7 @@ final class Workspace: ObservableObject {
                 confirmation = try batch.summary(receipt)
                 rejected = try saved.remaining(after: receipt)
             }
-            try LocalLists.write(rejected, kind: draft.kind, token: token)
+            try LocalLists.write(rejected, kind: draft.kind, owner: draftKey)
             if rejected != nil { confirmation = (confirmation ?? "") + "\nОтклонённые строки оставлены в черновике." }
             try await load()
             if generation == stamp { alert = confirmation }
