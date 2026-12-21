@@ -1,27 +1,46 @@
 import SwiftUI
 import LocalAuthentication
+import Network
 
 @MainActor
 final class Workspace: ObservableObject {
     struct Snapshot {
         let access: Access
         let stock: [Material]
-        let purchases: [Purchase]
-        let production: [Production]
+        let index: WarehouseIndex
+        var purchases: [Purchase] { index.purchases }
+        var production: [Production] { index.production }
         let products: [Material]?
         let partners: [Partner]?
         let settings: SettingsSummary?
         let recipes: [Recipe]?
-        let sales: [Sale]?
+        var sales: [Sale]? { index.sales }
+
+        init(access: Access, stock: [Material], purchases: [Purchase], production: [Production],
+             products: [Material]?, partners: [Partner]?, settings: SettingsSummary?, recipes: [Recipe]?, sales: [Sale]?) {
+            self.access = access
+            self.stock = stock
+            self.products = products
+            self.partners = partners
+            self.settings = settings
+            self.recipes = recipes
+            index = WarehouseIndex(purchases: purchases, production: production, sales: sales, partners: partners)
+        }
+
+        nonisolated static func prepare(access: Access, stock: [Material], purchases: [Purchase], production: [Production],
+                                        products: [Material]?, partners: [Partner]?, settings: SettingsSummary?, recipes: [Recipe]?, sales: [Sale]?) async -> Snapshot {
+            Snapshot(access: access, stock: stock, purchases: purchases, production: production, products: products,
+                     partners: partners, settings: settings, recipes: recipes, sales: sales)
+        }
         let refreshed = Date()
         var currency: String { settings?.currency ?? "" }
         var minimum: Decimal? { settings?.lowStockThreshold }
-        var waiting: [Purchase] { purchases.filter { !$0.received } }
-        var pending: [Production] { production.filter { $0.status == "pending" } }
+        var waiting: [Purchase] { index.waiting }
+        var pending: [Production] { index.pending }
 
         func supplier(_ order: Purchase) -> String {
             guard let id = order.counterpartyId?.value, !id.isEmpty, id != "0" else { return "Без поставщика" }
-            return partners?.first { String($0.id) == id }?.name ?? "Поставщик №\(id)"
+            return index.partnerNames[id] ?? "Поставщик №\(id)"
         }
     }
 
@@ -32,7 +51,46 @@ final class Workspace: ObservableObject {
     @Published var alert: String?
     @Published private(set) var stale = false
     @Published private(set) var pulse = 0
+    @Published private(set) var drafts: [SavedList] = []
+    @Published private(set) var draftReadFailed = false
     private var loading = false
+
+    func monitorConnectivity() async {
+        guard token != nil else { return }
+        let monitor = NWPathMonitor()
+        let stream = AsyncStream<Bool>(bufferingPolicy: .bufferingNewest(1)) { continuation in
+            monitor.pathUpdateHandler = { path in continuation.yield(path.status == .satisfied) }
+        }
+        monitor.start(queue: DispatchQueue(label: "uz.vectoapp.reachability"))
+        defer { monitor.cancel() }
+        let stamp = generation
+        var disconnected = false
+        for await online in stream {
+            guard stamp == generation, !Task.isCancelled else { return }
+            if !online {
+                disconnected = true
+                stale = true
+            } else if disconnected || stale {
+                disconnected = false
+                schedule(chat: true)
+                schedule(chat: false)
+            }
+        }
+    }
+
+    private func refreshDrafts() {
+        var loaded: [SavedList] = []
+        var failed = false
+        if let token, let access = data?.access {
+            for kind in [NewRecord.purchase, .production, .sale] where access.allows(kind.permission) {
+                do {
+                    if let saved = try LocalLists.read(kind, token: token) { loaded.append(saved) }
+                } catch { failed = true }
+            }
+        }
+        drafts = loaded
+        draftReadFailed = failed
+    }
     @Published private(set) var chatPulse = 0
     private var scheduled: Task<Void, Never>?
     private var needsStock = false
@@ -127,6 +185,8 @@ final class Workspace: ObservableObject {
     }
 
     func lock() {
+        drafts = []
+        draftReadFailed = false
         generation = UUID()
         scheduled?.cancel()
         scheduled = nil
@@ -179,6 +239,8 @@ final class Workspace: ObservableObject {
     }
 
     private func handle(_ error: Error) {
+        drafts = []
+        draftReadFailed = false
         if case StockError.expired = error {
             if let token { LocalLists.clear(token) }
             try? SessionKey.clear()
@@ -205,11 +267,14 @@ final class Workspace: ObservableObject {
         async let partners: [Partner]? = access.allows("counterparties") ? (try? api.partners()) : nil
         async let recipes: [Recipe]? = access.allows("recipes") ? (try? api.recipes()) : nil
         async let sales: [Sale]? = access.allows("sales") ? (try? api.sales()) : nil
-        let snapshot = try await Snapshot(access: access, stock: stock, purchases: orders, production: jobs,
+        let snapshot = try await Snapshot.prepare(access: access, stock: stock, purchases: orders, production: jobs,
                                           products: products, partners: partners, settings: settings, recipes: recipes, sales: sales)
         guard stamp == generation, attempt == loadID else { return }
         stale = false
+        let permissionsChanged = data?.access.sections != snapshot.access.sections || data?.access.hiddenSections != snapshot.access.hiddenSections
+        let firstLoad = data == nil
         data = snapshot
+        if firstLoad || permissionsChanged { refreshDrafts() }
     }
 
     func refresh() async { await reconcile() }
@@ -222,6 +287,7 @@ final class Workspace: ObservableObject {
     func saveList(_ list: SavedList?, kind: NewRecord) throws {
         guard let token, !busy, data?.access.allows(kind.permission) == true else { throw StockError.forbidden }
         try LocalLists.write(list, kind: kind, token: token)
+        refreshDrafts()
     }
 
     func submit(_ batch: DocumentBatch, addition: PurchaseAddition? = nil) async {
@@ -231,7 +297,10 @@ final class Workspace: ObservableObject {
         let stamp = generation
         loadID = UUID()
         busy = true
-        defer { busy = false }
+        defer {
+            busy = false
+            if generation == stamp { refreshDrafts() }
+        }
         var sent = false
         var confirmation: String?
         do {
@@ -241,10 +310,15 @@ final class Workspace: ObservableObject {
             }
             let saved = try SavedList(records: batch.records)
             try LocalLists.write(saved, kind: draft.kind, token: token)
+            if stale {
+                alert = "Сохранено на iPhone · \(batch.records.count) стр. Проверьте список после восстановления связи."
+                return
+            }
             var rejected: SavedList?
             if draft.kind == .production {
-                let recipes = try await api.recipes()
-                let stock = try await api.stock()
+                async let recipeRequest = api.recipes()
+                async let stockRequest = api.stock()
+                let (recipes, stock) = try await (recipeRequest, stockRequest)
                 for record in batch.records {
                     guard let recipe = record.recipe else { throw StockError.changed }
                     let matches = recipes.filter { $0.name.caseInsensitiveCompare(recipe.name) == .orderedSame }
@@ -255,6 +329,10 @@ final class Workspace: ObservableObject {
                 }
             }
             guard stamp == generation else { return }
+            guard !stale else {
+                alert = "Связь прервалась. Список сохранён на iPhone."
+                return
+            }
             if let addition {
                 guard batch.records.count == 1, draft.sameOrder(addition.original),
                       draft.payload.quantity == addition.appendQuantity else { throw StockError.changed }
@@ -290,6 +368,10 @@ final class Workspace: ObservableObject {
     }
 
     func receive(_ plan: ReceivingPlan) async {
+        guard !stale else {
+            alert = "Сначала обновите данные. Операция не отправлена."
+            return
+        }
         guard !busy, let token, data?.access.allows("purchases") == true else { return }
         let api = WarehouseAPI(token: token)
         let stamp = generation
@@ -330,6 +412,10 @@ final class Workspace: ObservableObject {
     }
 
     func ship(_ plan: ShipmentPlan) async {
+        guard !stale else {
+            alert = "Сначала обновите данные. Операция не отправлена."
+            return
+        }
         guard !busy, let token, let access = data?.access,
               access.allows("sales"), access.allows("products") else { return }
         loadID = UUID()
@@ -367,6 +453,10 @@ final class Workspace: ObservableObject {
     }
 
     func issue(_ plan: ReleasePlan) async {
+        guard !stale else {
+            alert = "Сначала обновите данные. Операция не отправлена."
+            return
+        }
         guard !busy, let token else { return }
         loadID = UUID()
         busy = true

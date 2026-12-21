@@ -646,3 +646,29 @@ struct TillHistoryEntry: Decodable, Identifiable {
         return payments == [.init(method: draft.method, amount: total)]
     }
 }
+
+// Computed once per server snapshot, never on a finger movement or search keystroke.
+struct WarehouseIndex {
+    let purchases: [Purchase]
+    let production: [Production]
+    let sales: [Sale]?
+    let waiting: [Purchase]
+    let pending: [Production]
+    let partnerNames: [String: String]
+    let inTransit: [String: Int]
+    let toShip: [String: Int]
+    let byMaterial: [String: [Purchase]]
+
+    init(purchases: [Purchase], production: [Production], sales: [Sale]?, partners: [Partner]?) {
+        self.purchases = purchases.sorted { $0.eventDate > $1.eventDate }
+        self.production = production.sorted { ($0.completedDate ?? $0.date) > ($1.completedDate ?? $1.date) }
+        self.sales = sales?.sorted { $0.date > $1.date }
+        waiting = purchases.filter { !$0.received }
+        pending = production.filter { $0.status == "pending" }.sorted { $0.date < $1.date }
+        partnerNames = Dictionary((partners ?? []).map { (String($0.id), $0.name) }, uniquingKeysWith: { first, _ in first })
+        inTransit = waiting.compactMap { $0.counterpartyId?.value }.reduce(into: [:]) { $0[$1, default: 0] += 1 }
+        toShip = (sales ?? []).filter { !$0.shipped }.compactMap { $0.counterpartyId?.value }
+            .reduce(into: [:]) { $0[$1, default: 0] += 1 }
+        byMaterial = Dictionary(grouping: purchases, by: \.materialName)
+    }
+}

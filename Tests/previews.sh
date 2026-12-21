@@ -80,6 +80,13 @@ import UIKit
 }
 """
 p.write_text(s)
+w=Path("VECTO/Workspace.swift")
+w.write_text(w.read_text().replace("var drafts: [SavedList] = []", """var drafts: [SavedList] = {
+    guard ProcessInfo.processInfo.arguments.last == "Действия" else { return [] }
+    let flour = Material(itemId: "7", name: "Мука", unit: "кг", quantity: 20, price: 6800)
+    let row = try! RecordDraft(kind: .purchase, item: flour, recipe: nil, quantity: "25", price: "6800", party: 7)
+    return [try! SavedList(records: [row])]
+}()"""))
 PY
 cat >> VECTO/Workspace.swift <<'SWIFT'
 

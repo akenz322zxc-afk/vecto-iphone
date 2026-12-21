@@ -196,3 +196,10 @@ for bad in ["paid": "held", "main": "other", "2200": "2300", "false": "true", "p
     let wrong = try JSONDecoder().decode(TillHistoryEntry.self, from: Data(other.utf8))
     precondition(!wrong.confirms(savedCheck))
 }
+
+let screenIndex = WarehouseIndex(purchases: [received, expectedOrder], production: [job],
+                                 sales: nil, partners: [Partner(id: 7, name: "QA")])
+precondition(screenIndex.waiting.count == 1 && screenIndex.pending.count == 1)
+precondition(screenIndex.inTransit["7"] == 1 && screenIndex.partnerNames["7"] == "QA")
+precondition(screenIndex.byMaterial["Мука"]?.count == 2 && screenIndex.sales == nil)
+precondition(screenIndex.purchases.first?.received == false)

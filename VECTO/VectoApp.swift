@@ -12,6 +12,7 @@ struct VectoApp: App {
                 if let data = store.data {
                     MainTabs(data: data)
                         .task { await store.follow() }
+                        .task { await store.monitorConnectivity() }
                         .task {
                             while !Task.isCancelled {
                                 try? await Task.sleep(for: .seconds(45))
@@ -309,7 +310,7 @@ struct MainTabs: View {
     }
 
     private var offersActions: Bool {
-        canCreate(.purchase) || canCreate(.production) || canCreate(.sale) || tabs.contains(.purchases)
+        !store.drafts.isEmpty || canCreate(.purchase) || canCreate(.production) || canCreate(.sale) || tabs.contains(.purchases)
             || (tabs.contains(.production) && tabs.contains(.materials))
     }
 
@@ -337,8 +338,10 @@ struct MainTabs: View {
                 Backdrop()
                 VStack(spacing: 0) {
                     if store.stale {
-                        Label("Нет связи · данные могут быть устаревшими", systemImage: "wifi.slash")
-                            .font(.footnote).foregroundStyle(Color.copper)
+                        Button { Task { await store.refresh() } } label: {
+                            Label("Нет свежих данных · повторить", systemImage: "wifi.slash")
+                                .font(.footnote.bold()).padding(.vertical, 8)
+                        }
                     }
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 12) {
@@ -448,7 +451,28 @@ struct MainTabs: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 12) {
-                ForEach([NewRecord.purchase, .production, .sale].filter(canCreate)) { kind in
+                if !store.drafts.isEmpty {
+                    Text("На этом iPhone").font(.headline).frame(maxWidth: .infinity, alignment: .leading)
+                    ForEach(store.drafts, id: \.savedAt) { list in
+                        if let kind = list.records.first?.kind {
+                            Button { queuedCreation = kind; actions = false } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: list.uncertain ? "exclamationmark.triangle" : "doc.text")
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(kind.rawValue + " · " + String(list.records.count) + " стр.").font(.headline)
+                                        Text(list.uncertain ? "Сверить с сервером" : "Черновик · не отправлен")
+                                            .font(.footnote).foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    Image(systemName: "chevron.right")
+                                }.panel()
+                            }.disabled(store.busy)
+                        }
+                    }
+                }
+                ForEach([NewRecord.purchase, .production, .sale].filter { kind in
+                    canCreate(kind) && !store.drafts.contains { $0.records.first?.kind == kind }
+                }) { kind in
                     Button { queuedCreation = kind; actions = false } label: {
                         HStack(spacing: 12) {
                             Image(systemName: kind == .purchase ? "truck.box" : kind == .sale ? "cart" : "flask")
@@ -476,6 +500,20 @@ struct MainTabs: View {
             Text(data.settings?.companyName ?? "VECTO").font(.headline)
             Spacer()
             Text(data.refreshed, style: .time).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+        }
+        if store.draftReadFailed {
+            Label("Не удалось прочитать часть черновиков. Проверьте память iPhone.", systemImage: "exclamationmark.triangle")
+                .font(.footnote).foregroundStyle(Color.copper)
+        }
+        if !store.drafts.isEmpty {
+            Button { actions = true } label: {
+                HStack {
+                    Label("На iPhone · \(store.drafts.reduce(0) { $0 + $1.records.count }) стр.", systemImage: "doc.on.doc")
+                    Spacer()
+                    Text(store.drafts.contains(where: \.uncertain) ? "Сверить" : "Черновики")
+                    Image(systemName: "chevron.right")
+                }.font(.subheadline.bold()).panel()
+            }
         }
         if tabs.contains(.materials) {
             let summary = StockSummary(data.stock, minimum: data.minimum)
@@ -508,7 +546,7 @@ struct MainTabs: View {
         if tabs.count == 1 { Text("Нет доступных разделов. Уточните доступ у администратора.").panel() }
         if !data.pending.isEmpty {
             Text("Очередь производства").font(.title3.bold()).padding(.top, 8)
-            ForEach(data.pending.sorted { $0.date < $1.date }.prefix(3)) { row in productionCard(row) }
+            ForEach(data.pending.prefix(3)) { row in productionCard(row) }
         }
     }
 
@@ -563,10 +601,10 @@ struct MainTabs: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Label(partner.name, systemImage: "person.2").font(.headline)
                         if tabs.contains(.purchases) {
-                            LabeledContent("В пути", value: String(data.waiting.filter { $0.counterpartyId?.value == String(partner.id) }.count))
+                            LabeledContent("В пути", value: String(data.index.inTransit[String(partner.id), default: 0]))
                         }
-                        if let sales = data.sales {
-                            LabeledContent("К отгрузке", value: String(sales.filter { !$0.shipped && $0.counterpartyId?.value == String(partner.id) }.count))
+                        if data.sales != nil {
+                            LabeledContent("К отгрузке", value: String(data.index.toShip[String(partner.id), default: 0]))
                         }
                     }.panel()
                 }
@@ -576,7 +614,7 @@ struct MainTabs: View {
                 let items = rows.filter { row in
                     (filter == .all || row.shipped == (filter == .finished)) &&
                     (matches(row.productName) || matches(customer(row)))
-                }.sorted { $0.date > $1.date }
+                }
                 resultCount(items.count)
                 ForEach(items) { row in
                     VStack(alignment: .leading, spacing: 10) {
@@ -608,7 +646,7 @@ struct MainTabs: View {
 
     private func customer(_ row: Sale) -> String {
         guard let id = row.counterpartyId?.value, !id.isEmpty, id != "0" else { return "Без покупателя" }
-        return data.partners?.first { String($0.id) == id }?.name ?? "Покупатель №\(id)"
+        return data.index.partnerNames[id] ?? "Покупатель №\(id)"
     }
 
     private func money(_ value: Decimal?) -> String {
@@ -658,16 +696,15 @@ struct MainTabs: View {
                 Text("Не удалось загрузить продукцию. Потяните вниз для обновления.").panel()
             }
         case .purchases:
-            let orders = data.purchases.filter { row in
+            let orders = query.isEmpty && filter == .all ? data.purchases : data.purchases.filter { row in
                 (filter == .all || row.received == (filter == .finished)) &&
                     (matches(row.materialName) || matches(data.supplier(row)))
-            }.sorted { $0.eventDate > $1.eventDate }
+            }
             resultCount(orders.count)
             ForEach(orders) { row in purchaseCard(row) }
         case .production:
-            let items = data.production.filter { matches($0.name) && (filter == .all ||
+            let items = query.isEmpty && filter == .all ? data.production : data.production.filter { matches($0.name) && (filter == .all ||
                 $0.status == (filter == .open ? "pending" : "completed")) }
-                .sorted { ($0.completedDate ?? $0.date) > ($1.completedDate ?? $1.date) }
             resultCount(items.count)
             ForEach(items) { row in productionCard(row) }
         case .recipes, .sales, .partners: otherPages
@@ -699,7 +736,7 @@ struct MainTabs: View {
                     LabeledContent(selected == .products ? "Цена" : "Базовая цена", value: money(price) + " / " + row.unit)
                 }
                 if selected == .materials && tabs.contains(.purchases) {
-                    let orders = data.purchases.filter { $0.materialName == row.name }
+                    let orders = data.index.byMaterial[row.name, default: []]
                     LabeledContent("Поставок в пути", value: String(orders.filter { !$0.received }.count))
                     if let last = orders.filter(\.received).compactMap(\.receivedDate).max() {
                         LabeledContent("Последняя приёмка", value: WarehouseDate.label(last))
@@ -812,9 +849,12 @@ private struct CreateDocument: View {
                             kept.remove(atOffsets: offsets)
                             if persist(kept) { records = kept }
                         }
-                        Button("Подтвердить список") { confirmation = try? DocumentBatch(records) }
+                        Button(store.stale ? "Оставить на iPhone" : "Подтвердить список") {
+                            if store.stale { if persist(records) { dismiss() } }
+                            else { confirmation = try? DocumentBatch(records) }
+                        }
                             .disabled(!name.isEmpty || store.busy || uncertain || storageError)
-                        if !uncertain && name.isEmpty {
+                        if !uncertain && name.isEmpty && !store.stale {
                             Button("Оставить в черновиках") { if persist(records) { dismiss() } }
                         }
                         if !name.isEmpty {
@@ -882,9 +922,14 @@ private struct CreateDocument: View {
                         Button("Сохранить на iPhone") {
                             if persist(records + [draft]) { dismiss() }
                         }
-                        Button { confirmation = try? DocumentBatch(records + [draft]) } label: {
-                            Text(records.isEmpty ? "Проверить и создать" : "Подтвердить вместе со списком").frame(maxWidth: .infinity)
-                        }.vectoAction().controlSize(.large).disabled(store.busy)
+                        if store.stale {
+                            Label("Нет связи. Сохраните на iPhone и проверьте список перед отправкой.", systemImage: "wifi.slash")
+                                .font(.footnote)
+                        } else {
+                            Button { confirmation = try? DocumentBatch(records + [draft]) } label: {
+                                Text(records.isEmpty ? "Проверить и создать" : "Подтвердить вместе со списком").frame(maxWidth: .infinity)
+                            }.vectoAction().controlSize(.large).disabled(store.busy)
+                        }
                     } else if !quantity.isEmpty && (kind == .production || !price.isEmpty) {
                         Text(kind == .production ? "Проверьте количество, состав и единицы сырья на складе." : "Проверьте количество, цену и данные позиции.").foregroundStyle(Color.copper)
                     }
@@ -919,11 +964,13 @@ private struct CreateDocument: View {
             ), titleVisibility: .visible, presenting: confirmation) { batch in
                 if let addition = additionFor(batch) {
                     Button("Добавить к заказу") {
+                        guard persist(batch.records) else { return }
                         dismiss()
                         Task { await store.submit(batch, addition: addition) }
                     }
                 }
                 Button(additionFor(batch) == nil ? "Создать · \(batch.records.count)" : "Отдельный заказ") {
+                    guard persist(batch.records) else { return }
                     dismiss()
                     Task { await store.submit(batch) }
                 }
@@ -1376,7 +1423,7 @@ private struct TillView: View {
         return try? TillReceipt(lines: lines, method: method, stock: stock, discount: reduction,
                                 cashPart: method == "split" ? Decimal.input(cashPart) : nil)
     }
-    private var payable: Bool { ready && shift != nil && !working && !currency.isEmpty }
+    private var payable: Bool { ready && !store.stale && shift != nil && !working && !currency.isEmpty }
     private var nextLine: TillReceipt.Line? {
         guard let row = item, let id = row.itemId, let price = row.price, price > 0,
               let qty = Decimal.input(quantity), qty > 0, qty <= row.quantity else { return nil }
@@ -1386,6 +1433,10 @@ private struct TillView: View {
     var body: some View {
         Form {
             if !status.isEmpty { Text(status).foregroundStyle(Color.copper) }
+            if store.stale {
+                Label("Проведение чека доступно после синхронизации", systemImage: "wifi.slash")
+                    .font(.footnote).foregroundStyle(Color.copper)
+            }
             if let pending = uncertain {
                 Section("Нет подтверждения оплаты") {
                     Text("Сверьте чек с историей. Повторной оплаты не будет.")
@@ -1418,7 +1469,7 @@ private struct TillView: View {
                     }
                     AmountField(title: "Наличные в кассе", value: $cash)
                     Button(shift == nil ? "Открыть смену" : "Закрыть смену") { change = true }
-                        .disabled(Decimal.input(cash) == nil || working || !lines.isEmpty)
+                        .disabled(Decimal.input(cash) == nil || working || store.stale || !lines.isEmpty)
                         .confirmationDialog("Подтвердить сумму в кассе?", isPresented: $change, titleVisibility: .visible) {
                             Button(shift == nil ? "Открыть смену" : "Закрыть смену", role: .destructive) {
                                 Task { await changeShift() }
@@ -1556,7 +1607,7 @@ private struct TillView: View {
     }
 
     private func changeShift() async {
-        guard let api = store.sessionAPI, let value = Decimal.input(cash), !working, lines.isEmpty else { return }
+        guard !store.stale, let api = store.sessionAPI, let value = Decimal.input(cash), !working, lines.isEmpty else { return }
         working = true
         version = UUID()
         defer { working = false }
