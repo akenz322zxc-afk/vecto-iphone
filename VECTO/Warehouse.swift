@@ -837,3 +837,72 @@ struct StockCorrection: Encodable {
         guard change != nil || replacement != nil else { return nil }
     }
 }
+
+
+// Prices quoted by suppliers apply to future purchases. Lot values refer to existing stock.
+struct StockLots: Decodable {
+    struct Item: Decodable {
+        struct Lot: Decodable {
+            let partyId: Purchase.PartnerID?
+            let partyName: String?
+            let quantity: Decimal
+            let price: Decimal?
+        }
+        let name: String
+        let quantity: Decimal
+        let value: Decimal?
+        let avgPrice: Decimal?
+        let lots: [Lot]
+
+        func selection(_ supplier: Int64?) -> (quantity: Decimal, value: Decimal?, average: Decimal?) {
+            guard let supplier else { return (quantity, value, avgPrice) }
+            let chosen = lots.filter { $0.partyId?.value == String(supplier) }
+            let count = chosen.reduce(Decimal.zero) { $0 + $1.quantity }
+            guard value != nil, chosen.allSatisfy({ $0.price != nil }) else { return (count, nil, nil) }
+            let money = chosen.reduce(Decimal.zero) { $0 + $1.quantity * ($1.price ?? 0) }
+            return (count, money, count > 0 ? money / count : nil)
+        }
+    }
+    let items: [Item]
+}
+
+struct SupplierQuote {
+    let price: Decimal
+    let source: String
+    static func find(item: Material, party: Int64?, prices: [String: [String: Decimal]], purchases: [Purchase]) -> Self? {
+        if let party {
+            if let value = prices[String(party)]?[item.name], value >= 0 {
+                return Self(price: value, source: "Цена поставщика")
+            }
+            if let latest = purchases.filter({ $0.materialName == item.name && $0.counterpartyId?.value == String(party) &&
+                ($0.unit ?? item.unit) == item.unit && ($0.price ?? -1) > 0 }).max(by: { ($0.date, $0.id) < ($1.date, $1.id) }),
+               let value = latest.price {
+                return Self(price: value, source: "Последняя закупка")
+            }
+        }
+        return (item.basePrice ?? item.price).flatMap { $0 > 0 ? Self(price: $0, source: "Цена склада") : nil }
+    }
+}
+
+extension Decimal {
+    var fieldText: String {
+        var original = self
+        var rounded = Decimal()
+        NSDecimalRound(&rounded, &original, 6, .plain)
+        return NSDecimalNumber(decimal: rounded).stringValue
+    }
+
+    static func unitPrice(quantity: String, amount: String, totalMode: Bool) -> Decimal? {
+        guard let value = input(amount), value >= 0 else { return nil }
+        guard totalMode else { return value }
+        guard let quantity = input(quantity), quantity > 0 else { return nil }
+        guard let price = input((value / quantity).fieldText) else { return nil }
+        var expected = value
+        var computed = quantity * price
+        var roundedExpected = Decimal()
+        var roundedComputed = Decimal()
+        NSDecimalRound(&roundedExpected, &expected, 2, .plain)
+        NSDecimalRound(&roundedComputed, &computed, 2, .plain)
+        return roundedExpected == roundedComputed ? price : nil
+    }
+}

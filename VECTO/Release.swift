@@ -93,10 +93,21 @@ struct ReleaseSheet: View {
                         ForEach(plan.lines) { row in
                             VStack(alignment: .leading, spacing: 8) {
                                 Text(row.need.material).font(.headline)
-                                LabeledContent("Было", value: "\(row.available.display) \(row.need.unit)")
-                                LabeledContent("Спишется", value: "\(row.used.display) \(row.need.unit)")
-                                    .foregroundStyle(Color.copper)
-                                LabeledContent("Останется", value: "\((row.available - row.used).display) \(row.need.unit)")
+                                ViewThatFits(in: .horizontal) {
+                                    HStack(spacing: 12) {
+                                        balance("Было", row.available, row.need.unit, .secondary)
+                                        Divider()
+                                        balance("Спишется", row.used, row.need.unit, .copper)
+                                        Divider()
+                                        balance("Останется", row.available - row.used, row.need.unit, .primary)
+                                    }.fixedSize(horizontal: true, vertical: false)
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        LabeledContent("Было", value: "\(row.available.display) \(row.need.unit)")
+                                        LabeledContent("Спишется", value: "\(row.used.display) \(row.need.unit)").foregroundStyle(Color.copper)
+                                        LabeledContent("Останется", value: "\((row.available - row.used).display) \(row.need.unit)")
+                                    }
+                                }
+                                .padding(10).background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 12))
                             }.monospacedDigit()
                         }
                     } header: { Text("Списание сырья") } footer: {
@@ -130,4 +141,11 @@ struct ReleaseSheet: View {
             }
         }
     }
+    private func balance(_ label: String, _ value: Decimal, _ unit: String, _ color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(label).font(.caption).foregroundStyle(.secondary)
+            Text("\(value.display) \(unit)").font(.subheadline.weight(.semibold)).foregroundStyle(color)
+        }
+    }
+
 }

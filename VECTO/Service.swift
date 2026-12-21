@@ -110,6 +110,18 @@ struct WarehouseAPI {
             guard result.success else { throw StockError.failed }
         }
     }
+    func supplierPrices() async throws -> [String: [String: Decimal]] { try await request("supplier-prices") }
+    func stockLots() async throws -> StockLots { try await request("materials/lots") }
+    func setSupplierPrice(material: String, supplier: Int64, price: Decimal, key: UUID) async throws {
+        struct Fields: Encodable {
+            let materialName: String
+            let counterpartyId: Int64
+            let price: Decimal
+        }
+        let body = try JSONEncoder().encode(Fields(materialName: material, counterpartyId: supplier, price: price))
+        let result: Receipt = try await request("supplier-prices", body: body, operation: key)
+        guard result.success else { throw StockError.failed }
+    }
     func purchases() async throws -> [Purchase] { try await request("supply-purchases") }
     func production() async throws -> [Production] { try await request("production") }
 

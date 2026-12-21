@@ -70,14 +70,73 @@ struct InventorySummary: View {
     }
 }
 
+
+struct InventoryValue: View {
+    let row: Material
+    let data: Workspace.Snapshot
+    var product = false
+    @Binding var supplier: Int64?
+    private var lots: StockLots.Item? { data.stockLots?.items.first { $0.name == row.name } }
+    private var selected: (quantity: Decimal, value: Decimal?, average: Decimal?) {
+        if !product, let lots { return lots.selection(supplier) }
+        return (row.quantity, row.price.map { row.quantity * $0 }, row.price)
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if !product, let lots, !lots.lots.isEmpty {
+                Picker("Оценка остатка", selection: $supplier) {
+                    Text("Все партии · средняя").tag(nil as Int64?)
+                    ForEach(data.partners?.filter { partner in
+                        lots.lots.contains { $0.partyId?.value == String(partner.id) }
+                    } ?? [], id: \.id) { party in
+                        Text(party.name).tag(Optional(party.id))
+                    }
+                }.tint(.copper)
+            }
+            HStack(alignment: .top, spacing: 12) {
+                metric("Остаток", "\(selected.quantity.display) \(row.unit)")
+                Spacer(minLength: 0)
+                metric(product ? "Цена" : "Средняя цена", selected.average.map { "\($0.display) \(data.currency)" } ?? "—")
+            }
+            Divider()
+            HStack {
+                Text("Стоимость остатка").font(.subheadline).foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                Text(selected.value.map { "\($0.display) \(data.currency)" } ?? "—")
+                    .font(.headline.monospacedDigit()).multilineTextAlignment(.trailing)
+            }
+            if !product, let lots, let supplier {
+                ForEach(Array(lots.lots.enumerated().filter { $0.element.partyId?.value == String(supplier) }), id: \.offset) { entry in
+                    HStack {
+                        Text("\(entry.element.quantity.display) \(row.unit)").font(.subheadline)
+                        Spacer()
+                        Text(entry.element.price.map { "\($0.display) \(data.currency) / \(row.unit)" } ?? "—")
+                            .foregroundStyle(.secondary).font(.caption.monospacedDigit())
+                    }
+                }
+            }
+        }.panel()
+    }
+    private func metric(_ title: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title).font(.caption).foregroundStyle(.secondary)
+            Text(value).font(.headline.monospacedDigit()).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
 struct StockEditor: View {
     @EnvironmentObject private var store: Workspace
     @Environment(\.dismiss) private var dismiss
     let row: Material
     let product: Bool
-    let currency: String
+    let data: Workspace.Snapshot
     @State private var quantity = ""
     @State private var amount = ""
+    @State private var supplierAmount = ""
+    @State private var supplier: Int64?
+    @State private var priceParty: Int64?
+    @State private var supplierMode = false
     @State private var request = UUID()
     @State private var confirm = false
     @State private var saving = false
@@ -88,80 +147,197 @@ struct StockEditor: View {
     private var change: StockCorrection? {
         StockCorrection(row: row, product: product, quantity: quantity, amount: amount)
     }
+    private var supplierQuote: SupplierQuote? {
+        guard let priceParty else { return nil }
+        return SupplierQuote.find(item: row, party: priceParty, prices: data.supplierPrices ?? [:], purchases: data.purchases)
+    }
+    private var newSupplierPrice: Decimal? {
+        guard let priceParty, data.supplierPrices != nil, let value = Decimal.input(supplierAmount),
+              value != data.supplierPrices?[String(priceParty)]?[row.name] else { return nil }
+        return value
+    }
+    private var valid: Bool { supplierMode ? newSupplierPrice != nil : change != nil }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 14) {
                     HStack(spacing: 12) {
                         SectionGlyph(symbol: product ? "shippingbox" : "square.3.layers.3d")
-                        Text(row.name).font(.title3.bold())
-                    }
-                    field("Фактический остаток", row.quantity, row.unit, $quantity)
-                    if let oldPrice {
-                        field(product ? "Цена" : "Базовая цена", oldPrice, "\(currency) / \(row.unit)", $amount)
-                        if !product {
-                            Text("Цены уже принятых партий сохранятся. Среднюю цену склад пересчитает сам.")
-                                .font(.footnote).foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(row.name).font(.title3.bold())
+                            Text(product ? "Продукция" : "Сырьё · \(row.unit)").font(.caption).foregroundStyle(.secondary)
                         }
                     }
-                    if let change {
-                        VStack(spacing: 10) {
-                            if let delta = change.change {
-                                LabeledContent("Остаток", value: "\(row.quantity.display) → \((row.quantity + delta).display) \(row.unit)")
+                    InventoryValue(row: row, data: data, product: product, supplier: $supplier)
+                    if !product, data.supplierPrices != nil, data.partners?.isEmpty == false {
+                        Picker("Редактирование", selection: $supplierMode) {
+                            Text("Остаток и цена").tag(false)
+                            Text("Цена поставщика").tag(true)
+                        }.pickerStyle(.segmented)
+                    }
+                    if supplierMode {
+                        VStack(alignment: .leading, spacing: 12) {
+                            NavigationLink {
+                                DocumentChoices(title: "Поставщик", partners: data.partners ?? [], selection: $priceParty)
+                            } label: {
+                                HStack {
+                                    Label("Поставщик", systemImage: "truck.box")
+                                    Spacer()
+                                    Text(data.partners?.first { $0.id == priceParty }?.name ?? "Выбрать").foregroundStyle(Color.copper)
+                                    Image(systemName: "chevron.right").font(.caption)
+                                }.frame(minHeight: 44).contentShape(Rectangle())
+                            }.buttonStyle(.plain)
+                            if let quote = supplierQuote {
+                                LabeledContent(quote.source, value: "\(quote.price.display) \(data.currency)")
                             }
-                            if let next = change.price ?? change.basePrice, let oldPrice {
-                                LabeledContent("Цена", value: "\(oldPrice.display) → \(next.display) \(currency)")
+                        }.panel()
+                        .onChange(of: priceParty) { _, _ in supplierAmount = supplierQuote?.price.fieldText ?? "" }
+                        if priceParty != nil {
+                            field("Новая закупочная цена", supplierQuote?.price, "\(data.currency) / \(row.unit)", $supplierAmount)
+                            Text("Для следующих закупок. Стоимость принятых партий сохранится.").font(.footnote).foregroundStyle(.secondary)
+                        }
+                    } else {
+                        VStack(alignment: .leading, spacing: 12) {
+                            field("Фактический остаток", row.quantity, row.unit, $quantity)
+                            if oldPrice != nil {
+                                Divider()
+                                field(product ? "Цена" : "Базовая цена", oldPrice, "\(data.currency) / \(row.unit)", $amount)
                             }
-                        }.font(.subheadline.weight(.medium).monospacedDigit()).panel()
+                        }.panel()
+                        if !product {
+                            Text("Средняя цена рассчитывается по партиям. Правка общего остатка не является приёмкой от поставщика.")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                        if let change {
+                            VStack(spacing: 10) {
+                                if let delta = change.change {
+                                    LabeledContent("Остаток", value: "\(row.quantity.display) → \((row.quantity + delta).display) \(row.unit)")
+                                }
+                                if let next = change.price ?? change.basePrice, let oldPrice {
+                                    LabeledContent("Цена", value: "\(oldPrice.display) → \(next.display) \(data.currency)")
+                                }
+                            }.font(.subheadline.weight(.medium).monospacedDigit()).panel()
+                        }
                     }
                     if !problem.isEmpty { Text(problem).font(.callout).foregroundStyle(.red) }
                     if store.stale { Label("Нет связи со складом", systemImage: "wifi.slash").font(.callout) }
                 }.padding(18)
             }.scrollDismissesKeyboard(.interactively).background(Backdrop())
-            .navigationTitle("Исправить данные").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("Быстрое редактирование").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() }.disabled(saving) }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Готово") { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
+                }
             }
-            .safeAreaInset(edge: .bottom) {
+            .safeAreaInset(edge: .bottom, spacing: 8) {
                 Button { confirm = true } label: {
-                    Text(saving ? "Сохраняем…" : "Сохранить").frame(maxWidth: .infinity, minHeight: 32)
+                    Label(saving ? "Сохраняем…" : "Сохранить", systemImage: "checkmark").frame(maxWidth: .infinity, minHeight: 30)
                 }.vectoAction().controlSize(.large).padding(.horizontal, 18).padding(.bottom, 8)
-                    .disabled(change == nil || saving || store.busy || store.stale || stopped)
+                    .disabled(!valid || saving || store.busy || store.stale || stopped)
             }
             .alert("Сохранить изменения?", isPresented: $confirm) {
                 Button("Сохранить") { Task { await save() } }
                 Button("Отмена", role: .cancel) {}
             } message: { Text(row.name) }
-        }.interactiveDismissDisabled(saving || change != nil)
+        }.interactiveDismissDisabled(saving || valid)
     }
 
-    private func field(_ label: String, _ old: Decimal, _ suffix: String, _ text: Binding<String>) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+    private func field(_ label: String, _ old: Decimal?, _ suffix: String, _ value: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
             Text(label).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
             HStack {
-                TextField(old.display, text: text).font(.title2.bold().monospacedDigit())
+                TextField(old?.fieldText ?? "0", text: value).font(.title2.bold().monospacedDigit())
                     .keyboardType(.decimalPad).accessibilityLabel(label).disabled(saving || stopped)
                 Text(suffix).font(.callout).foregroundStyle(.secondary)
-            }
-            if !text.wrappedValue.isEmpty && Decimal.input(text.wrappedValue) == nil {
+            }.padding(12).background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12))
+            if !value.wrappedValue.isEmpty && Decimal.input(value.wrappedValue) == nil {
                 Text("Введите число от нуля, до 6 знаков после запятой").font(.footnote).foregroundStyle(.red)
-            } else { Text("Сейчас \(old.display) \(suffix)").font(.footnote).foregroundStyle(.secondary) }
-        }.panel()
+            } else if let old {
+                Text("Сейчас \(old.display) \(suffix)").font(.caption).foregroundStyle(.secondary)
+            }
+        }
     }
 
     private func save() async {
-        guard let change, !saving, !stopped else { return }
+        guard valid, !saving, !stopped else { return }
         saving = true
         defer { saving = false }
         do {
-            try await store.correct(change, product: product, key: request)
+            if supplierMode, let party = priceParty, let price = newSupplierPrice {
+                try await store.setSupplierPrice(material: row.name, supplier: party, price: price,
+                    expected: data.supplierPrices?[String(party)]?[row.name], key: request)
+            } else if let change {
+                try await store.correct(change, product: product, key: request)
+            }
             dismiss()
         } catch {
             stopped = true
-            if case StockError.changed = error { problem = "Данные изменились. Закройте форму и сверьте остаток перед правкой." }
+            if case StockError.changed = error { problem = "Запись изменилась. Откройте форму снова." }
             else if case StockError.forbidden = error { problem = "Для редактирования нужны права сотрудника." }
-            else { problem = "Сохранение не подтверждено. Проверьте данные на складе перед повтором." }
+            else { problem = "Сохранение не подтверждено. Проверьте данные перед повтором." }
         }
+    }
+}
+
+struct StockRegisterCard: View {
+    let row: Material
+    let data: Workspace.Snapshot
+    let product: Bool
+    let canEdit: Bool
+    let edit: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var expanded = false
+    @State private var supplier: Int64?
+    private var low: Bool { row.needsStock(product ? nil : data.minimum) }
+    private var status: String { row.quantity <= 0 ? "Нет в наличии" : low ? "Ниже минимума" : "В наличии" }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center, spacing: 10) {
+                SectionGlyph(symbol: product ? "shippingbox" : "square.3.layers.3d")
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(row.name).font(.headline)
+                    HStack(spacing: 5) {
+                        Circle().fill(low ? Color.copper : Color.stockOK).frame(width: 6, height: 6)
+                        Text(status).font(.caption).foregroundStyle(low ? Color.copper : Color.stockOK)
+                    }
+                }
+                Spacer(minLength: 2)
+                Button(action: edit) {
+                    Image(systemName: "pencil").font(.body.weight(.semibold))
+                        .frame(width: 44, height: 44)
+                        .background(Color.copper.opacity(0.12), in: Circle())
+                }.buttonStyle(.plain).foregroundStyle(Color.copper).disabled(!canEdit)
+                    .accessibilityLabel("Изменить \(row.name)")
+            }
+            Button {
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { expanded.toggle() }
+            } label: {
+                HStack(alignment: .center, spacing: 12) {
+                    value("Остаток", "\(row.quantity.display) \(row.unit)")
+                    Divider().frame(height: 30)
+                    value(product ? "Цена" : "Средняя цена", row.price.map { "\($0.display) \(data.currency)" } ?? "—")
+                    Spacer(minLength: 0)
+                    Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption.weight(.semibold))
+                }.padding(10).foregroundStyle(Color.primary)
+                    .background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 12))
+            }.buttonStyle(.plain).accessibilityLabel(expanded ? "Свернуть сведения" : "Подробности")
+            if expanded {
+                InventoryValue(row: row, data: data, product: product, supplier: $supplier)
+                if !product, let price = row.basePrice {
+                    LabeledContent("Базовая цена", value: "\(price.display) \(data.currency) / \(row.unit)")
+                        .font(.footnote.monospacedDigit())
+                }
+            }
+        }.panel()
+    }
+    private func value(_ title: String, _ amount: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.caption).foregroundStyle(.secondary)
+            Text(amount).font(.subheadline.weight(.semibold).monospacedDigit())
+                .fixedSize(horizontal: false, vertical: true)
+        }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }

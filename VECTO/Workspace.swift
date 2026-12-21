@@ -15,25 +15,29 @@ final class Workspace: ObservableObject {
         let partners: [Partner]?
         let settings: SettingsSummary?
         let recipes: [Recipe]?
+        let supplierPrices: [String: [String: Decimal]]?
+        let stockLots: StockLots?
         var sales: [Sale]? { index.sales }
 
         init(access: Access, stock: [Material], purchases: [Purchase], production: [Production],
-             products: [Material]?, partners: [Partner]?, settings: SettingsSummary?, recipes: [Recipe]?, sales: [Sale]?) {
+             products: [Material]?, partners: [Partner]?, settings: SettingsSummary?, recipes: [Recipe]?, sales: [Sale]?, supplierPrices: [String: [String: Decimal]]? = nil, stockLots: StockLots? = nil) {
             self.access = access
             self.stock = stock
             self.products = products
             self.partners = partners
             self.settings = settings
             self.recipes = recipes
+            self.supplierPrices = supplierPrices
+            self.stockLots = stockLots
             let viewIndex = WarehouseIndex(purchases: purchases, production: production, sales: sales, partners: partners)
             index = viewIndex
             attention = WarehouseAttention(viewIndex, stock: stock, minimum: settings?.lowStockThreshold)
         }
 
         nonisolated static func prepare(access: Access, stock: [Material], purchases: [Purchase], production: [Production],
-                                        products: [Material]?, partners: [Partner]?, settings: SettingsSummary?, recipes: [Recipe]?, sales: [Sale]?) async -> Snapshot {
+                                        products: [Material]?, partners: [Partner]?, settings: SettingsSummary?, recipes: [Recipe]?, sales: [Sale]?, supplierPrices: [String: [String: Decimal]]? = nil, stockLots: StockLots? = nil) async -> Snapshot {
             Snapshot(access: access, stock: stock, purchases: purchases, production: production, products: products,
-                     partners: partners, settings: settings, recipes: recipes, sales: sales)
+                     partners: partners, settings: settings, recipes: recipes, sales: sales, supplierPrices: supplierPrices, stockLots: stockLots)
         }
         let refreshed = Date()
         var currency: String { settings?.currency ?? "" }
@@ -312,9 +316,11 @@ final class Workspace: ObservableObject {
         async let products: [Material]? = access.allows("products") ? (try? api.products()) : nil
         async let partners: [Partner]? = access.allows("counterparties") ? (try? api.partners()) : nil
         async let recipes: [Recipe]? = access.allows("recipes") ? (try? api.recipes()) : nil
+        async let supplierPrices = access.allows("purchases") ? (try? api.supplierPrices()) : nil
+        async let stockLots = access.allows("materials") ? (try? api.stockLots()) : nil
         async let sales: [Sale]? = access.allows("sales") ? (try? api.sales()) : nil
         let snapshot = try await Snapshot.prepare(access: access, stock: stock, purchases: orders, production: jobs,
-                                          products: products, partners: partners, settings: settings, recipes: recipes, sales: sales)
+                                          products: products, partners: partners, settings: settings, recipes: recipes, sales: sales, supplierPrices: supplierPrices, stockLots: stockLots)
         guard stamp == generation, attempt == loadID else { return }
         stale = false
         let permissionsChanged = data?.access.sections != snapshot.access.sections || data?.access.hiddenSections != snapshot.access.hiddenSections
@@ -347,6 +353,20 @@ final class Workspace: ObservableObject {
                 stale = true
                 alert = "Изменение сохранено. Обновите список, когда появится связь."
             }
+        }
+    }
+
+    func setSupplierPrice(material: String, supplier: Int64, price: Decimal, expected: Decimal?, key: UUID) async throws {
+        guard !busy, !stale, let api = sessionAPI, data?.access.allows("purchases") == true else { throw StockError.unavailable }
+        busy = true
+        let stamp = generation
+        loadID = UUID()
+        defer { busy = false }
+        let latest = try await api.supplierPrices()
+        guard generation == stamp, latest[String(supplier)]?[material] == expected else { throw StockError.changed }
+        try await api.setSupplierPrice(material: material, supplier: supplier, price: price, key: key)
+        if generation == stamp {
+            do { try await load() } catch { stale = true; alert = "Цена сохранена. Обновите список при появлении связи." }
         }
     }
 

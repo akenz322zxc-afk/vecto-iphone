@@ -399,8 +399,8 @@ struct MainTabs: View {
             }.presentationDetents([.height(460), .large]).presentationDragIndicator(.visible)
         }
         .sheet(item: $editing) { row in
-            StockEditor(row: row, product: selected == .products, currency: data.currency)
-                .presentationDetents([.height(560), .large]).presentationDragIndicator(.visible)
+            StockEditor(row: row, product: selected == .products, data: data)
+                .presentationDetents([.large]).presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $notices) {
             NoticeCenter(size: $noticeSize) { section in
@@ -1008,63 +1008,8 @@ struct MainTabs: View {
     }
 
     private func materialCard(_ row: Material, _ threshold: Decimal?) -> some View {
-        let low = row.needsStock(threshold)
-        let status = row.quantity <= 0 ? "Нет в наличии" : low ? "Ниже минимума" : "В наличии"
-        return HStack(spacing: 8) {
-        DisclosureGroup {
-            VStack(spacing: 10) {
-                Divider()
-                if let threshold { LabeledContent("Минимум", value: "\(threshold.display) \(row.unit)") }
-                LabeledContent("Единица измерения", value: row.unit)
-                if let price = row.price {
-                    LabeledContent(selected == .products ? "Цена" : "Средняя цена", value: money(price) + " / " + row.unit)
-                }
-                if selected == .materials && tabs.contains(.purchases) {
-                    let orders = data.index.byMaterial[row.name, default: []]
-                    LabeledContent("Поставок в пути", value: String(orders.filter { !$0.received }.count))
-                    if let last = orders.filter(\.received).compactMap(\.receivedDate).max() {
-                        LabeledContent("Последняя приёмка", value: WarehouseDate.label(last))
-                    }
-                }
-            }.font(.subheadline.monospacedDigit())
-        } label: {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text(row.name).font(.headline).foregroundStyle(Color.primary)
-                    Spacer(minLength: 0)
-                    stockStatus(status, low)
-                }
-                ViewThatFits(in: .horizontal) {
-                    HStack { stockValue(row).fixedSize(); Spacer(); basePrice(row).fixedSize() }
-                    VStack(alignment: .leading) { stockValue(row); basePrice(row) }
-                }
-            }
-        }
-        .tint(Color.secondary)
-        Button { editing = row } label: {
-            Image(systemName: "pencil").font(.body.weight(.semibold))
-                .frame(width: 44, height: 44).modifier(ControlGlass(shape: Circle(), interactive: true))
-        }.buttonStyle(.plain).foregroundStyle(Color.copper).accessibilityLabel("Исправить \(row.name)")
-        .disabled(store.stale || store.busy || row.revision?.isEmpty != false)
-        }.panel()
-    }
-
-    @ViewBuilder private func basePrice(_ row: Material) -> some View {
-        if let price = selected == .products ? row.price : (row.basePrice ?? row.price) {
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(selected == .products ? "Цена" : "Базовая цена").font(.caption).foregroundStyle(.secondary)
-                Text(money(price)).font(.subheadline.weight(.semibold).monospacedDigit()).foregroundStyle(.primary)
-            }
-        }
-    }
-
-    private func stockValue(_ item: Material) -> some View {
-        Text("\(item.quantity.display) \(item.unit)").font(.title3.bold().monospacedDigit())
-    }
-    private func stockStatus(_ title: String, _ low: Bool) -> some View {
-        Text(title).font(.caption.bold()).foregroundStyle(low ? Color.copper : Color.stockOK)
-            .padding(.horizontal, 9).padding(.vertical, 5)
-            .background((low ? Color.copper : Color.stockOK).opacity(0.12), in: Capsule())
+        StockRegisterCard(row: row, data: data, product: selected == .products,
+            canEdit: !store.stale && !store.busy && row.revision?.isEmpty == false) { editing = row }
     }
 
     private func purchaseQuantity(_ row: Purchase) -> some View {
@@ -1115,6 +1060,7 @@ private struct CreateDocument: View {
     @State private var party: Int64?
     @State private var quantity = ""
     @State private var price = ""
+    @State private var totalMode = false
     @State private var confirmation: DocumentBatch?
     @State private var records: [RecordDraft] = []
     @State private var replacements: [Int: String] = [:]
@@ -1134,8 +1080,28 @@ private struct CreateDocument: View {
         kind == .production ? (recipe?.outputUnit ?? "") : (item?.unit ?? "")
     }
     private var draft: RecordDraft? {
-        try? RecordDraft(kind: kind, item: item, recipe: recipe, quantity: quantity, price: price, party: party, stock: data.stock, replacements: replacements)
+        try? RecordDraft(kind: kind, item: item, recipe: recipe, quantity: quantity, price: (kind == .production ? "" : unitPrice?.fieldText ?? ""), party: party, stock: data.stock, replacements: replacements)
     }
+    private var unitPrice: Decimal? {
+        Decimal.unitPrice(quantity: quantity, amount: price, totalMode: totalMode)
+    }
+    private var quote: SupplierQuote? {
+        guard kind == .purchase, let item else { return nil }
+        return SupplierQuote.find(item: item, party: party, prices: data.supplierPrices ?? [:], purchases: data.purchases)
+    }
+    private func applyQuote() {
+        price = quote?.price.fieldText ?? (kind == .sale ? item?.price?.fieldText ?? "" : "")
+        totalMode = false
+    }
+    private func changePriceMode(_ mode: Bool) {
+        guard mode != totalMode else { return }
+        let old = unitPrice
+        totalMode = mode
+        if let old, let count = Decimal.input(quantity), count > 0 {
+            price = (mode ? old * count : old).fieldText
+        } else if mode { price = "" }
+    }
+
     private var partyName: String {
         guard let party, let partner = data.partners?.first(where: { $0.id == party }) else { return "Без контрагента" }
         let duplicate = data.partners?.contains { $0.id != party && $0.name == partner.name } == true
@@ -1188,7 +1154,7 @@ private struct CreateDocument: View {
                     } label: {
                         LabeledContent(title, value: name.isEmpty ? "Выбрать" : name)
                     }
-                    .onChange(of: name) { _, _ in price = ""; quantity = ""; replacements = [:] }
+                    .onChange(of: name) { _, _ in quantity = ""; replacements = [:]; applyQuote() }
                     if kind != .production {
                         let partyTitle = kind == .sale ? "Покупатель" : "Поставщик"
                         NavigationLink {
@@ -1196,14 +1162,28 @@ private struct CreateDocument: View {
                         } label: {
                             LabeledContent(partyTitle, value: partyName)
                         }
-                        .onChange(of: party) { _, _ in price = "" }
+                        .onChange(of: party) { _, _ in applyQuote() }
                     }
                 }
                 if !name.isEmpty {
                     Section {
                         AmountField(title: "Количество, \(unit)", value: $quantity)
                         if kind != .production {
-                            AmountField(title: "Цена за \(unit), \(data.currency)", value: $price)
+                            Picker("Ввод стоимости", selection: Binding(get: { totalMode }, set: changePriceMode)) {
+                                Text("За единицу").tag(false)
+                                Text("Общая сумма").tag(true)
+                            }.pickerStyle(.segmented)
+                            AmountField(title: totalMode ? "Общая сумма, \(data.currency)" : "Цена за \(unit), \(data.currency)", value: $price)
+                            if let quote {
+                                Button { applyQuote() } label: {
+                                    LabeledContent(quote.source, value: "\(quote.price.display) \(data.currency) / \(unit)")
+                                }
+                            }
+                            if let value = unitPrice, let count = Decimal.input(quantity), count > 0 {
+                                LabeledContent(totalMode ? "Цена за \(unit)" : "Итого",
+                                    value: "\((totalMode ? value : count * value).display) \(data.currency)")
+                                    .font(.subheadline.weight(.medium).monospacedDigit())
+                            }
                         }
                     }
                     if let recipe, kind == .production {

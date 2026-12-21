@@ -284,3 +284,17 @@ precondition(StockCorrection(row: belowLimit, product: false, quantity: "10", am
 let correctionJSON = try JSONSerialization.jsonObject(with: JSONEncoder().encode(corrected)) as! [String: Any]
 precondition(correctionJSON["price"] == nil && correctionJSON["expectedRevision"] as? String == "rev-1")
 print("Stock correction, product price, revision, negative and no-op guards passed")
+
+let quoteMaterial = Material(itemId: "123", name: "Мука", unit: "кг", quantity: 25, price: 4800, basePrice: 4672.5)
+precondition(SupplierQuote.find(item: quoteMaterial, party: 77, prices: ["77": ["Мука": 6950]], purchases: [])?.price == 6950)
+precondition(SupplierQuote.find(item: quoteMaterial, party: 77, prices: ["77": ["Мука": 0]], purchases: [])?.price == 0)
+precondition(SupplierQuote.find(item: quoteMaterial, party: 78, prices: ["77": ["Мука": 6950]], purchases: [])?.price == 4672.5)
+precondition(Decimal.unitPrice(quantity: "240", amount: "1632000", totalMode: true) == 6800)
+precondition(Decimal.unitPrice(quantity: "0", amount: "100", totalMode: true) == nil)
+precondition(Decimal.unitPrice(quantity: "3", amount: "100", totalMode: true) == Decimal(string: "33.333333"))
+let lotJSON = #"{"items":[{"name":"Мука","quantity":25,"value":140000,"avgPrice":5600,"lots":[{"partyId":77,"quantity":10,"price":5000},{"partyId":"78","quantity":15,"price":6000}]}]}"#
+let valuation = try JSONDecoder().decode(StockLots.self, from: Data(lotJSON.utf8)).items[0]
+precondition(valuation.selection(nil).average == 5600)
+precondition(valuation.selection(77).quantity == 10 && valuation.selection(77).value == 50000)
+precondition(valuation.selection(78).average == 6000)
+print("Supplier quotes, total input and per-supplier inventory value passed")
