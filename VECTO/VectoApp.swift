@@ -475,14 +475,27 @@ struct MainTabs: View {
         case .partners: title = "Контрагенты и расчёты"
         case .overview: title = "Все функции"
         }
-        return Button { openERP(webRoute) } label: {
-            HStack(alignment: .center, spacing: 10) {
-                Label(title, systemImage: "square.and.pencil").font(.subheadline.weight(.semibold))
-                Spacer(minLength: 4)
-                Image(systemName: "arrow.up.right").font(.caption.weight(.semibold))
-            }.frame(minHeight: 28).frame(maxWidth: .infinity, alignment: .leading)
-        }.vectoAction().buttonBorderShape(.roundedRectangle(radius: 14)).controlSize(.large)
-            .accessibilityLabel(title + ", полный раздел VECTO")
+        return VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                if selected == .sales {
+                    Button { openERP("salesOrders") } label: {
+                        Label("Заказы", systemImage: "doc.text").font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }.buttonStyle(.plain).foregroundStyle(Color.copper)
+                        .background(Color.copper.opacity(0.12), in: RoundedRectangle(cornerRadius: 13))
+                }
+                Button { openERP(webRoute) } label: {
+                    HStack(alignment: .center, spacing: 8) {
+                        Label(selected == .sales ? "Продажи" : title, systemImage: "square.and.pencil")
+                            .font(.subheadline.weight(.semibold))
+                        Spacer(minLength: 4)
+                        Image(systemName: "arrow.up.right").font(.caption.weight(.semibold))
+                    }.padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 44)
+                }.buttonStyle(.plain).foregroundStyle(Color.copper)
+                    .background(Color.copper.opacity(0.12), in: RoundedRectangle(cornerRadius: 13))
+                    .accessibilityLabel(title + ", полный раздел VECTO")
+            }
+        }
     }
 
     private var page: some View {
@@ -601,7 +614,7 @@ struct MainTabs: View {
                             Spacer()
                             Image(systemName: "arrow.up.right")
                         }.frame(minHeight: 32)
-                    }.vectoAction().controlSize(.large)
+                    }.vectoAction().controlSize(.regular)
                     Text("Инструменты").font(.headline).padding(.top, 4)
                     VStack(spacing: 0) {
                         if data.access.allows("sales") {

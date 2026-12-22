@@ -21,7 +21,7 @@ final class FullERPController: NSObject, ObservableObject, WKNavigationDelegate,
     private var destinations: [ObjectIdentifier: URL] = [:]
 
     func open(_ route: String, session: WebSession?, dark: Bool) {
-        let pages = ["dashboard", "materials", "products", "recipes", "purchases", "production", "sales", "counterparties", "orders", "reports", "settings"]
+        let pages = ["dashboard", "materials", "products", "recipes", "purchases", "production", "sales", "counterparties", "salesOrders", "pos", "reports", "settings", "users"]
         let page = pages.contains(route) ? route : "dashboard"
         guard let url = URL(string: Self.origin + "/#/" + page) else { return }
         let identity = session.map { SHA256.hash(data: Data($0.token.utf8)).description } ?? "login"
@@ -135,6 +135,9 @@ final class FullERPController: NSObject, ObservableObject, WKNavigationDelegate,
 
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
                  decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        if !response.isForMainFrame && response.response.url?.absoluteString == "about:blank" {
+            decisionHandler(.allow); return
+        }
         guard downloadable(response.response.url) else { decisionHandler(.cancel); return }
         let disposition = (response.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Disposition") ?? ""
         decisionHandler(!response.canShowMIMEType || disposition.lowercased().contains("attachment") ? .download : .allow)
