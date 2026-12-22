@@ -2,6 +2,18 @@ import Foundation
 import Security
 import CryptoKit
 
+struct WebAccount: Codable {
+    let id: Int64
+    let username: String
+    let role: String
+    let fullName: String?
+}
+
+struct WebSession {
+    let token: String
+    let account: WebAccount
+}
+
 // Keep the warehouse session on this device. Passwords and verification codes never go into Keychain.
 enum SessionKey {
     private static var query: [String: Any] {
@@ -9,7 +21,11 @@ enum SessionKey {
          kSecAttrService as String: "uz.vectoapp.warehouse.stable",
          kSecAttrAccount as String: "active"]
     }
-    private struct Saved: Codable { let token: String; let displayName: String? }
+    private struct Saved: Codable {
+        let token: String
+        let displayName: String?
+        var account: WebAccount? = nil
+    }
     private static func readEntry() -> Saved? {
         var request = query
         request[kSecReturnData as String] = true
@@ -21,11 +37,12 @@ enum SessionKey {
     }
     static func read() -> String? { readEntry()?.token }
     static func displayName() -> String? { readEntry()?.displayName }
-    static func save(_ token: String, name: String?) throws {
+    static func account() -> WebAccount? { readEntry()?.account }
+    static func save(_ token: String, name: String?, account: WebAccount? = nil) throws {
         try clear()
         var entry = query
         entry[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        entry[kSecValueData as String] = try JSONEncoder().encode(Saved(token: token, displayName: name))
+        entry[kSecValueData as String] = try JSONEncoder().encode(Saved(token: token, displayName: name, account: account))
         guard SecItemAdd(entry as CFDictionary, nil) == errSecSuccess else { throw StockError.failed }
     }
     static func clear() throws {
@@ -45,7 +62,21 @@ private final class SameOrigin: NSObject, URLSessionTaskDelegate {
 
 struct WarehouseAPI {
     struct Login: Decodable {
-        struct Account: Decodable { let fullName: String?; let username: String? }
+        struct Account: Decodable {
+            let fullName: String?
+            let username: String?
+            let role: String?
+            let id: Int64?
+            enum CodingKeys: String, CodingKey { case fullName, username, role, id }
+            init(from decoder: Decoder) throws {
+                let fields = try decoder.container(keyedBy: CodingKeys.self)
+                fullName = try fields.decodeIfPresent(String.self, forKey: .fullName)
+                username = try fields.decodeIfPresent(String.self, forKey: .username)
+                role = try fields.decodeIfPresent(String.self, forKey: .role)
+                id = (try? fields.decode(Int64.self, forKey: .id)) ??
+                    (try? fields.decode(String.self, forKey: .id)).flatMap { Int64($0) }
+            }
+        }
         let user: Account?
         let success: Bool
         let token: String?

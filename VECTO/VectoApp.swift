@@ -4,6 +4,9 @@ import SwiftUI
 @MainActor
 struct VectoApp: App {
     @StateObject private var store = Workspace()
+    @StateObject private var erp = FullERPController()
+    @State private var erpVisible = false
+    @Environment(\.colorScheme) private var scheme
     @AppStorage("vecto.theme") private var appearance = 0
     @State private var attemptedUnlock = false
     @Environment(\.scenePhase) private var phase
@@ -12,7 +15,23 @@ struct VectoApp: App {
         WindowGroup {
             Group {
                 if let data = store.data {
-                    MainTabs(data: data)
+                    ZStack {
+                        MainTabs(data: data, openERP: { route in
+                            erp.open(route, session: store.webSession,
+                                dark: appearance == 2 || (appearance == 0 && scheme == .dark))
+                            erpVisible = true
+                        })
+                        .opacity(erpVisible ? 0 : 1).allowsHitTesting(!erpVisible).accessibilityHidden(erpVisible)
+                        if erpVisible {
+                            FullERPView(controller: erp) {
+                                erpVisible = false
+                                Task { await store.refresh() }
+                            }
+                        }
+                    }
+                        .task {
+                            if erpVisible { erp.resume(session: store.webSession, dark: appearance == 2 || (appearance == 0 && scheme == .dark)) }
+                        }
                         .task { await store.follow() }
                         .task { await store.monitorConnectivity() }
                         .task {
@@ -39,7 +58,15 @@ struct VectoApp: App {
                     store.lock()
                 } else if next == .active { autoUnlock() }
             }
-            .onChange(of: store.busy) { _, busy in if !busy { autoUnlock() } }
+            .onChange(of: store.busy) { _, busy in
+                if !busy {
+                    autoUnlock()
+                    if !store.locked && store.sessionAPI == nil { erpVisible = false; erp.reset() }
+                }
+            }
+            .onChange(of: store.locked) { _, locked in
+                if !locked && store.sessionAPI == nil { erpVisible = false; erp.reset() }
+            }
 
         }
     }
@@ -329,12 +356,15 @@ private struct WarehouseDock: View {
 
 struct MainTabs: View {
     let data: Workspace.Snapshot
+    var openERP: (String) -> Void = { _ in }
     @State private var selected = SectionTab.overview
     @State private var queuedCreation: NewRecord?
     @State private var creation: NewRecord?
     @State private var exit = false
     @State private var profile = false
     @State private var editing: Material?
+    @State private var editField: StockEditField?
+    @State private var pendingERP: String?
     @AppStorage("vecto.theme") private var appearance = 0
     @AppStorage("vecto.board") private var layout = 0
     @Environment(\.dynamicTypeSize) private var type
@@ -390,7 +420,9 @@ struct MainTabs: View {
             .padding(.bottom, -min(12, viewport.safeAreaInsets.bottom * 0.42))
         }
         }
-        .sheet(isPresented: $menu) { sections }
+        .sheet(isPresented: $menu, onDismiss: {
+            if let route = pendingERP { pendingERP = nil; openERP(route) }
+        }) { sections }
         .sheet(isPresented: $profile) {
             NavigationStack {
                 account.toolbar {
@@ -399,7 +431,7 @@ struct MainTabs: View {
             }.presentationDetents([.height(460), .large]).presentationDragIndicator(.visible)
         }
         .sheet(item: $editing) { row in
-            StockEditor(row: row, product: selected == .products, data: data)
+            StockEditor(row: row, product: selected == .products, data: data, startField: editField)
                 .presentationDetents([.large]).presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $notices) {
@@ -416,6 +448,41 @@ struct MainTabs: View {
             if !available.contains(.sales) || !available.contains(.products) { shipment = nil }
             if !available.contains(.production) || !available.contains(.materials) { job = nil }
         }
+    }
+
+    private var webRoute: String {
+        switch selected {
+        case .overview: return "dashboard"
+        case .materials: return "materials"
+        case .products: return "products"
+        case .recipes: return "recipes"
+        case .purchases: return "purchases"
+        case .production: return "production"
+        case .sales: return "sales"
+        case .partners: return "counterparties"
+        }
+    }
+
+    private var fullSectionAction: some View {
+        let title: String
+        switch selected {
+        case .recipes: title = "Создать и изменить рецепт"
+        case .production: title = "Задания и массовый выпуск"
+        case .purchases: title = "Закупки и приёмка"
+        case .sales: title = "Продажи и заказы"
+        case .materials: title = "Все операции склада"
+        case .products: title = "Управление продукцией"
+        case .partners: title = "Контрагенты и расчёты"
+        case .overview: title = "Все функции"
+        }
+        return Button { openERP(webRoute) } label: {
+            HStack(alignment: .center, spacing: 10) {
+                Label(title, systemImage: "square.and.pencil").font(.subheadline.weight(.semibold))
+                Spacer(minLength: 4)
+                Image(systemName: "arrow.up.right").font(.caption.weight(.semibold))
+            }.frame(minHeight: 28).frame(maxWidth: .infinity, alignment: .leading)
+        }.vectoAction().buttonBorderShape(.roundedRectangle(radius: 14)).controlSize(.large)
+            .accessibilityLabel(title + ", полный раздел VECTO")
     }
 
     private var page: some View {
@@ -436,7 +503,10 @@ struct MainTabs: View {
                         LazyVStack(alignment: .leading, spacing: 10) {
                             if selected != .overview && (heightClass == .compact || type.isAccessibilitySize) { registerControls }
                             if selected == .overview { overview }
-                            else { register }
+                            else {
+                                fullSectionAction
+                                register
+                            }
                         }.padding(.horizontal, 16).padding(.vertical, 12)
                     }
                     .id(selected)
@@ -522,6 +592,16 @@ struct MainTabs: View {
                             }.buttonStyle(.plain)
                         }
                     }
+                    Button {
+                        pendingERP = "dashboard"
+                        menu = false
+                    } label: {
+                        HStack {
+                            Label("Все функции VECTO", systemImage: "square.grid.2x2.fill").font(.headline)
+                            Spacer()
+                            Image(systemName: "arrow.up.right")
+                        }.frame(minHeight: 32)
+                    }.vectoAction().controlSize(.large)
                     Text("Инструменты").font(.headline).padding(.top, 4)
                     VStack(spacing: 0) {
                         if data.access.allows("sales") {
@@ -595,7 +675,7 @@ struct MainTabs: View {
                     Text("Светлое").tag(1)
                     Text("Тёмное").tag(2)
                 }
-                LabeledContent("Версия", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—")
+                LabeledContent("Версия", value: (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—") + " (" + (Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "—") + ")")
             }
             Section {
                 Button("Выйти из аккаунта", role: .destructive) { exit = true }
@@ -684,6 +764,17 @@ struct MainTabs: View {
         } else if tabs.contains(.materials) {
             InventorySummary(data: data, show: { open(.materials) }, shortage: { open(.materials, .open) })
         }
+        Button { openERP("dashboard") } label: {
+            HStack(spacing: 12) {
+                SectionGlyph(symbol: "square.grid.2x2")
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Все функции VECTO").font(.headline)
+                    Text("Документы · рецепты · отчёты").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").font(.caption)
+            }.contentShape(Rectangle()).panel()
+        }.buttonStyle(.plain)
         if store.draftReadFailed {
             Button { Task { await store.refresh() } } label: {
                 Label("Повторить загрузку черновиков", systemImage: "exclamationmark.triangle")
@@ -740,13 +831,13 @@ struct MainTabs: View {
     }
 
     @ViewBuilder private var analytics: some View {
-        let priced = data.stock.filter { $0.quantity > 0 && ($0.basePrice ?? $0.price ?? 0) > 0 }
-        let values: [(String, Decimal)] = priced.map { ($0.name, $0.quantity * ($0.basePrice ?? $0.price ?? 0)) }.sorted { $0.1 > $1.1 }
+        let priced = data.stock.filter { $0.quantity > 0 && ($0.price ?? 0) > 0 }
+        let values: [(String, Decimal)] = priced.map { ($0.name, $0.quantity * ($0.price ?? 0)) }.sorted { $0.1 > $1.1 }
         let sum = values.reduce(Decimal.zero) { $0 + $1.1 }
         Button { open(.materials) } label: {
             VStack(alignment: .leading, spacing: 13) {
                 HStack {
-                    Label("Сырьё по базовым ценам", systemImage: "chart.bar.xaxis")
+                    Label("Сырьё по средним ценам", systemImage: "chart.bar.xaxis")
                     Spacer()
                     Image(systemName: "arrow.up.right")
                 }.font(.subheadline).foregroundStyle(.secondary)
@@ -1009,7 +1100,10 @@ struct MainTabs: View {
 
     private func materialCard(_ row: Material, _ threshold: Decimal?) -> some View {
         StockRegisterCard(row: row, data: data, product: selected == .products,
-            canEdit: !store.stale && !store.busy && row.revision?.isEmpty == false) { editing = row }
+            canEdit: !store.stale && !store.busy && row.revision?.isEmpty == false) { focus in
+            editField = focus
+            editing = row
+        }
     }
 
     private func purchaseQuantity(_ row: Purchase) -> some View {

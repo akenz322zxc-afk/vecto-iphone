@@ -298,3 +298,14 @@ precondition(valuation.selection(nil).average == 5600)
 precondition(valuation.selection(77).quantity == 10 && valuation.selection(77).value == 50000)
 precondition(valuation.selection(78).average == 6000)
 print("Supplier quotes, total input and per-supplier inventory value passed")
+
+let actualStock = [Material(itemId: "123", name: "Мука", unit: "кг", quantity: 25, price: 5600, basePrice: 4672.5)]
+let valuationTotals = try JSONDecoder().decode(StockLots.self, from: Data(lotJSON.utf8))
+precondition(InventoryValuation(stock: actualStock, lots: valuationTotals, supplier: nil).total == 140000)
+precondition(InventoryValuation(stock: actualStock, lots: valuationTotals, supplier: 77).total == 50000)
+precondition(InventoryValuation(stock: actualStock, lots: valuationTotals, supplier: 78).total == 90000)
+precondition(InventoryValuation(stock: actualStock, lots: nil, supplier: nil).total == 140000)
+precondition(InventoryValuation(stock: actualStock, lots: nil, supplier: 77).total == nil)
+let invisible = [Material(itemId: "x", name: "Скрыто", unit: "кг", quantity: 25, price: nil)]
+precondition(InventoryValuation(stock: invisible, lots: nil, supplier: nil).total == nil)
+print("Overview average lot valuation and supplier filters passed")

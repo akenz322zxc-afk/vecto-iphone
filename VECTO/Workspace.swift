@@ -142,6 +142,13 @@ final class Workspace: ObservableObject {
         }
     }
     private var token: String?
+    private var webAccount: WebAccount?
+    var webSession: WebSession? {
+        guard let token, let account = webAccount, let role = data?.access.role else { return nil }
+        return WebSession(token: token, account: WebAccount(id: account.id, username: account.username,
+            role: role, fullName: account.fullName))
+    }
+
     private(set) var draftKey: String?
     var sessionAPI: WarehouseAPI? { token.map { WarehouseAPI(token: $0) } }
 
@@ -209,7 +216,10 @@ final class Workspace: ObservableObject {
             challenge = nil
             let fullName = response.user?.fullName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let label = fullName.isEmpty ? response.user?.username ?? name : fullName
-            try SessionKey.save(session, name: label)
+            if let id = response.user?.id, id > 0, let username = response.user?.username, let role = response.user?.role {
+                webAccount = WebAccount(id: id, username: username, role: role, fullName: response.user?.fullName)
+            }
+            try SessionKey.save(session, name: label, account: webAccount)
             displayName = label
             token = session
             locked = false
@@ -220,6 +230,7 @@ final class Workspace: ObservableObject {
     }
 
     func lock() {
+        webAccount = nil
         unread = nil
         displayName = nil
         draftKey = nil
@@ -250,6 +261,7 @@ final class Workspace: ObservableObject {
             guard allowed, stamp == generation else { return }
             guard let session = SessionKey.read() else { throw StockError.expired }
             displayName = SessionKey.displayName()
+            webAccount = SessionKey.account()
             token = session
             locked = false
             try await load()
@@ -280,6 +292,7 @@ final class Workspace: ObservableObject {
     }
 
     private func handle(_ error: Error) {
+        webAccount = nil
         displayName = nil
         draftKey = nil
         drafts = []
@@ -301,12 +314,16 @@ final class Workspace: ObservableObject {
         let stamp = generation
         let api = WarehouseAPI(token: token)
         let access = try await api.access()
-        if draftKey == nil {
+        if draftKey == nil || webAccount == nil {
             let profile = try? await api.phoneWorkspace()
             guard stamp == generation, attempt == loadID else { return }
-            if let key = profile?.draftKey {
+            if draftKey == nil, let key = profile?.draftKey {
                 try LocalLists.adoptSessionDrafts(token, owner: key)
                 draftKey = key
+            }
+            if webAccount == nil, let id = profile?.userID, let role = access.role {
+                let name = displayName ?? "Сотрудник"
+                webAccount = WebAccount(id: id, username: name, role: role, fullName: name)
             }
         }
         async let stock: [Material] = access.allows("materials") ? api.stock() : []

@@ -15,25 +15,27 @@ struct InventorySummary: View {
     let show: () -> Void
     let shortage: () -> Void
     @Environment(\.dynamicTypeSize) private var type
+    @State private var supplier: Int64?
     var body: some View {
         let stock = StockSummary(data.stock, minimum: data.minimum)
-        let priced = data.stock.filter { $0.quantity > 0 && ($0.basePrice ?? $0.price ?? 0) > 0 }
-        let total = priced.reduce(Decimal.zero) { $0 + $1.quantity * ($1.basePrice ?? $1.price ?? 0) }
-        let missing = stock.inStock - priced.count
+        let valuation = InventoryValuation(stock: data.stock, lots: data.stockLots, supplier: supplier)
+        let parties = (data.partners ?? []).filter { partner in
+            data.stockLots?.items.contains { item in item.lots.contains { $0.partyId?.value == String(partner.id) } } == true
+        }
         VStack(spacing: 14) {
             Button(action: show) {
                 HStack(spacing: 14) {
                     VStack(alignment: .leading, spacing: 7) {
-                        Text(priced.isEmpty ? "Сырьё на складе" : "Стоимость сырья").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
-                        if priced.isEmpty {
-                            Text("\(stock.inStock) из \(stock.total)").font(.title.bold())
-                            Text("В наличии").font(.footnote).foregroundStyle(.secondary)
-                        } else {
+                        Text("Стоимость сырья").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                        if let total = valuation.total {
                             Text("\(total.display) \(data.currency)")
                                 .font(.system(.title2, design: .rounded, weight: .bold)).monospacedDigit()
                                 .minimumScaleFactor(0.78).fixedSize(horizontal: false, vertical: true)
-                            Text(missing > 0 ? "По базе · без цены \(missing)" : "По базовым ценам")
+                            Text(valuation.unpriced > 0 ? "Без цены · \(valuation.unpriced) поз." :
+                                 (supplier == nil ? "По средним ценам партий" : "По партиям поставщика"))
                                 .font(.footnote).foregroundStyle(.secondary)
+                        } else {
+                            Text("Нет оценки").font(.title2.bold())
                         }
                     }
                     Spacer(minLength: 0)
@@ -51,6 +53,18 @@ struct InventorySummary: View {
                         .accessibilityLabel("Доля позиций в наличии")
                     }
                 }.contentShape(Rectangle())
+            }
+            if !parties.isEmpty {
+                Picker("Стоимость по", selection: $supplier) {
+                    Text("Все поставщики · средняя").tag(nil as Int64?)
+                    ForEach(parties, id: \.id) { party in Text(party.name).tag(Optional(party.id)) }
+                }
+                .tint(.copper).padding(6)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
+                .onChange(of: parties.map(\.id)) { _, ids in
+                    if let supplier, !ids.contains(supplier) { self.supplier = nil }
+                }
             }
             Divider()
             HStack(spacing: 8) {
@@ -125,12 +139,18 @@ struct InventoryValue: View {
     }
 }
 
+enum StockEditField: Hashable {
+    case quantity, price, supplierPrice
+}
+
 struct StockEditor: View {
     @EnvironmentObject private var store: Workspace
     @Environment(\.dismiss) private var dismiss
     let row: Material
     let product: Bool
     let data: Workspace.Snapshot
+    var startField: StockEditField? = nil
+    @FocusState private var focused: StockEditField?
     @State private var quantity = ""
     @State private var amount = ""
     @State private var supplierAmount = ""
@@ -199,10 +219,10 @@ struct StockEditor: View {
                         }
                     } else {
                         VStack(alignment: .leading, spacing: 12) {
-                            field("Фактический остаток", row.quantity, row.unit, $quantity)
+                            field("Фактический остаток", row.quantity, row.unit, $quantity, focus: .quantity)
                             if oldPrice != nil {
                                 Divider()
-                                field(product ? "Цена" : "Базовая цена", oldPrice, "\(data.currency) / \(row.unit)", $amount)
+                                field(product ? "Цена" : "Базовая цена", oldPrice, "\(data.currency) / \(row.unit)", $amount, focus: .price)
                             }
                         }.panel()
                         if !product {
@@ -224,6 +244,12 @@ struct StockEditor: View {
                     if store.stale { Label("Нет связи со складом", systemImage: "wifi.slash").font(.callout) }
                 }.padding(18)
             }.scrollDismissesKeyboard(.interactively).background(Backdrop())
+            .task {
+                if let startField {
+                    try? await Task.sleep(for: .milliseconds(250))
+                    if !Task.isCancelled { focused = startField }
+                }
+            }
             .navigationTitle("Быстрое редактирование").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() }.disabled(saving) }
@@ -245,12 +271,13 @@ struct StockEditor: View {
         }.interactiveDismissDisabled(saving || valid)
     }
 
-    private func field(_ label: String, _ old: Decimal?, _ suffix: String, _ value: Binding<String>) -> some View {
+    private func field(_ label: String, _ old: Decimal?, _ suffix: String, _ value: Binding<String>, focus: StockEditField = .supplierPrice) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(label).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
             HStack {
                 TextField(old?.fieldText ?? "0", text: value).font(.title2.bold().monospacedDigit())
                     .keyboardType(.decimalPad).accessibilityLabel(label).disabled(saving || stopped)
+                    .focused($focused, equals: focus)
                 Text(suffix).font(.callout).foregroundStyle(.secondary)
             }.padding(12).background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12))
             if !value.wrappedValue.isEmpty && Decimal.input(value.wrappedValue) == nil {
@@ -287,7 +314,7 @@ struct StockRegisterCard: View {
     let data: Workspace.Snapshot
     let product: Bool
     let canEdit: Bool
-    let edit: () -> Void
+    let edit: (StockEditField?) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var expanded = false
     @State private var supplier: Int64?
@@ -305,25 +332,32 @@ struct StockRegisterCard: View {
                     }
                 }
                 Spacer(minLength: 2)
-                Button(action: edit) {
+                Button { edit(nil) } label: {
                     Image(systemName: "pencil").font(.body.weight(.semibold))
                         .frame(width: 44, height: 44)
                         .background(Color.copper.opacity(0.12), in: Circle())
                 }.buttonStyle(.plain).foregroundStyle(Color.copper).disabled(!canEdit)
                     .accessibilityLabel("Изменить \(row.name)")
             }
-            Button {
-                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { expanded.toggle() }
-            } label: {
-                HStack(alignment: .center, spacing: 12) {
-                    value("Остаток", "\(row.quantity.display) \(row.unit)")
-                    Divider().frame(height: 30)
-                    value(product ? "Цена" : "Средняя цена", row.price.map { "\($0.display) \(data.currency)" } ?? "—")
-                    Spacer(minLength: 0)
+            HStack(alignment: .center, spacing: 8) {
+                Button { edit(.quantity) } label: {
+                    value("Остаток", "\(row.quantity.display) \(row.unit)", editable: canEdit)
+                }.buttonStyle(.plain).disabled(!canEdit)
+                    .accessibilityLabel("Изменить остаток \(row.name)")
+                Divider().frame(height: 30)
+                Button { edit(.price) } label: {
+                    value(product ? "Цена" : "Средняя цена", row.price.map { "\($0.display) \(data.currency)" } ?? "—",
+                          editable: canEdit && row.price != nil)
+                }.buttonStyle(.plain).disabled(!canEdit || row.price == nil)
+                    .accessibilityLabel("Изменить цену \(row.name)")
+                Button {
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { expanded.toggle() }
+                } label: {
                     Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption.weight(.semibold))
-                }.padding(10).foregroundStyle(Color.primary)
-                    .background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 12))
-            }.buttonStyle(.plain).accessibilityLabel(expanded ? "Свернуть сведения" : "Подробности")
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityLabel(expanded ? "Свернуть сведения" : "Подробности")
+            }.padding(8).foregroundStyle(Color.primary)
+                .background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 12))
             if expanded {
                 InventoryValue(row: row, data: data, product: product, supplier: $supplier)
                 if !product, let price = row.basePrice {
@@ -333,11 +367,14 @@ struct StockRegisterCard: View {
             }
         }.panel()
     }
-    private func value(_ title: String, _ amount: String) -> some View {
+    private func value(_ title: String, _ amount: String, editable: Bool) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
+            HStack(spacing: 4) {
+                Text(title).font(.caption).foregroundStyle(.secondary)
+                if editable { Image(systemName: "pencil").font(.caption2).foregroundStyle(Color.copper) }
+            }
             Text(amount).font(.subheadline.weight(.semibold).monospacedDigit())
                 .fixedSize(horizontal: false, vertical: true)
-        }.frame(maxWidth: .infinity, alignment: .leading)
+        }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
     }
 }

@@ -577,14 +577,25 @@ struct PhoneWorkspace: Decodable {
         let kind: String
     }
 
-    var draftKey: String? {
+    private var actor: Actor? {
         guard ready, phase == "ACTIVE", !workspaceId.isEmpty, !generation.isEmpty,
               let payload = capability.split(separator: ".", omittingEmptySubsequences: false).first else { return nil }
         var encoded = String(payload).replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
         encoded += String(repeating: "=", count: (4 - encoded.count % 4) % 4)
         guard let bytes = Data(base64Encoded: encoded),
               let actor = try? JSONDecoder().decode(Actor.self, from: bytes),
-              actor.kind == "user", actor.workspaceId == workspaceId, !actor.subjectId.isEmpty,
+              actor.kind == "user", actor.workspaceId == workspaceId, !actor.subjectId.isEmpty else { return nil }
+        return actor
+    }
+
+    var userID: Int64? {
+        guard let subject = actor?.subjectId, subject.hasPrefix("pc-user:"),
+              let id = Int64(subject.dropFirst("pc-user:".count)), id > 0 else { return nil }
+        return id
+    }
+
+    var draftKey: String? {
+        guard let actor,
               let key = try? JSONEncoder().encode(["sklad.vectoapp.uz", workspaceId, generation, actor.subjectId])
         else { return nil }
         return key.base64EncodedString()
@@ -904,5 +915,33 @@ extension Decimal {
         NSDecimalRound(&roundedExpected, &expected, 2, .plain)
         NSDecimalRound(&roundedComputed, &computed, 2, .plain)
         return roundedExpected == roundedComputed ? price : nil
+    }
+}
+
+struct InventoryValuation {
+    let total: Decimal?
+    let priced: Int
+    let unpriced: Int
+
+    init(stock: [Material], lots: StockLots?, supplier: Int64?) {
+        if let supplier {
+            guard let lots else { total = nil; priced = 0; unpriced = 0; return }
+            let selected = lots.items.map { $0.selection(supplier) }.filter { $0.quantity > 0 }
+            let known = selected.compactMap { $0.value }
+            priced = known.filter { $0 > 0 }.count
+            unpriced = selected.count - priced
+            total = known.isEmpty && !selected.isEmpty ? nil : known.reduce(Decimal.zero, +)
+        } else {
+            let rows = stock.filter { $0.quantity > 0 }
+            let values = rows.compactMap { item -> Decimal? in
+                if let lot = lots?.items.first(where: { $0.name == item.name }), lot.quantity == item.quantity {
+                    return lot.value
+                }
+                return item.price.map { item.quantity * $0 }
+            }
+            priced = values.filter { $0 > 0 }.count
+            unpriced = rows.count - priced
+            total = values.isEmpty && !rows.isEmpty ? nil : values.reduce(Decimal.zero, +)
+        }
     }
 }
