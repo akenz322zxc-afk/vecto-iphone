@@ -363,7 +363,8 @@ struct MainTabs: View {
     @State private var exit = false
     @State private var profile = false
     @State private var editing: Material?
-    @State private var editField: StockEditField?
+    @State private var bulkPurchase = false
+    @State private var queuedBulk = false
     @State private var pendingERP: String?
     @AppStorage("vecto.theme") private var appearance = 0
     @AppStorage("vecto.board") private var layout = 0
@@ -431,7 +432,7 @@ struct MainTabs: View {
             }.presentationDetents([.height(460), .large]).presentationDragIndicator(.visible)
         }
         .sheet(item: $editing) { row in
-            StockEditor(row: row, product: selected == .products, data: data, startField: editField)
+            StockEditor(row: row, product: selected == .products, data: data)
                 .presentationDetents([.large]).presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $notices) {
@@ -477,6 +478,16 @@ struct MainTabs: View {
         }
         return VStack(spacing: 8) {
             HStack(spacing: 8) {
+                if (selected == .materials || selected == .purchases) && canCreate(.purchase) {
+                    Button { bulkPurchase = true } label: {
+                        Label("Заказ списком", systemImage: "cart.badge.plus")
+                            .font(.subheadline.weight(.semibold))
+                            .padding(.horizontal, 8).frame(maxWidth: .infinity, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }.buttonStyle(.plain).foregroundStyle(Color.copper)
+                        .modifier(ControlGlass(shape: RoundedRectangle(cornerRadius: 13), tint: Color.copper.opacity(0.13)))
+                        .disabled(store.busy)
+                }
                 if selected == .sales {
                     Button { openERP("salesOrders") } label: {
                         Label("Заказы", systemImage: "doc.text").font(.subheadline.weight(.semibold))
@@ -486,7 +497,7 @@ struct MainTabs: View {
                 }
                 Button { openERP(webRoute) } label: {
                     HStack(alignment: .center, spacing: 8) {
-                        Label(selected == .sales ? "Продажи" : title, systemImage: "square.and.pencil")
+                        Label(selected == .sales ? "Продажи" : (selected == .materials || selected == .purchases) ? "Все операции" : title, systemImage: "square.and.pencil")
                             .font(.subheadline.weight(.semibold))
                         Spacer(minLength: 4)
                         Image(systemName: "arrow.up.right").font(.caption.weight(.semibold))
@@ -549,9 +560,13 @@ struct MainTabs: View {
                 }
             }
             .sheet(isPresented: $actions, onDismiss: {
-                if let next = queuedCreation { queuedCreation = nil; creation = next }
+                if queuedBulk { queuedBulk = false; bulkPurchase = true }
+                else if let next = queuedCreation { queuedCreation = nil; creation = next }
             }) { shortcuts }
-            .sheet(item: $creation) { kind in CreateDocument(kind: kind, data: data) }
+            .sheet(item: $creation) { kind in CreateDocument(kind: kind, data: data, startWithList: false) }
+            .sheet(isPresented: $bulkPurchase) {
+                CreateDocument(kind: .purchase, data: data, startWithList: true)
+            }
             .sheet(item: $job) { row in ReleaseSheet(task: row, stock: data.stock) }
             .confirmationDialog("Отгрузить продукцию?", isPresented: Binding(
                 get: { shipment != nil }, set: { if !$0 { shipment = nil } }
@@ -748,6 +763,19 @@ struct MainTabs: View {
                             Image(systemName: "plus")
                         }.panel()
                     }.disabled(store.busy)
+                }
+                if canCreate(.purchase) {
+                    Button {
+                        queuedBulk = true
+                        actions = false
+                    } label: {
+                        HStack(spacing: 12) {
+                            SectionGlyph(symbol: "cart.badge.plus")
+                            Text("Заказ сырья списком").font(.headline)
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.caption)
+                        }.panel()
+                    }.buttonStyle(.plain).disabled(store.busy)
                 }
                 if tabs.contains(.purchases) { tile(.purchases, "Принять поставку", data.waiting.count, .open) }
                 if tabs.contains(.production) && tabs.contains(.materials) {
@@ -1113,8 +1141,7 @@ struct MainTabs: View {
 
     private func materialCard(_ row: Material, _ threshold: Decimal?) -> some View {
         StockRegisterCard(row: row, data: data, product: selected == .products,
-            canEdit: !store.stale && !store.busy && row.revision?.isEmpty == false) { focus in
-            editField = focus
+            canEdit: !store.stale && !store.busy && row.revision?.isEmpty == false) {
             editing = row
         }
     }
@@ -1161,6 +1188,8 @@ struct MainTabs: View {
 private struct CreateDocument: View {
     let kind: NewRecord
     let data: Workspace.Snapshot
+    let startWithList: Bool
+    @State private var pickingMaterials = false
     @EnvironmentObject private var store: Workspace
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
@@ -1227,6 +1256,11 @@ private struct CreateDocument: View {
                         Button("Сверено · удалить локальную копию", role: .destructive) { discard = true }
                     }
                 }
+                if kind == .purchase && !uncertain && !storageError && name.isEmpty && records.count < 100 {
+                    Button { pickingMaterials = true } label: {
+                        Label(records.isEmpty ? "Заказ списком" : "Добавить материалы", systemImage: "cart.badge.plus")
+                    }
+                }
                 if !records.isEmpty {
                     Section("В списке · \(records.count) из 100") {
                         ForEach(records, id: \.operation) { entry in
@@ -1239,6 +1273,10 @@ private struct CreateDocument: View {
                             var kept = records
                             kept.remove(atOffsets: offsets)
                             if persist(kept) { records = kept }
+                        }
+                        if kind == .purchase {
+                            let total = records.reduce(Decimal.zero) { $0 + ($1.payload.quantity * ($1.payload.price ?? 0)).moneyRounded }
+                            LabeledContent("Итого", value: "\(total.display) \(data.currency)").font(.headline.monospacedDigit())
                         }
                         Button(store.stale ? "Оставить на iPhone" : "Подтвердить список") {
                             if store.stale { if persist(records) { dismiss() } }
@@ -1288,7 +1326,7 @@ private struct CreateDocument: View {
                             }
                             if let value = unitPrice, let count = Decimal.input(quantity), count > 0 {
                                 LabeledContent(totalMode ? "Цена за \(unit)" : "Итого",
-                                    value: "\((totalMode ? value : count * value).display) \(data.currency)")
+                                    value: "\((totalMode ? value : (count * value).moneyRounded).display) \(data.currency)")
                                     .font(.subheadline.weight(.medium).monospacedDigit())
                             }
                         }
@@ -1301,7 +1339,7 @@ private struct CreateDocument: View {
                         Section("Проверка") {
                             LabeledContent(name, value: "\(amount.display) \(unit)")
                             if let value = draft.payload.price {
-                                LabeledContent("Сумма", value: "\((amount * value).display) \(data.currency)")
+                                LabeledContent("Сумма", value: "\((amount * value).moneyRounded.display) \(data.currency)")
                                 if value == 0 { Text("Документ с нулевой ценой").foregroundStyle(Color.copper) }
                             }
                             if let ingredients = draft.payload.ingredients {
@@ -1343,7 +1381,14 @@ private struct CreateDocument: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .scrollContentBackground(.hidden).background(Backdrop())
-            .navigationTitle(kind.rawValue).navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(startWithList ? "Закупка списком" : kind.rawValue).navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(isPresented: $pickingMaterials) {
+                BulkPurchaseEditor(data: data, limit: 100 - records.count, party: $party) { additions in
+                    guard !uncertain, !storageError, persist(records + additions) else { return false }
+                    records += additions
+                    return true
+                }
+            }
             .onAppear {
                 guard !restored else { return }
                 restored = true
@@ -1351,10 +1396,12 @@ private struct CreateDocument: View {
                     if let saved = try store.savedList(kind) {
                         records = saved.records
                         uncertain = saved.uncertain
+                    } else if kind == .purchase && startWithList {
+                        pickingMaterials = true
                     }
                 } catch { storageError = true }
             }
-            .interactiveDismissDisabled(!name.isEmpty)
+            .interactiveDismissDisabled(!name.isEmpty || pickingMaterials)
             .toolbar { ToolbarItem(placement: .cancellationAction) {
                 Button("Отмена") {
                     if name.isEmpty { dismiss() } else { discard = true }
@@ -1430,7 +1477,7 @@ private struct CreateDocument: View {
         if let cost = item.price {
             let partner = data.partners?.first { $0.id == item.counterpartyId }
             let label = partner.map { "\($0.name) №\($0.id)" } ?? "Без контрагента"
-            line += " · \(label) · \((item.quantity * cost).display) \(data.currency)"
+            line += " · \(label) · \((item.quantity * cost).moneyRounded.display) \(data.currency)"
         }
         if let recipe = entry.recipe {
             for index in entry.replacements.keys.sorted() {
@@ -1451,7 +1498,7 @@ private struct CreateDocument: View {
         if orders.count == 1, let entry = orders.first {
             line = (entry.payload.name ?? entry.payload.materialName ?? entry.payload.productName ?? "") + "\n" + detail(entry)
         } else if kind != .production {
-            let total = orders.reduce(Decimal.zero) { $0 + $1.payload.quantity * ($1.payload.price ?? 0) }
+            let total = orders.reduce(Decimal.zero) { $0 + ($1.payload.quantity * ($1.payload.price ?? 0)).moneyRounded }
             line += "\nВсего \(total.display) \(data.currency)"
         }
         if let addition = additionFor(batch) {

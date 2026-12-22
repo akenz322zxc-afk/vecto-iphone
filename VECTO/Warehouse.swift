@@ -457,6 +457,45 @@ struct MovementReport {
     }
 }
 
+struct PurchaseLine: Identifiable {
+    let item: Material
+    var id: String { item.id }
+    var quantity = ""
+    var amount = ""
+    var totalMode = false
+    var offer: SupplierQuote?
+
+    mutating func changeSupplier(to newOffer: SupplierQuote?) {
+        if !totalMode && (amount.isEmpty || amount == offer?.price.fieldText) {
+            amount = newOffer?.price.fieldText ?? ""
+        }
+        offer = newOffer
+    }
+
+    var unitPrice: Decimal? { Decimal.unitPrice(quantity: quantity, amount: amount, totalMode: totalMode) }
+
+    mutating func switchMode(_ total: Bool) {
+        guard total != totalMode else { return }
+        let price = unitPrice
+        totalMode = total
+        if let price, let count = Decimal.input(quantity), count > 0 {
+            amount = (total ? price * count : price).fieldText
+        } else { amount = "" }
+    }
+
+    var total: Decimal? {
+        guard let q = Decimal.input(quantity), q > 0, let price = unitPrice,
+              q * price <= Decimal(9_007_199_254_740_991) else { return nil }
+        return (q * price).moneyRounded
+    }
+
+    func record(party: Int64?) throws -> RecordDraft {
+        guard let unitPrice else { throw StockError.invalid }
+        return try RecordDraft(kind: .purchase, item: item, recipe: nil, quantity: quantity,
+                               price: unitPrice.fieldText, party: party)
+    }
+}
+
 struct DocumentBatch {
     let records: [RecordDraft]
     let operation = UUID()
@@ -824,6 +863,25 @@ struct WarehouseAttention {
     }
 }
 
+struct StockEditDraft {
+    let original: Material
+    let product: Bool
+    var quantity = ""
+    var price = ""
+
+    var oldPrice: Decimal? { product ? original.price : (original.basePrice ?? original.price) }
+    func matches(_ current: Material) -> Bool {
+        guard let revision = original.revision, !revision.isEmpty else { return false }
+        return current.revision == revision && original.id == current.id && original.name == current.name
+            && original.unit == current.unit && original.quantity == current.quantity
+            && original.price == current.price && original.basePrice == current.basePrice
+    }
+    func correction(for current: Material) -> StockCorrection? {
+        guard matches(current) else { return nil }
+        return StockCorrection(row: original, product: product, quantity: quantity, amount: price)
+    }
+}
+
 struct StockCorrection: Encodable {
     let name, expectedRevision: String
     let change, basePrice, price: Decimal?
@@ -896,6 +954,13 @@ struct SupplierQuote {
 }
 
 extension Decimal {
+    var moneyRounded: Decimal {
+        var value = self
+        var rounded = Decimal()
+        NSDecimalRound(&rounded, &value, 2, .plain)
+        return rounded
+    }
+
     var fieldText: String {
         var original = self
         var rounded = Decimal()
@@ -908,13 +973,7 @@ extension Decimal {
         guard totalMode else { return value }
         guard let quantity = input(quantity), quantity > 0 else { return nil }
         guard let price = input((value / quantity).fieldText) else { return nil }
-        var expected = value
-        var computed = quantity * price
-        var roundedExpected = Decimal()
-        var roundedComputed = Decimal()
-        NSDecimalRound(&roundedExpected, &expected, 2, .plain)
-        NSDecimalRound(&roundedComputed, &computed, 2, .plain)
-        return roundedExpected == roundedComputed ? price : nil
+        return value.moneyRounded == (quantity * price).moneyRounded ? price : nil
     }
 }
 

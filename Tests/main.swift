@@ -283,7 +283,30 @@ precondition(StockCorrection(row: inventoryRow, product: false, quantity: "-1", 
 precondition(StockCorrection(row: belowLimit, product: false, quantity: "10", amount: "") == nil)
 let correctionJSON = try JSONSerialization.jsonObject(with: JSONEncoder().encode(corrected)) as! [String: Any]
 precondition(correctionJSON["price"] == nil && correctionJSON["expectedRevision"] as? String == "rev-1")
-print("Stock correction, product price, revision, negative and no-op guards passed")
+var quickEdit = StockEditDraft(original: inventoryRow, product: false)
+precondition(quickEdit.oldPrice == 4672.5 && quickEdit.correction(for: inventoryRow) == nil)
+quickEdit.quantity = "0"
+let emptyStock = quickEdit.correction(for: inventoryRow)!
+precondition(emptyStock.change == -25 && emptyStock.basePrice == nil && emptyStock.price == nil)
+quickEdit.quantity = "24,125"
+quickEdit.price = "6500"
+let twoChanges = quickEdit.correction(for: inventoryRow)!
+precondition(twoChanges.change == -0.875 && twoChanges.basePrice == 6500 && twoChanges.price == nil)
+var newerRow = inventoryRow
+newerRow.revision = "rev-2"
+precondition(quickEdit.correction(for: newerRow) == nil)
+quickEdit.quantity = "-1"
+precondition(quickEdit.correction(for: inventoryRow) == nil)
+quickEdit.quantity = ""
+precondition(quickEdit.correction(for: inventoryRow)?.change == nil)
+precondition(quickEdit.correction(for: inventoryRow)?.basePrice == 6500)
+quickEdit.price = "2,1234567"
+precondition(quickEdit.correction(for: inventoryRow) == nil)
+let productEdit = StockEditDraft(original: inventoryRow, product: true, price: "5100")
+precondition(productEdit.oldPrice == 4800 && productEdit.correction(for: inventoryRow)?.price == 5100)
+let maskedRow = Material(itemId: nil, name: "Скрыто", unit: "кг", quantity: 12, price: nil, revision: "r")
+precondition(StockEditDraft(original: maskedRow, product: false, price: "800").correction(for: maskedRow) == nil)
+print("Inline stock correction, product price, revision, negative and no-op guards passed")
 
 let quoteMaterial = Material(itemId: "123", name: "Мука", unit: "кг", quantity: 25, price: 4800, basePrice: 4672.5)
 precondition(SupplierQuote.find(item: quoteMaterial, party: 77, prices: ["77": ["Мука": 6950]], purchases: [])?.price == 6950)
@@ -309,3 +332,29 @@ precondition(InventoryValuation(stock: actualStock, lots: nil, supplier: 77).tot
 let invisible = [Material(itemId: "x", name: "Скрыто", unit: "кг", quantity: 25, price: nil)]
 precondition(InventoryValuation(stock: invisible, lots: nil, supplier: nil).total == nil)
 print("Overview average lot valuation and supplier filters passed")
+
+var firstLine = PurchaseLine(item: inventoryRow, quantity: "2,5")
+firstLine.changeSupplier(to: SupplierQuote(price: 4000, source: "A"))
+precondition(firstLine.total == 10000)
+firstLine.changeSupplier(to: SupplierQuote(price: 6000, source: "B"))
+precondition(firstLine.total == 15000)
+firstLine.amount = "6400"
+firstLine.changeSupplier(to: SupplierQuote(price: 6700, source: "C"))
+precondition(firstLine.total == 16000)
+firstLine.switchMode(true)
+precondition(firstLine.amount == "16000" && firstLine.unitPrice == 6400)
+firstLine.switchMode(false)
+precondition(firstLine.amount == "6400")
+let sugarRow = Material(itemId: "sugar", name: "Сахар", unit: "кг", quantity: 10, price: 8)
+var secondLine = PurchaseLine(item: sugarRow, quantity: "3", amount: "100", totalMode: true)
+let group = try DocumentBatch([firstLine.record(party: 77), secondLine.record(party: 77)])
+precondition(group.records.map { $0.payload.materialName } == ["Мука", "Сахар"])
+precondition(group.records.allSatisfy { $0.kind == .purchase && $0.payload.counterpartyId == 77 })
+precondition(group.records[1].payload.price == Decimal(string: "33.333333"))
+precondition(secondLine.total == 100)
+secondLine.quantity = "0"
+precondition(secondLine.total == nil && (try? secondLine.record(party: 77)) == nil)
+secondLine.quantity = "4"
+secondLine.amount = ""
+precondition(secondLine.total == nil && (try? secondLine.record(party: nil)) == nil)
+print("Bulk purchase, supplier prices, manual override, totals and invalid rows passed")
