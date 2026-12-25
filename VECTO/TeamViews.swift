@@ -162,7 +162,7 @@ struct ChatView: View {
                 if !uncertain { error = "" }
             }
         } catch {
-            if !Task.isCancelled { error = "Чат недоступен. Проверьте связь и настройки команды." }
+            if !Task.isCancelled { self.error = "Чат недоступен. Проверьте связь и настройки команды." }
         }
         loading = false
     }
@@ -188,7 +188,7 @@ struct ChatView: View {
         do {
             try await api.deleteMessage(row.id)
             rows.removeAll { $0.id == row.id }
-        } catch { error = "Не удалось удалить сообщение" }
+        } catch { self.error = "Не удалось удалить сообщение" }
     }
 }
 
@@ -329,7 +329,7 @@ struct TasksView: View {
         do {
             try await api.deleteTask(task.id)
             rows.removeAll { $0.id == task.id }
-        } catch { error = "Не удалось удалить задачу" }
+        } catch { self.error = "Не удалось удалить задачу" }
     }
 }
 
