@@ -156,7 +156,7 @@ private struct DataSurface: ViewModifier {
     }
 }
 
-private struct ControlGlass<S: Shape>: ViewModifier {
+private struct ControlGlass<S: InsettableShape>: ViewModifier {
     let shape: S
     var tint: Color? = nil
     var interactive = false

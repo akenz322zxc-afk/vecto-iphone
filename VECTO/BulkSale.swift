@@ -43,58 +43,11 @@ struct BulkSaleSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    PageHeader(title: "Продажа списком", subtitle: "Несколько позиций, покупатель и сумма до подтверждения")
-                    NavigationLink {
-                        DocumentChoices(title: "Покупатель", partners: data.partners ?? [], selection: $party)
-                    } label: {
-                        HStack {
-                            Text("Покупатель").foregroundStyle(.secondary)
-                            Spacer()
-                            Text(data.partners?.first { $0.id == party }?.name ?? "Без покупателя")
-                                .foregroundStyle(Color.copper)
-                            Image(systemName: "chevron.right").font(.caption)
-                        }.frame(minHeight: 44)
-                    }.buttonStyle(.plain).panel()
-                    SearchCapsule(prompt: "Найти продукцию", text: $query)
-                    ForEach(products) { row in
-                        Button { toggle(row) } label: {
-                            HStack {
-                                Image(systemName: lines.contains { $0.id == row.id } ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(lines.contains { $0.id == row.id } ? Color.copper : Color.secondary)
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(row.name).font(.headline).foregroundStyle(.primary)
-                                    Text("\(row.quantity.display) \(row.unit) · \((row.price ?? 0).display) \(data.currency)")
-                                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                            }.panel()
-                        }.buttonStyle(.plain)
-                    }
-                    if products.isEmpty {
-                        EmptyGlass(icon: "shippingbox", title: "Нет продукции", text: "На складе нет позиций для продажи.")
-                    }
-                    if !lines.isEmpty {
-                        Text("Корзина · \(lines.count)").font(.headline)
-                        ForEach($lines) { $line in
-                            VStack(alignment: .leading, spacing: 10) {
-                                Text(line.item.name).font(.headline)
-                                HStack(spacing: 10) {
-                                    stepper($line.quantity, unit: line.item.unit)
-                                    GlassField(title: "Цена", text: $line.price, keyboard: .decimalPad)
-                                }
-                                if Decimal.input(line.quantity) == nil || Decimal.input(line.price) == nil {
-                                    Text("Проверьте количество и цену. Можно писать 12,5 или 12.5.")
-                                        .font(.footnote).foregroundStyle(VectoTheme.danger)
-                                }
-                            }.panel()
-                            .cardSwipe(trailing: [CardSwipeAction("Убрать", icon: "trash", destructive: true, run: {
-                                lines.removeAll { $0.id == line.wrappedValue.id }
-                            })])
-                        }
-                        LabeledContent("Итого", value: "\(total.display) \(data.currency)")
-                            .font(.headline.monospacedDigit()).panel()
-                    }
-                    if !problem.isEmpty { Text(problem).foregroundStyle(VectoTheme.danger) }
+                    header
+                    customerPicker
+                    catalogSection
+                    cartSection
+                    problemBanner
                 }.padding(16)
             }
             .vectoKeyboardChrome()
@@ -102,15 +55,93 @@ struct BulkSaleSheet: View {
             .navigationTitle("Продажа списком")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() }.disabled(saving) } }
-            .safeAreaInset(edge: .bottom) {
-                StickySaveBar(title: "Подтвердить продажу", busy: saving, enabled: drafts != nil && !store.stale && !store.busy) {
-                    confirm = true
-                }
-            }
+            .safeAreaInset(edge: .bottom) { checkoutBar }
             .confirmationDialog("Создать продажу на \(total.display) \(data.currency)?", isPresented: $confirm, titleVisibility: .visible) {
                 Button("Создать") { Task { await submit() } }
                 Button("Отмена", role: .cancel) {}
             }
+        }
+    }
+
+    private var header: some View {
+        PageHeader(title: "Продажа списком", subtitle: "Несколько позиций, покупатель и сумма до подтверждения")
+    }
+
+    private var customerPicker: some View {
+        NavigationLink {
+            DocumentChoices(title: "Покупатель", partners: data.partners ?? [], selection: $party)
+        } label: {
+            HStack {
+                Text("Покупатель").foregroundStyle(.secondary)
+                Spacer()
+                Text(data.partners?.first { $0.id == party }?.name ?? "Без покупателя")
+                    .foregroundStyle(Color.copper)
+                Image(systemName: "chevron.right").font(.caption)
+            }.frame(minHeight: 44)
+        }.buttonStyle(.plain).panel()
+    }
+
+    @ViewBuilder private var catalogSection: some View {
+        SearchCapsule(prompt: "Найти продукцию", text: $query)
+        ForEach(products) { row in
+            productRow(row)
+        }
+        if products.isEmpty {
+            EmptyGlass(icon: "shippingbox", title: "Нет продукции", text: "На складе нет позиций для продажи.")
+        }
+    }
+
+    private func productRow(_ row: Material) -> some View {
+        let selected = lines.contains { $0.id == row.id }
+        return Button { toggle(row) } label: {
+            HStack {
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(selected ? Color.copper : Color.secondary)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(row.name).font(.headline).foregroundStyle(.primary)
+                    Text("\(row.quantity.display) \(row.unit) · \((row.price ?? 0).display) \(data.currency)")
+                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                }
+                Spacer()
+            }.panel()
+        }.buttonStyle(.plain)
+    }
+
+    @ViewBuilder private var cartSection: some View {
+        if !lines.isEmpty {
+            Text("Корзина · \(lines.count)").font(.headline)
+            ForEach($lines) { $line in
+                cartLine($line)
+            }
+            LabeledContent("Итого", value: "\(total.display) \(data.currency)")
+                .font(.headline.monospacedDigit()).panel()
+        }
+    }
+
+    private func cartLine(_ line: Binding<SaleCartLine>) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(line.wrappedValue.item.name).font(.headline)
+            HStack(spacing: 10) {
+                stepper(line.quantity, unit: line.wrappedValue.item.unit)
+                GlassField(title: "Цена", text: line.price, keyboard: .decimalPad)
+            }
+            if Decimal.input(line.wrappedValue.quantity) == nil || Decimal.input(line.wrappedValue.price) == nil {
+                Text("Проверьте количество и цену. Можно писать 12,5 или 12.5.")
+                    .font(.footnote).foregroundStyle(VectoTheme.danger)
+            }
+        }.panel()
+        .cardSwipe(trailing: [CardSwipeAction("Убрать", icon: "trash", destructive: true, run: {
+            lines.removeAll { $0.id == line.wrappedValue.id }
+        })])
+    }
+
+    @ViewBuilder private var problemBanner: some View {
+        if !problem.isEmpty { Text(problem).foregroundStyle(VectoTheme.danger) }
+    }
+
+    private var checkoutBar: some View {
+        StickySaveBar(title: "Подтвердить продажу", busy: saving, enabled: drafts != nil && !store.stale && !store.busy) {
+            confirm = true
         }
     }
 
