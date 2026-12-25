@@ -91,7 +91,7 @@ struct KeyboardChrome: ViewModifier {
 
 extension View {
     func vectoKeyboard(clear: (() -> Void)? = nil, submitTitle: String = "Готово", submit: (() -> Void)? = nil) -> some View {
-        modifier(KeyboardDoneToolbar(clear: clear != nil ? "Очистить" : nil, clear: clear, submitTitle: submitTitle, submit: submit))
+        modifier(KeyboardDoneToolbar(clearTitle: clear != nil ? "Очистить" : nil, clear: clear, submitTitle: submitTitle, submit: submit))
             .scrollDismissesKeyboard(.interactively)
     }
 
