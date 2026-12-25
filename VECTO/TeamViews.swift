@@ -10,6 +10,8 @@ struct ChatView: View {
     @State private var error = ""
     @State private var uncertain = false
     @State private var loading = true
+    @State private var reply: TeamMessage?
+    @State private var attachNote = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -52,7 +54,26 @@ struct ChatView: View {
                     }
                 }
                 Divider().opacity(0.35)
+                if let reply {
+                    HStack(alignment: .top, spacing: 8) {
+                        Rectangle().fill(VectoTheme.honey).frame(width: 3)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(reply.displayName).font(.caption.weight(.semibold)).foregroundStyle(VectoTheme.honey)
+                            Text(reply.body).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                        }
+                        Spacer()
+                        Button("Отменить ответ", systemImage: "xmark") { self.reply = nil }.labelStyle(.iconOnly)
+                    }
+                    .padding(.horizontal, 14).padding(.top, 8)
+                }
+                if attachNote {
+                    Text("Фото и файлы в чате склада пока недоступны. Можно отправить текстовое сообщение.")
+                        .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 14)
+                }
                 HStack(alignment: .bottom, spacing: 10) {
+                    Button { attachNote.toggle() } label: {
+                        Image(systemName: "paperclip").frame(width: 36, height: 44)
+                    }.buttonStyle(.plain).foregroundStyle(.secondary)
                     TextField(peer == nil ? "Сообщение команде" : "Сообщение", text: $message, axis: .vertical)
                         .lineLimit(1...4)
                         .padding(.horizontal, 12).padding(.vertical, 10)
@@ -67,7 +88,12 @@ struct ChatView: View {
             }
             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
             .padding(.horizontal, 12)
-            if !error.isEmpty { Text(error).font(.footnote).foregroundStyle(VectoTheme.honey).padding(12) }
+            if !error.isEmpty {
+                VStack(spacing: 6) {
+                    Text(error).font(.footnote).foregroundStyle(VectoTheme.honey)
+                    Button("Повторить") { Task { await fetch() } }.font(.subheadline.weight(.semibold))
+                }.padding(12)
+            }
             if uncertain { Button("Я сверил сообщения") { uncertain = false; error = "" }.padding(.bottom, 8) }
         }
         .background(Backdrop())
@@ -95,13 +121,25 @@ struct ChatView: View {
 
     private func bubble(_ row: TeamMessage) -> some View {
         let mine = row.mine(username: store.webSession?.account.username)
-        return HStack {
+        return HStack(alignment: .bottom, spacing: 8) {
             if mine { Spacer(minLength: 40) }
+            if !mine { AvatarMark(name: row.displayName, size: 28) }
             VStack(alignment: .leading, spacing: 4) {
                 if !mine && peer == nil {
                     Text(row.displayName).font(.system(size: 12, weight: .bold)).foregroundStyle(VectoTheme.honey)
                 }
+                if let quote = row.replyBody, !quote.isEmpty {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(row.replyAuthor ?? "Сообщение").font(.caption2.weight(.semibold)).foregroundStyle(VectoTheme.honey)
+                        Text(quote).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    }
+                    .padding(8)
+                    .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
                 Text(row.body).font(.system(size: 14)).textSelection(.enabled)
+                if let file = row.attachmentName, !file.isEmpty {
+                    Label(file, systemImage: "paperclip").font(.caption).foregroundStyle(.secondary)
+                }
                 HStack(spacing: 6) {
                     Spacer(minLength: 0)
                     Text(timeLabel(row.created)).font(.system(size: 11)).foregroundStyle(.secondary)
@@ -122,7 +160,14 @@ struct ChatView: View {
                                             bottomTrailingRadius: mine ? 4 : 16, topTrailingRadius: 16)
                 .strokeBorder(.primary.opacity(0.1)))
             .frame(maxWidth: 320, alignment: mine ? .trailing : .leading)
+            if mine { AvatarMark(name: row.displayName, size: 28) }
             if !mine { Spacer(minLength: 40) }
+        }
+        .contextMenu {
+            Button("Ответить") { reply = row }
+            if row.canDelete(username: store.webSession?.account.username, role: store.data?.access.role, peer: peer) {
+                Button("Удалить", role: .destructive) { Task { await remove(row) } }
+            }
         }
         .onAppear {
             guard row.id == rows.last?.id else { return }
@@ -172,9 +217,11 @@ struct ChatView: View {
         sending = true
         defer { sending = false }
         do {
-            let sent = try await api.sendMessage(clean, peer: peer)
+            let outgoing = reply.map { "↩ \($0.displayName): \($0.body)\n\(clean)" } ?? clean
+            let sent = try await api.sendMessage(outgoing, peer: peer)
             if !rows.contains(where: { $0.id == sent.id }) { rows.append(sent) }
             message = ""
+            reply = nil
             error = ""
         } catch {
             uncertain = true
@@ -195,18 +242,35 @@ struct ChatView: View {
 struct TasksView: View {
     @EnvironmentObject private var store: Workspace
     @State private var rows: [TeamTask] = []
-    @State private var filter = "open"
+    @State private var filter = "all"
+    @State private var assignee = ""
     @State private var editing: TeamTask?
     @State private var creating = false
     @State private var loading = true
     @State private var error = ""
     @State private var removing: TeamTask?
+    @State private var toggling: Int64?
 
     private var today: String { WarehouseDate.key(Date()) }
     private var openCount: Int { rows.filter(\.open).count }
     private var overdueCount: Int { rows.filter { $0.overdue(on: today) }.count }
     private var visible: [TeamTask] {
-        rows.filter { filter == "all" || (filter == "done") == $0.done }
+        let me = store.webSession?.account.username
+        return rows.filter { task in
+            let statusOK: Bool
+            switch filter {
+            case "mine": statusOK = task.assignee == me || task.author == me
+            case "open": statusOK = task.open
+            case "done": statusOK = task.done
+            default: statusOK = true
+            }
+            let personOK = assignee.isEmpty || task.assignee == assignee
+            return statusOK && personOK
+        }
+    }
+
+    private var assignees: [String] {
+        Array(Set(rows.compactMap(\.assignee).filter { !$0.isEmpty })).sorted()
     }
 
     var body: some View {
@@ -216,10 +280,30 @@ struct TasksView: View {
                            subtitle: loading ? "Загружаем…" : subtitle,
                            actionTitle: "Новая задача") { creating = true }
                 VStack(alignment: .leading, spacing: 10) {
-                    SegmentedTrack(options: [("open", "Открытые"), ("done", "Выполненные"), ("all", "Все")], value: $filter)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            FilterChip(title: "Все", selected: filter == "all") { filter = "all" }
+                            FilterChip(title: "Мои", selected: filter == "mine") { filter = "mine" }
+                            FilterChip(title: "В работе", selected: filter == "open") { filter = "open" }
+                            FilterChip(title: "Готово", selected: filter == "done") { filter = "done" }
+                        }
+                    }
+                    if !assignees.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                FilterChip(title: "Все исполнители", selected: assignee.isEmpty) { assignee = "" }
+                                ForEach(assignees, id: \.self) { name in
+                                    FilterChip(title: name, selected: assignee == name) { assignee = name }
+                                }
+                            }
+                        }
+                    }
                     if loading && rows.isEmpty { ProgressView().frame(maxWidth: .infinity).padding() }
                     else if let error = error.nilIfEmpty, rows.isEmpty {
-                        Text(error).foregroundStyle(.secondary).padding()
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(error).foregroundStyle(.secondary)
+                            Button("Повторить") { Task { await fetch() } }
+                        }.padding()
                     } else if visible.isEmpty {
                         EmptyGlass(icon: "checklist",
                                    title: filter == "done" ? "Выполненных пока нет" : "Задач нет",
@@ -263,7 +347,7 @@ struct TasksView: View {
                     RoundedRectangle(cornerRadius: 6).strokeBorder(task.done ? Color.clear : Color.primary.opacity(0.35), lineWidth: 1.5)
                     if task.done { Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(VectoTheme.honeyInk) }
                 }.frame(width: 20, height: 20).frame(width: 44, height: 44)
-            }.buttonStyle(.plain)
+            }.buttonStyle(.plain).disabled(toggling == task.id)
             Button { if canChange { editing = task } } label: {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(task.title).font(.system(size: 14, weight: .semibold))
@@ -317,7 +401,14 @@ struct TasksView: View {
     }
 
     private func toggle(_ task: TeamTask) async {
-        guard let api = store.sessionAPI else { return }
+        guard toggling == nil, let api = store.sessionAPI else { return }
+        toggling = task.id
+        defer { toggling = nil }
+        VectoHaptic.tap()
+        if let index = rows.firstIndex(where: { $0.id == task.id }) {
+            // Optimistic status is applied after the server confirms, to avoid a false done mark.
+            _ = index
+        }
         do {
             try await api.setTask(task, done: !task.done)
             await fetch()
@@ -423,7 +514,13 @@ struct CalendarBoard: View {
                            actionTitle: "Новое событие") { creating = true }
                 monthPanel
                 dayPanel
-                if !error.isEmpty { Text(error).font(.footnote).foregroundStyle(VectoTheme.honey) }
+                if !error.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(error).font(.footnote).foregroundStyle(VectoTheme.honey)
+                        Button("Повторить") { Task { await fetch() } }
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(Color.copper)
+                    }
+                }
             }.padding(16)
         }
         .background(Backdrop())
@@ -495,7 +592,16 @@ struct CalendarBoard: View {
 
     private var dayPanel: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(longDay(selected)).font(.system(size: 18, weight: .semibold))
+            HStack {
+                Text(longDay(selected)).font(.system(size: 18, weight: .semibold))
+                Spacer()
+                Button {
+                    creating = true
+                } label: {
+                    Label("+ Событие", systemImage: "plus")
+                        .font(.subheadline.weight(.semibold))
+                }.buttonStyle(.plain).foregroundStyle(Color.copper)
+            }
             let items = dayItems
             if loading && items.isEmpty { ProgressView() }
             else if items.isEmpty {

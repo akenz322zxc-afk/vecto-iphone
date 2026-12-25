@@ -570,6 +570,7 @@ struct StockRegisterCard: View {
     let details: () -> Void
     @State private var editing: StockEditField?
     @State private var saved = false
+    @State private var weighing = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var expanded = false
     @State private var supplier: Int64?
@@ -592,12 +593,10 @@ struct StockRegisterCard: View {
                         Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.stockOK)
                             .accessibilityLabel("Сохранено")
                     }
-                    Button { editing = .quantity } label: {
-                        Image(systemName: "pencil").font(.body.weight(.semibold))
-                            .frame(width: 44, height: 44)
-                            .background(Color.copper.opacity(0.12), in: Circle())
-                    }.buttonStyle(.plain).foregroundStyle(Color.copper).disabled(!canEdit)
-                        .accessibilityLabel("Изменить \(row.name)")
+                    WeightPill(quantity: row.quantity, unit: row.unit, editable: canEdit) {
+                        VectoHaptic.tap()
+                        weighing = true
+                    }
                 }
             }
             if let editing {
@@ -619,6 +618,9 @@ struct StockRegisterCard: View {
             }
         }.panel()
         .sensoryFeedback(.success, trigger: saved) { _, newValue in newValue }
+        .sheet(isPresented: $weighing) {
+            QuickWeightEditor(row: row, product: product, data: data)
+        }
         .task(id: saved) {
             guard saved else { return }
             try? await Task.sleep(for: .seconds(2))
@@ -629,16 +631,15 @@ struct StockRegisterCard: View {
     @ViewBuilder private var figures: some View {
         let price = product ? row.price : (row.basePrice ?? row.price)
         HStack(alignment: .center, spacing: 8) {
-            Button { editing = .quantity } label: {
-                value("Остаток", "\(row.quantity.display) \(row.unit)", editable: canEdit)
-            }.buttonStyle(.plain).disabled(!canEdit)
-                .accessibilityLabel("Изменить остаток \(row.name)")
-            Divider().frame(height: 30)
             Button { editing = .price } label: {
                 value(product ? "Цена" : "Базовая цена", price.map { "\($0.display) \(data.currency)" } ?? "—",
                       editable: canEdit && price != nil)
             }.buttonStyle(.plain).disabled(!canEdit || price == nil)
                 .accessibilityLabel("Изменить цену \(row.name)")
+            if !product, let average = row.price {
+                Divider().frame(height: 30)
+                value("Средняя", "\(average.display) \(data.currency)", editable: false)
+            }
             Button {
                 withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { expanded.toggle() }
             } label: {
@@ -647,10 +648,6 @@ struct StockRegisterCard: View {
             }.buttonStyle(.plain).accessibilityLabel(expanded ? "Свернуть сведения" : "Подробности")
         }.padding(8).foregroundStyle(Color.primary)
             .background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 12))
-        if !product, let average = row.price {
-            Text("Средняя по партиям · \(average.display) \(data.currency) / \(row.unit)")
-                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-        }
     }
     private func value(_ title: String, _ amount: String, editable: Bool) -> some View {
         VStack(alignment: .leading, spacing: 4) {

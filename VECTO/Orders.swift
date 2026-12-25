@@ -41,39 +41,46 @@ struct CustomerOrders: View {
     }
 
     var body: some View {
-        List {
-            if !readError.isEmpty || store.stale {
-                Section {
-                    Text(store.stale ? "Нет связи со складом. Данные могут быть устаревшими." : readError)
-                    Button("Обновить") { Task { await store.reconcile(); await reload() } }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                PageHeader(title: "Заказы покупателей", subtitle: "Статусы, отгрузка, счета и оплата",
+                           actionTitle: canCreate ? "Новый заказ" : nil) {
+                    if !(working || loading || store.stale || !readError.isEmpty || store.draftKey == nil) {
+                        composing = true
+                    }
                 }
-            }
-            if storageError {
-                Text("Не удалось прочитать неподтверждённый заказ. Проверьте доступ к данным на iPhone.")
-            } else if let pending {
-                recovery(pending)
-            } else if canCreate && store.draftKey == nil {
-                Button("Проверить соединение со складом") { Task { await store.reconcile() } }
-            } else if canCreate {
-                Button { composing = true } label: { Label("Новый заказ", systemImage: "plus") }
-                    .disabled(working || loading || store.stale || !readError.isEmpty || store.draftKey == nil)
-            }
-            Section("Заказы · \(visible.count)") {
-                if rows.isEmpty && loading { ProgressView("Загружаем заказы") }
-                else if visible.isEmpty && readError.isEmpty { Text("Заказов не найдено").foregroundStyle(.secondary) }
+                SearchCapsule(prompt: "Покупатель, номер или товар", text: $query)
+                if !readError.isEmpty || store.stale {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(store.stale ? "Нет связи со складом. Данные могут быть устаревшими." : readError)
+                        Button("Повторить") { Task { await store.reconcile(); await reload() } }
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(Color.copper)
+                    }.panel()
+                }
+                if storageError {
+                    Text("Не удалось прочитать неподтверждённый заказ. Проверьте доступ к данным на iPhone.").panel()
+                } else if let pending {
+                    recovery(pending).panel()
+                } else if canCreate && store.draftKey == nil {
+                    Button("Проверить соединение со складом") { Task { await store.reconcile() } }.panel()
+                }
+                if rows.isEmpty && loading { LoadingGlass(text: "Загружаем заказы") }
+                else if visible.isEmpty && readError.isEmpty {
+                    EmptyGlass(icon: "doc.text", title: "Заказов нет", text: query.isEmpty ? "Создайте первый заказ покупателя." : "Ничего не найдено.")
+                }
                 ForEach(visible) { order in
-                    DisclosureGroup(isExpanded: Binding(get: { selected == order.id }, set: { open in
-                        selected = open ? order.id : nil
-                        payment = ""
-                    })) {
-                        details(order)
-                    } label: { summary(order) }
+                    VStack(alignment: .leading, spacing: 10) {
+                        Button {
+                            selected = selected == order.id ? nil : order.id
+                            payment = ""
+                        } label: { summary(order) }.buttonStyle(.plain)
+                        if selected == order.id { details(order) }
+                    }.panel()
                 }
-            }
+            }.padding(16)
         }
-        .scrollContentBackground(.hidden).background(Backdrop())
+        .background(Backdrop())
         .navigationTitle("Заказы покупателей").navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $query, prompt: "Покупатель, номер или товар")
         .scrollDismissesKeyboard(.interactively)
         .task(id: store.pulse) { await reload() }
         .refreshable { await reload() }
@@ -112,7 +119,7 @@ struct CustomerOrders: View {
     }
 
     private func recovery(_ saved: PendingOrder) -> some View {
-        Section {
+        VStack(alignment: .leading, spacing: 8) {
             Label("Проверьте отправку", systemImage: "clock.arrow.circlepath").font(.headline)
             Text(data.index.partnerNames[String(saved.draft.partyId)] ?? "Покупатель №\(saved.draft.partyId)")
             LabeledContent("\(saved.draft.lines.count) поз.", value: "\(saved.total.display) \(data.currency)")
@@ -131,7 +138,7 @@ struct CustomerOrders: View {
                     Button("Убрать", role: .destructive) {
                         guard let owner = store.draftKey else { return }
                         do { try LocalLists.resolveOrder(saved, owner: owner); readPending() }
-                        catch { message = error.localizedDescription }
+                        catch let err { message = err.localizedDescription }
                     }
                 }
         }.disabled(working || store.stale || loading || !readError.isEmpty)
@@ -156,17 +163,17 @@ struct CustomerOrders: View {
     private func summary(_ order: CustomerOrder) -> some View {
         VStack(alignment: .leading, spacing: 7) {
             Text("\(order.number)  ·  \(WarehouseDate.label(order.date))").font(.caption).foregroundStyle(.secondary)
-            Text(buyer(order)).font(.headline)
+            Text(buyer(order)).font(.headline).fixedSize(horizontal: false, vertical: true)
             ViewThatFits(in: .horizontal) {
                 HStack { stage(order); Spacer(); amount(order) }
                 VStack(alignment: .leading) { stage(order); amount(order) }
             }
-        }.padding(.vertical, 5)
+        }
     }
 
     private func stage(_ order: CustomerOrder) -> some View {
-        Text(order.overdue == true ? "Просрочен" : order.stage).font(.subheadline)
-            .foregroundStyle(order.overdue == true ? Color.red : Color.secondary)
+        StatusBadge(text: order.overdue == true ? "Просрочен" : order.stage,
+                    tone: order.overdue == true ? VectoTheme.danger : (order.status == "shipped" || order.status == "closed" ? Color.stockOK : Color.copper))
     }
 
     private func amount(_ order: CustomerOrder) -> some View {
@@ -230,14 +237,15 @@ struct CustomerOrders: View {
         working = true
         readID = UUID()
         loading = false
+        VectoHaptic.confirm()
         do {
             let updated = try await api.changeOrder(change.order, action: change.action,
                                                     amount: change.amount, key: change.id)
             accept(updated)
-        } catch {
+        } catch let err {
             payment = ""
             readError = "Сверьте статус перед повтором."
-            message = error.localizedDescription + "\nСверьте статус перед повтором."
+            message = err.localizedDescription + "\nСверьте статус перед повтором."
         }
         working = false
         await reload()
@@ -259,8 +267,10 @@ struct CustomerOrders: View {
             }
             rows = list
             readError = ""
-        } catch {
-            if ticket == readID && !Task.isCancelled { readError = error.localizedDescription }
+        } catch let err {
+            if ticket == readID && !Task.isCancelled {
+                readError = (err as? LocalizedError)?.errorDescription ?? "Не удалось загрузить заказы. Проверьте связь."
+            }
         }
     }
 }

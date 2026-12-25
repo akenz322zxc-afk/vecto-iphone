@@ -55,13 +55,21 @@ final class Workspace: ObservableObject {
     @Published private(set) var data: Snapshot?
     @Published private(set) var challenge: String?
     @Published private(set) var busy = false
-    @Published private(set) var locked = SessionKey.read() != nil
+    @Published private(set) var locked = false
+    @Published private(set) var restoring = SessionKey.read() != nil
     @Published var alert: String?
+    @Published var loginError: String?
     @Published private(set) var stale = false
     @Published private(set) var pulse = 0
     @Published private(set) var drafts: [SavedList] = []
     @Published private(set) var draftReadFailed = false
     private var loading = false
+    private var authenticating = false
+    static let faceIDKey = "vecto.faceid"
+    static let lockTimeout: TimeInterval = 5 * 60
+
+    var faceIDEnabled: Bool { UserDefaults.standard.bool(forKey: Self.faceIDKey) }
+    var hasSavedSession: Bool { SessionKey.read() != nil }
 
     func monitorConnectivity() async {
         guard token != nil else { return }
@@ -193,10 +201,32 @@ final class Workspace: ObservableObject {
     private var generation = UUID()
     private var loadID = UUID()
 
+    func restoreSession() async {
+        guard !busy, token == nil, data == nil, let session = SessionKey.read() else {
+            restoring = false
+            return
+        }
+        restoring = true
+        busy = true
+        defer { busy = false; restoring = false }
+        let stamp = generation
+        displayName = SessionKey.displayName()
+        webAccount = SessionKey.account()
+        token = session
+        locked = false
+        loginError = nil
+        do {
+            try await load()
+        } catch {
+            if generation == stamp { handle(error) }
+        }
+    }
+
     func login(name: String, password: String, company: String, code: String) async {
         guard !busy, token == nil else { return }
         loadID = UUID()
         busy = true
+        loginError = nil
         defer { busy = false }
         let api = WarehouseAPI(token: nil)
         let stamp = generation
@@ -225,7 +255,10 @@ final class Workspace: ObservableObject {
             locked = false
             try await load()
         } catch {
-            if generation == stamp { handle(error) }
+            if generation == stamp {
+                loginError = (error as? StockError)?.errorDescription ?? "Не удалось войти. Проверьте логин, пароль и связь."
+                handle(error)
+            }
         }
     }
 
@@ -245,31 +278,52 @@ final class Workspace: ObservableObject {
         if token != nil || data != nil {
             token = nil
             data = nil
-            locked = true
+            locked = faceIDEnabled && SessionKey.read() != nil
             alert = nil
         }
     }
 
     func unlock() async {
-        guard !busy else { return }
+        guard !busy, !authenticating else { return }
+        authenticating = true
         loadID = UUID()
         busy = true
-        defer { busy = false }
+        defer { busy = false; authenticating = false }
         let stamp = generation
         do {
-            let allowed = try await LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Открыть склад VECTO")
+            let context = LAContext()
+            context.localizedCancelTitle = "Отмена"
+            var policyError: NSError?
+            let policy: LAPolicy = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &policyError)
+                ? .deviceOwnerAuthenticationWithBiometrics : .deviceOwnerAuthentication
+            let allowed = try await context.evaluatePolicy(policy, localizedReason: "Открыть склад VECTO")
             guard allowed, stamp == generation else { return }
             guard let session = SessionKey.read() else { throw StockError.expired }
             displayName = SessionKey.displayName()
             webAccount = SessionKey.account()
             token = session
             locked = false
+            restoring = true
             try await load()
-        } catch is LAError {
-            alert = "Подтвердите вход на iPhone или войдите заново."
+            restoring = false
+        } catch let err as LAError {
+            restoring = false
+            if err.code != .userCancel && err.code != .appCancel && err.code != .systemCancel {
+                loginError = "Не удалось подтвердить Face ID. Попробуйте ещё раз или войдите заново."
+            }
         } catch {
+            restoring = false
             if stamp == generation { handle(error) }
         }
+    }
+
+    func prepareLaunch() async {
+        if faceIDEnabled, hasSavedSession {
+            locked = true
+            restoring = false
+            return
+        }
+        await restoreSession()
     }
 
     func logout() async {
@@ -302,9 +356,12 @@ final class Workspace: ObservableObject {
             token = nil
             locked = false
         }
-        if token != nil { locked = true; token = nil }
+        if token != nil { locked = faceIDEnabled; token = nil }
         data = nil
-        alert = (error as? StockError)?.errorDescription ?? StockError.unavailable.errorDescription
+        restoring = false
+        let message = (error as? StockError)?.errorDescription ?? StockError.unavailable.errorDescription
+        if loginError == nil { loginError = message }
+        alert = message
     }
 
     private func load() async throws {
