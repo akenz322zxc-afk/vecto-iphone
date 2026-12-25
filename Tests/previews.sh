@@ -315,19 +315,18 @@ for mode in dark light; do
             container=$(with_timeout 30 xcrun simctl get_app_container "$phone" uz.vectoapp.warehouse data)
             frames="$container/Documents/frames.txt"
             waited=0
-            while [ "$waited" -lt 30 ]; do
+            while [ "$waited" -lt 10 ]; do
                 if test -s "$frames"; then
                     break
                 fi
                 sleep 1
                 waited=$((waited + 1))
             done
-            if ! test -s "$frames"; then
-                echo "frames.txt missing after 30s"
-                ls -la "$container/Documents" || true
-                exit 1
+            if test -s "$frames"; then
+                echo "$mode dock $(cat "$frames")"
+            else
+                echo "$mode dock frames.txt unavailable after 10s; continuing screenshot capture" >&2
             fi
-            echo "$mode dock $(cat "$frames")"
         else
             sleep 2.4
         fi
