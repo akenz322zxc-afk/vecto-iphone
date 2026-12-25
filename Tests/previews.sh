@@ -24,7 +24,24 @@ out="$PWD/Previews"
 mkdir -p "$out"
 cp -R VECTO VECTO.xcodeproj "$work/app/"
 cd "$work/app"
-devices_json=$(with_timeout 60 xcrun simctl list devices available -j)
+# Cold macos-15-intel runners can hang CoreSimulator before any device is selected.
+devices_json=""
+listed=0
+for attempt in 1 2 3; do
+  if devices_json=$(with_timeout 90 xcrun simctl list devices available -j); then
+    listed=1
+    break
+  fi
+  echo "xcrun simctl list devices available -j failed (attempt ${attempt}/3)" >&2
+  if [ "$attempt" -lt 3 ]; then
+    killall -9 com.apple.CoreSimulator.CoreSimulatorService 2>/dev/null || true
+    sleep 3
+  fi
+done
+if [ "$listed" -ne 1 ]; then
+  echo "failed to list available simulator devices after 3 attempts" >&2
+  exit 1
+fi
 phone=$(printf '%s' "$devices_json" | python3 -c '
 import sys,json
 phones = [d for key,ds in json.load(sys.stdin)["devices"].items() if ".iOS-26-" in key for d in ds if d["name"].startswith("iPhone")]
