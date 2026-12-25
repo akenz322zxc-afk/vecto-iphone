@@ -19,38 +19,72 @@ xcrun simctl boot "$phone"
 trap 'xcrun simctl shutdown "$phone" || true' EXIT
 python3 - <<'PY'
 from pathlib import Path
-notice=Path("VECTO/Notifications.swift")
-notice.write_text(notice.read_text().replace("if let data = store.data {", "if let data = Optional(Workspace.Snapshot.sample) {").replace("private var overdue: Int?", "private var overdue: Int? = 0").replace("else { overdue = nil; return }", "else { return }"))
-o=Path("VECTO/Orders.swift")
+
+def patch(path, pairs):
+    text = Path(path).read_text()
+    for old, new in pairs:
+        if old not in text:
+            raise SystemExit(f"preview patch missed {path}: {old!r}")
+        text = text.replace(old, new)
+    Path(path).write_text(text)
+
+notice = Path("VECTO/Notifications.swift")
+patch(notice, [
+    ("} else if let data = store.data {", "} else if let data = Optional(Workspace.Snapshot.sample) {"),
+    ("private var overdue: Int?", "private var overdue: Int? = 0"),
+    ("else { overdue = nil; return }", "else { return }"),
+])
+
+o = Path("VECTO/Orders.swift")
 fixture = '{"id":"3059825f-47b3-42fd-ab4b-456312345678","number":"ЗК-0184","invoiceNumber":"СЧ-0184","status":"shipped","date":"2026-12-20","revision":"v3","shippedAt":"2026-12-21T12:01:00Z","partyId":7,"paymentTermDays":30,"paymentDueDate":"2027-01-20","overdue":false,"paid":90000,"due":150000,"total":240000,"lines":[{"itemId":"p1","name":"Хлеб белый","unit":"шт","quantity":40,"price":6000}]}'
-orders=o.read_text().replace("@State private var rows: [CustomerOrder] = []", '@State private var rows = try! JSONDecoder().decode([CustomerOrder].self, from: Data(#"[' + fixture + ']"#.utf8))')
-o.write_text(orders.replace("@State private var selected: String?", '@State private var selected: String? = "3059825f-47b3-42fd-ab4b-456312345678"'))
-p=Path("VECTO/VectoApp.swift")
-s=p.read_text().replace("if let data = store.data {","if let data = Optional(Workspace.Snapshot.sample) {")
-s=s.replace("@State private var selected = SectionTab.overview", '@State private var selected = SectionTab(rawValue: ProcessInfo.processInfo.arguments.last ?? "") ?? .overview')
-s=s.replace("@State private var creation: NewRecord?", '@State private var creation: NewRecord? = NewRecord(rawValue: ProcessInfo.processInfo.arguments.last ?? "")')
-s=s.replace("@State private var actions = false", '@State private var actions = ProcessInfo.processInfo.arguments.last == "Действия"')
-s=s.replace(".environmentObject(store)", '.environmentObject(store).preferredColorScheme(ProcessInfo.processInfo.arguments.contains("preview-light") ? .light : .dark)')
-s=s.replace("@State private var job: Production?", '@State private var job: Production? = ProcessInfo.processInfo.arguments.last == "Выпуск" ? Workspace.Snapshot.sample.production.first : nil')
-s=s.replace("@State private var restored = false", "@State private var restored = true")
-s=s.replace('private var name = ""', 'private var name = ProcessInfo.processInfo.arguments.last == "Задание" ? "Хлеб белый" : ""')
-s=s.replace('private var quantity = ""', 'private var quantity = ProcessInfo.processInfo.arguments.last == "Задание" ? "10" : ""')
-s=s.replace('@State private var notices = false', '@State private var notices = ProcessInfo.processInfo.arguments.last == "Уведомления"')
-s=s.replace('@State private var profile = false', '@State private var profile = ProcessInfo.processInfo.arguments.last == "Профиль"')
-s=s.replace('@AppStorage("vecto.board") private var layout = 0', '@State private var layout = ["Аналитика":1,"Компактный":2][ProcessInfo.processInfo.arguments.last ?? ""] ?? 0')
-s=s.replace('@State private var editing: Material?', '@State private var editing: Material? = ProcessInfo.processInfo.arguments.last == "Правка" ? Workspace.Snapshot.sample.stock.first : nil')
-s=s.replace('SectionTab(rawValue: ProcessInfo.processInfo.arguments.last ?? "")', 'SectionTab(rawValue: ["Правка":"Склад","Приёмка":"Закупки","Карточка":"Склад"][ProcessInfo.processInfo.arguments.last ?? ""] ?? ProcessInfo.processInfo.arguments.last ?? "")')
-s=s.replace('@State private var order: Purchase?', '@State private var order: Purchase? = ProcessInfo.processInfo.arguments.last == "Приёмка" ? Workspace.Snapshot.sample.waiting.first : nil')
-s=s.replace('ProcessInfo.processInfo.arguments.last == "Выпуск" ? Workspace.Snapshot.sample.production.first : nil','["Выпуск","Частично"].contains(ProcessInfo.processInfo.arguments.last ?? "") ? Workspace.Snapshot.sample.pending.first : nil')
-s=s.replace('return HStack(spacing: 8) {\n        DisclosureGroup {','return HStack(spacing: 8) {\n        DisclosureGroup(isExpanded: .constant(ProcessInfo.processInfo.arguments.last == "Карточка" && row.name == "Мука")) {')
-s=s.replace('@State private var entries: [TillHistoryEntry] = []','@State private var entries: [TillHistoryEntry] = [.init(id: "test", number: "181", date: "2026-12-20T09:00:00Z", warehouseId: "main", isReturn: false, status: "paid", total: 12000, discount: 0, lines: [.init(name: "Хлеб белый", itemId: "1", quantity: 2, price: 6000)], payments: [.init(method: "cash", amount: 12000)])]').replace('@State private var loading = true','@State private var loading = false')
-extra=Path("VECTO/PhoneViews.swift")
-extra.write_text(extra.read_text().replace('private var quantity = ""','private var quantity = "420"').replace('private var amount = ""','private var amount = "6950"'))
-rel=Path("VECTO/Release.swift")
-rel.write_text(rel.read_text().replace('private var partial = false','private var partial = ProcessInfo.processInfo.arguments.last == "Частично"').replace('private var quantity = ""','private var quantity = "100"'))
-o.write_text(o.read_text().replace('private var composing = false','private var composing = ProcessInfo.processInfo.arguments.last == "Новый-заказ"').replace('private var policy: OrderPolicy?', 'private var policy: OrderPolicy? = OrderPolicy(terms: ["7": 30], canSetTerms: true)').replace('private var catalog: [Material] = []','private var catalog: [Material] = Workspace.Snapshot.sample.products ?? []').replace('private var buyer: Int64?', 'private var buyer: Int64? = 7').replace('private var lines: [CustomerOrder.Line] = []','private var lines: [CustomerOrder.Line] = [.init(itemId: "1", name: "Хлеб белый", unit: "шт", quantity: 40, price: 6000)]'))
-s=s.replace('@State private var menu = false' , '@State private var menu = ProcessInfo.processInfo.arguments.last == "Меню"')
-s=s.replace("MainTabs(data: data)", """Group {
+patch(o, [
+    ("@State private var rows: [CustomerOrder] = []", '@State private var rows = try! JSONDecoder().decode([CustomerOrder].self, from: Data(#"[' + fixture + ']"#.utf8))'),
+    ("@State private var selected: String?", '@State private var selected: String? = "3059825f-47b3-42fd-ab4b-456312345678"'),
+    ("private var composing = false", 'private var composing = ProcessInfo.processInfo.arguments.last == "Новый-заказ"'),
+    ("private var policy: OrderPolicy?", 'private var policy: OrderPolicy? = OrderPolicy(terms: ["7": 30], canSetTerms: true)'),
+    ("private var catalog: [Material] = []", "private var catalog: [Material] = Workspace.Snapshot.sample.products ?? []"),
+    ("private var buyer: Int64?", "private var buyer: Int64? = 7"),
+    ("private var lines: [CustomerOrder.Line] = []", 'private var lines: [CustomerOrder.Line] = [.init(itemId: "1", name: "Хлеб белый", unit: "шт", quantity: 40, price: 6000)]'),
+])
+
+p = Path("VECTO/VectoApp.swift")
+s = p.read_text()
+replacements = [
+    ("if let data = store.data {", "if let data = Optional(Workspace.Snapshot.sample) {"),
+    ("@State private var selected = SectionTab.overview", '@State private var selected = SectionTab(rawValue: ProcessInfo.processInfo.arguments.last ?? "") ?? .overview'),
+    ("@State private var creation: NewRecord?", '@State private var creation: NewRecord? = NewRecord(rawValue: ProcessInfo.processInfo.arguments.last ?? "")'),
+    ("@State private var actions = false", '@State private var actions = ProcessInfo.processInfo.arguments.last == "Действия"'),
+    (".environmentObject(store)", '.environmentObject(store).preferredColorScheme(ProcessInfo.processInfo.arguments.contains("preview-light") ? .light : .dark)'),
+    ("@State private var job: Production?", '@State private var job: Production? = ["Выпуск","Частично"].contains(ProcessInfo.processInfo.arguments.last ?? "") ? Workspace.Snapshot.sample.pending.first : nil'),
+    ("@State private var restored = false", "@State private var restored = true"),
+    ('private var name = ""', 'private var name = ProcessInfo.processInfo.arguments.last == "Задание" ? "Хлеб белый" : ""'),
+    ('@State private var quantity = ""', '@State private var quantity = ProcessInfo.processInfo.arguments.last == "Задание" ? "10" : ""'),
+    ('@State private var notices = false', '@State private var notices = ProcessInfo.processInfo.arguments.last == "Уведомления"'),
+    ('@State private var profile = false', '@State private var profile = ProcessInfo.processInfo.arguments.last == "Профиль"'),
+    ('@AppStorage("vecto.board") private var layout = 0', '@State private var layout = ["Аналитика":1,"Компактный":2][ProcessInfo.processInfo.arguments.last ?? ""] ?? 0'),
+    ('@State private var editing: Material?', '@State private var editing: Material? = ProcessInfo.processInfo.arguments.last == "Правка" ? Workspace.Snapshot.sample.stock.first : nil'),
+    ('SectionTab(rawValue: ProcessInfo.processInfo.arguments.last ?? "")', 'SectionTab(rawValue: ["Правка":"Склад","Приёмка":"Закупки","Карточка":"Склад"][ProcessInfo.processInfo.arguments.last ?? ""] ?? ProcessInfo.processInfo.arguments.last ?? "")'),
+    ('@State private var order: Purchase?', '@State private var order: Purchase? = ProcessInfo.processInfo.arguments.last == "Приёмка" ? Workspace.Snapshot.sample.waiting.first : nil'),
+    ('@State private var entries: [TillHistoryEntry] = []', '@State private var entries: [TillHistoryEntry] = [.init(id: "test", number: "181", date: "2026-12-20T09:00:00Z", warehouseId: "main", isReturn: false, status: "paid", total: 12000, discount: 0, lines: [.init(name: "Хлеб белый", itemId: "1", quantity: 2, price: 6000)], payments: [.init(method: "cash", amount: 12000)])]'),
+    ('@State private var loading = true', '@State private var loading = false'),
+    ('@State private var menu = false', '@State private var menu = ProcessInfo.processInfo.arguments.last == "Меню"'),
+    ("@State private var ready = false", "@State private var ready = true"),
+    ("@State private var shift: TillShift?", '@State private var shift: TillShift? = TillShift(id: "demo", report: TillShift.Report(expectedCash: 10000))'),
+    ("@State private var stock: [Material] = []", '@State private var stock: [Material] = [Material(itemId: "1", name: "Хлеб белый", unit: "шт", quantity: 12, price: 6000)]'),
+    ("@State private var lines: [TillReceipt.Line] = []", '@State private var lines: [TillReceipt.Line] = [.init(itemId: "1", quantity: 2, price: 6000)]'),
+    ("@State private var rows: [StaffMember] = []", '@State private var rows: [StaffMember] = [.init(id: 1, username: "Менеджер", role: "manager", disabled: false, deleted: false)]'),
+]
+for old, new in replacements:
+    if old not in s:
+        raise SystemExit(f"preview patch missed VECTO/VectoApp.swift: {old!r}")
+    s = s.replace(old, new)
+
+old_main = '''                        MainTabs(data: data, openERP: { route in
+                            erp.open(route, session: store.webSession,
+                                dark: appearance == 2 || (appearance == 0 && scheme == .dark))
+                            erpVisible = true
+                        })'''
+new_main = '''                        Group {
                         switch ProcessInfo.processInfo.arguments.last {
                         case "Напоминание": NoticeCenter(size: .constant(.large)) { _ in }
                         case "Вход": SignInView()
@@ -60,18 +94,24 @@ s=s.replace("MainTabs(data: data)", """Group {
                         case "Заказы": NavigationStack { CustomerOrders(data: data) }
                         case "Касса": NavigationStack { TillView(currency: "UZS") }
                         case "Чат": NavigationStack { ChatView() }
+                        case "Задачи": NavigationStack { TasksView() }
+                        case "Календарь": NavigationStack { CalendarBoard() }
+                        case "Отчёты": NavigationStack { ReportsHub(data: data) }
+                        case "Настройки": NavigationStack { WarehouseSettings(data: data) }
                         case "Сотрудники": NavigationStack { StaffView() }
-                        default: MainTabs(data: data)
+                        default: MainTabs(data: data, openERP: { route in
+                            erp.open(route, session: store.webSession,
+                                dark: appearance == 2 || (appearance == 0 && scheme == .dark))
+                            erpVisible = true
+                        })
                         }
-                    }""")
-s=s.replace("@State private var ready = false", "@State private var ready = true")
-s=s.replace("@State private var shift: TillShift?", '@State private var shift: TillShift? = TillShift(id: "demo", report: TillShift.Report(expectedCash: 10000))')
-s=s.replace("@State private var stock: [Material] = []", '@State private var stock: [Material] = [Material(itemId: "1", name: "Хлеб белый", unit: "шт", quantity: 12, price: 6000)]')
-s=s.replace("@State private var lines: [TillReceipt.Line] = []", '@State private var lines: [TillReceipt.Line] = [.init(itemId: "1", quantity: 2, price: 6000)]')
-s=s.replace("@State private var rows: [StaffMember] = []", '@State private var rows: [StaffMember] = [.init(id: 1, username: "Менеджер", role: "manager", disabled: false, deleted: false)]')
-s=s.replace("@State private var rows: [TeamMessage] = []", '@State private var rows: [TeamMessage] = [.init(id: 1, author_name: "Анна", body: "Поставка принята. Сверьте остатки.", created: "2026-12-18T10:30:00Z")]')
-assert "Optional(Workspace.Snapshot.sample)" in s
-s=s.replace("        .safeAreaInset(edge: .bottom, spacing: 0) {", """
+                    }'''
+if old_main not in s:
+    raise SystemExit("preview patch missed MainTabs call")
+s = s.replace(old_main, new_main, 1)
+
+old_inset = "        .safeAreaInset(edge: .bottom, spacing: 0) {"
+new_inset = '''
         .task {
             guard ProcessInfo.processInfo.arguments.last == "Обзор" else { return }
             try? await Task.sleep(for: .seconds(1))
@@ -84,8 +124,11 @@ s=s.replace("        .safeAreaInset(edge: .bottom, spacing: 0) {", """
             }
             probe.stop()
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {""", 1)
-s += """
+        .safeAreaInset(edge: .bottom, spacing: 0) {'''
+if old_inset not in s:
+    raise SystemExit("preview patch missed dock inset")
+s = s.replace(old_inset, new_inset, 1)
+s += '''
 import UIKit
 @MainActor private final class PreviewFrames: NSObject {
     static func checkDraftStorage() throws {
@@ -142,15 +185,59 @@ import UIKit
         try? result.write(to: url, atomically: true, encoding: .utf8)
     }
 }
-"""
+'''
+if "Optional(Workspace.Snapshot.sample)" not in s:
+    raise SystemExit("preview sample injection failed")
 p.write_text(s)
-w=Path("VECTO/Workspace.swift")
-w.write_text(w.read_text().replace("private(set) var draftKey: String?", 'private(set) var draftKey: String? = "fixture"').replace("var drafts: [SavedList] = []", """var drafts: [SavedList] = {
+
+patch("VECTO/PhoneViews.swift", [
+    ('private var quantity = ""', 'private var quantity = "420"'),
+    ('private var amount = ""', 'private var amount = "6950"'),
+    ("@State private var expanded = false", '@State private var expanded = ProcessInfo.processInfo.arguments.last == "Карточка"'),
+])
+patch("VECTO/Release.swift", [
+    ("private var partial = false", 'private var partial = ProcessInfo.processInfo.arguments.last == "Частично"'),
+    ('private var quantity = ""', 'private var quantity = "100"'),
+])
+patch("VECTO/TeamViews.swift", [
+    ("@State private var rows: [TeamMessage] = []", '@State private var rows: [TeamMessage] = [.init(id: 1, author_name: "Анна", body: "Поставка принята. Сверьте остатки.", created: "2026-12-18T10:30:00Z", author: "anna"), .init(id: 2, author_name: "Вы", body: "Принял, сверю до обеда.", created: "2026-12-18T10:42:00Z", author: "preview")]'),
+    ("@State private var people: [ChatPerson] = []", '@State private var people: [ChatPerson] = [.init(username: "anna", name: "Анна", role: "manager", unread: 0)]'),
+    ("@State private var rows: [TeamTask] = []", '''@State private var rows: [TeamTask] = try! JSONDecoder().decode([TeamTask].self, from: Data(#"[{"id":1,"title":"Сверить остаток муки","note":"После приёмки","due":"2026-12-24","assignee":"Анна","author":"admin","status":"open"},{"id":2,"title":"Подготовить выпуск хлеба","due":"2026-12-25","assignee":"Технолог","author":"admin","status":"open"},{"id":3,"title":"Закрыть вчерашнюю смену","due":"2026-12-24","author":"admin","status":"done"}]"#.utf8))'''),
+    ("@State private var events: [CalendarEvent] = []", '''@State private var events: [CalendarEvent] = try! JSONDecoder().decode([CalendarEvent].self, from: Data(#"[{"id":4,"title":"Поставка муки","day":"2026-12-25","time":"09:30","kind":"delivery","note":"Нурли Савдо","author":"admin"},{"id":5,"title":"Напоминание кладовщику","day":"2026-12-25","time":"14:00","kind":"reminder","author":"admin"}]"#.utf8))'''),
+    ("@State private var plans: [PlanItem] = []", '''@State private var plans: [PlanItem] = try! JSONDecoder().decode([PlanItem].self, from: Data(#"[{"entity":"purchase","id":9,"day":"2026-12-25","title":"Мука","quantity":240,"unit":"кг","party":"Нурли Савдо","done":false},{"entity":"production","id":1,"day":"2026-12-25","title":"Печенье овсяное","quantity":300,"unit":"кг","done":false}]"#.utf8))'''),
+    ("@State private var month = Date()", '@State private var month = WarehouseDate.formatter("yyyy-MM-dd").date(from: "2026-12-25") ?? Date()'),
+    ("@State private var selected = WarehouseDate.key(Date())", '@State private var selected = "2026-12-25"'),
+    ("@State private var loading = true", "@State private var loading = false"),
+    ("""    private func fetch() async {
+        guard let api = store.sessionAPI else { return }
+        loading = true""", """    private func fetch() async {
+        guard let api = store.sessionAPI else { loading = false; return }
+        loading = true"""),
+])
+patch("VECTO/CatalogViews.swift", [
+    ("@State private var catalog: [ReportCatalog.Item] = []", '@State private var catalog: [ReportCatalog.Item] = [ReportCatalog.Item(id: "stock", title: "Остатки", description: "Склад и стоимость запасов"), ReportCatalog.Item(id: "purchases", title: "Закупки", description: "Принятые поставки за период"), ReportCatalog.Item(id: "sales", title: "Продажи", description: "Отгрузки и выручка")]'),
+    ("""    private func loadCatalog() async {
+        guard let api = store.sessionAPI else { return }
+        loading = true""", """    private func loadCatalog() async {
+        guard let api = store.sessionAPI else { loading = false; return }
+        loading = true"""),
+])
+
+w = Path("VECTO/Workspace.swift")
+text = w.read_text()
+for old, new in [
+    ("private(set) var draftKey: String?", 'private(set) var draftKey: String? = "fixture"'),
+    ("var drafts: [SavedList] = []", '''var drafts: [SavedList] = {
     guard ProcessInfo.processInfo.arguments.last == "Действия" else { return [] }
     let flour = Material(itemId: "7", name: "Мука", unit: "кг", quantity: 20, price: 6800)
     let row = try! RecordDraft(kind: .purchase, item: flour, recipe: nil, quantity: "25", price: "6800", party: 7)
     return [try! SavedList(records: [row])]
-}()"""))
+}()'''),
+]:
+    if old not in text:
+        raise SystemExit(f"preview patch missed VECTO/Workspace.swift: {old!r}")
+    text = text.replace(old, new)
+w.write_text(text)
 PY
 cat >> VECTO/Workspace.swift <<'SWIFT'
 
@@ -178,7 +265,7 @@ xcrun simctl bootstatus "$phone" -b
 xcrun simctl install "$phone" "$work/build/Build/Products/Debug-iphonesimulator/VECTO.app"
 for mode in dark light; do
     xcrun simctl ui "$phone" appearance "$mode"
-    for screen in Обзор Аналитика Компактный Меню Склад Правка Карточка Уведомления Профиль Действия Закупки Производство Продукция Рецепты Продажи Контрагенты Заказы Новый-заказ Касса Закупка Задание Выпуск Частично Продажа Приёмка Чат Сотрудники Напоминание Движение История Вход; do
+    for screen in Обзор Аналитика Компактный Меню Склад Правка Карточка Уведомления Профиль Действия Закупки Производство Продукция Рецепты Продажи Контрагенты Заказы Новый-заказ Касса Закупка Задание Выпуск Частично Продажа Приёмка Чат Задачи Календарь Отчёты Настройки Сотрудники Напоминание Движение История Вход; do
         xcrun simctl launch --terminate-running-process "$phone" uz.vectoapp.warehouse "preview-$mode" "$screen"
         if [ "$screen" = Обзор ]; then sleep 8; else sleep 2.4; fi
         if [ "$screen" = Обзор ]; then

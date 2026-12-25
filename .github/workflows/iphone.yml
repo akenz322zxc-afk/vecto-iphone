@@ -21,7 +21,7 @@ jobs:
         run: |
           set -eu
           xcodebuild -version
-          xcrun swiftc VECTO/Warehouse.swift Tests/main.swift -o "$RUNNER_TEMP/check"
+          xcrun swiftc VECTO/Warehouse.swift VECTO/Team.swift Tests/main.swift -o "$RUNNER_TEMP/check"
           "$RUNNER_TEMP/check"
       - name: Build iPhone release for personal signing
         run: |

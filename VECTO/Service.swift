@@ -103,6 +103,8 @@ struct WarehouseAPI {
             request.httpMethod = method
             request.httpBody = body
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        } else if method != "POST" {
+            request.httpMethod = method
         }
         if let operation { request.setValue(operation.uuidString, forHTTPHeaderField: "Idempotency-Key") }
         let (data, response) = try await Self.connection.data(for: request)
@@ -110,7 +112,11 @@ struct WarehouseAPI {
         if path.hasPrefix("orders"), [400, 404, 409].contains(http.statusCode),
            let notice = try? JSONDecoder().decode(OrderNotice.self, from: data) { throw notice }
         switch http.statusCode {
-        case 200...299: return try JSONDecoder().decode(T.self, from: data)
+        case 200...299:
+            if data.isEmpty { throw StockError.failed }
+            if let decoded = try? JSONDecoder().decode(T.self, from: data) { return decoded }
+            if T.self == Receipt.self, let receipt = Receipt(success: true) as? T { return receipt }
+            return try JSONDecoder().decode(T.self, from: data)
         case 401: throw token == nil ? StockError.credentials : StockError.expired
         case 403: throw StockError.forbidden
         case 409: throw StockError.changed
@@ -317,20 +323,174 @@ extension WarehouseAPI {
     }
 
     func unreadGeneral() async throws -> Int {
-        struct Summary: Decodable {
-            struct General: Decodable { let unread: Int }
-            let general: General
-        }
-        let result: Summary = try await request("team/chat/people")
+        let result: ChatPeople = try await firstAvailable(["chat/people", "team/chat/people"])
         return max(result.general.unread, 0)
     }
-    func readGeneral(through id: Int64) async throws {
-        guard id > 0 else { throw StockError.invalid }
-        let _: Receipt = try await request("team/chat/read", body: JSONEncoder().encode(["lastId": id]))
+    func chatPeople() async throws -> ChatPeople {
+        try await firstAvailable(["chat/people", "team/chat/people"])
     }
-    func messages() async throws -> [TeamMessage] { try await request("team/chat") }
-    func sendMessage(_ body: String) async throws -> TeamMessage {
-        try await request("team/chat", body: JSONEncoder().encode(["body":body]), operation: UUID())
+    func readGeneral(through id: Int64, peer: String? = nil) async throws {
+        guard id > 0 else { throw StockError.invalid }
+        struct Mark: Encodable { let lastId: Int64; let with: String? }
+        let body = try JSONEncoder().encode(Mark(lastId: id, with: peer))
+        do {
+            let _: Receipt = try await request("chat/read", body: body)
+        } catch {
+            let _: Receipt = try await request("team/chat/read", body: JSONEncoder().encode(["lastId": id]))
+        }
+    }
+    func messages(peer: String? = nil, after: Int64? = nil) async throws -> [TeamMessage] {
+        var parts: [String] = []
+        if let peer, !peer.isEmpty { parts.append("with=\(peer.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? peer)") }
+        if let after, after > 0 { parts.append("after=\(after)") }
+        let query = parts.isEmpty ? "" : "?" + parts.joined(separator: "&")
+        do { return try await request("chat" + query) }
+        catch { return try await request("team/chat") }
+    }
+    func sendMessage(_ body: String, peer: String? = nil) async throws -> TeamMessage {
+        struct Outgoing: Encodable { let body: String; let to: String? }
+        let payload = try JSONEncoder().encode(Outgoing(body: body, to: peer))
+        do { return try await request("chat", body: payload, operation: UUID()) }
+        catch { return try await request("team/chat", body: JSONEncoder().encode(["body": body]), operation: UUID()) }
+    }
+    func deleteMessage(_ id: Int64) async throws {
+        guard id > 0 else { throw StockError.invalid }
+        do { try await delete("chat/\(id)") }
+        catch { try await delete("team/chat/\(id)") }
+    }
+    func tasks() async throws -> [TeamTask] { try await request("tasks") }
+    func saveTask(_ draft: TaskDraft, id: Int64?) async throws {
+        struct Body: Encodable {
+            let title: String
+            let note: String?
+            let due: String?
+            let assignee: String?
+        }
+        let body = try JSONEncoder().encode(Body(title: draft.title, note: draft.note, due: draft.due, assignee: draft.assignee))
+        if let id { try await acknowledge("tasks/\(id)", body: body, method: "PATCH") }
+        else { try await acknowledge("tasks", body: body, operation: UUID()) }
+    }
+    func setTask(_ task: TeamTask, done: Bool) async throws {
+        try await acknowledge("tasks/\(task.id)", body: JSONEncoder().encode(["status": done ? "done" : "open"]), method: "PATCH")
+    }
+    func deleteTask(_ id: Int64) async throws { try await delete("tasks/\(id)") }
+    func events(from: String, to: String) async throws -> [CalendarEvent] {
+        try await request("calendar?from=\(from)&to=\(to)")
+    }
+    func plans(from: String, to: String) async throws -> [PlanItem] {
+        try await request("plans?from=\(from)&to=\(to)")
+    }
+    func saveEvent(_ draft: EventDraft, id: Int64?) async throws {
+        struct Body: Encodable {
+            let title: String
+            let day: String
+            let time: String?
+            let kind: String
+            let note: String?
+        }
+        let body = try JSONEncoder().encode(Body(title: draft.title, day: draft.day, time: draft.time, kind: draft.kind, note: draft.note))
+        if let id { try await acknowledge("calendar/\(id)", body: body, method: "PATCH") }
+        else { try await acknowledge("calendar", body: body, operation: UUID()) }
+    }
+    func deleteEvent(_ id: Int64) async throws { try await delete("calendar/\(id)") }
+    func reports() async throws -> ReportCatalog { try await request("reports") }
+    func report(_ id: String, period: String) async throws -> ReportTable {
+        let encoded = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        return try await request("reports/\(encoded)?period=\(period)&format=json")
+    }
+    func saveRecipe(_ draft: RecipeDraft, existing: Recipe?) async throws {
+        struct Body: Encodable {
+            let id: Int64?
+            let name: String
+            let outputUnit: String
+            let outputQuantity: Decimal
+            let ingredients: [Recipe.Part]
+            let created: String
+            let price: Decimal?
+        }
+        let created = existing?.created ?? WarehouseDate.key(Date())
+        if let existing, let key = existing.serverId {
+            let body = Body(id: Int64(key), name: draft.name, outputUnit: draft.outputUnit,
+                            outputQuantity: draft.outputQuantity, ingredients: draft.ingredients,
+                            created: created, price: existing.price)
+            try await acknowledge("recipes/\(key)", body: JSONEncoder().encode(body), method: "PUT")
+        } else {
+            let stamp = Int64(Date().timeIntervalSince1970 * 1000)
+            let body = Body(id: stamp, name: draft.name, outputUnit: draft.outputUnit,
+                            outputQuantity: draft.outputQuantity, ingredients: draft.ingredients,
+                            created: created, price: nil)
+            try await acknowledge("recipes", body: JSONEncoder().encode(body), operation: UUID())
+        }
+    }
+    func addPartner(_ draft: PartnerDraft) async throws {
+        struct Body: Encodable {
+            let name: String
+            let kind: String
+            let city: String?
+            let address: String?
+            let phones: [String]?
+        }
+        try await acknowledge("counterparties", body: JSONEncoder().encode(
+            Body(name: draft.name, kind: draft.kind, city: draft.city, address: draft.address, phones: draft.phones)
+        ), operation: UUID())
+    }
+    func saveSettings(_ draft: SettingsDraft) async throws {
+        struct Body: Encodable {
+            let companyName: String
+            let currency: String
+            let lowStockThreshold: Decimal
+        }
+        try await acknowledge("settings", body: JSONEncoder().encode(
+            Body(companyName: draft.companyName, currency: draft.currency, lowStockThreshold: draft.lowStockThreshold)
+        ), method: "PUT")
+    }
+
+    private func acknowledge(_ path: String, body: Data, operation: UUID? = nil, method: String = "POST") async throws {
+        guard let url = URL(string: "https://sklad.vectoapp.uz/api/" + path) else { throw StockError.invalid }
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        request.httpBody = body
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        if let token { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
+        if let operation { request.setValue(operation.uuidString, forHTTPHeaderField: "Idempotency-Key") }
+        let (_, response) = try await Self.connection.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw StockError.unavailable }
+        switch http.statusCode {
+        case 200...299: return
+        case 401: throw token == nil ? StockError.credentials : StockError.expired
+        case 403: throw StockError.forbidden
+        case 409: throw StockError.changed
+        default: throw StockError.failed
+        }
+    }
+
+    private func firstAvailable<T: Decodable>(_ paths: [String]) async throws -> T {
+        var last: Error = StockError.failed
+        for path in paths {
+            do { return try await request(path) }
+            catch { last = error }
+        }
+        throw last
+    }
+
+    private func delete(_ path: String) async throws {
+        guard let url = URL(string: "https://sklad.vectoapp.uz/api/" + path) else { throw StockError.invalid }
+        var request = URLRequest(url: url)
+        request.httpMethod = "DELETE"
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        if let token { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
+        let (_, response) = try await Self.connection.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw StockError.unavailable }
+        switch http.statusCode {
+        case 200...299: return
+        case 401: throw token == nil ? StockError.credentials : StockError.expired
+        case 403: throw StockError.forbidden
+        case 409: throw StockError.changed
+        default: throw StockError.failed
+        }
     }
     func staff() async throws -> [StaffMember] { try await request("users") }
     func setRole(_ role: String, for member: StaffMember) async throws {

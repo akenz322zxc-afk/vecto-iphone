@@ -13,6 +13,7 @@ struct SettingsSummary: Decodable {
     let companyName: String?
     let currency: String?
     let lowStockThreshold: Decimal?
+    var businessType: String? = nil
 }
 
 struct Partner: Decodable {
@@ -257,11 +258,52 @@ struct Recipe: Codable, Equatable, Identifiable {
         let quantity: Decimal
         let unit: String
     }
+    var serverId: String? = nil
     let name: String
     let outputUnit: String
     let outputQuantity: Decimal
     let ingredients: [Part]
-    var id: String { name }
+    var created: String? = nil
+    var price: Decimal? = nil
+    var id: String { serverId ?? name }
+
+    private enum CodingKeys: String, CodingKey {
+        case serverId = "id", name, outputUnit, outputQuantity, ingredients, created, price
+    }
+
+    init(name: String, outputUnit: String, outputQuantity: Decimal, ingredients: [Part],
+         serverId: String? = nil, created: String? = nil, price: Decimal? = nil) {
+        self.serverId = serverId
+        self.name = name
+        self.outputUnit = outputUnit
+        self.outputQuantity = outputQuantity
+        self.ingredients = ingredients
+        self.created = created
+        self.price = price
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        if let number = try? values.decode(Int64.self, forKey: .serverId) { serverId = String(number) }
+        else { serverId = try values.decodeIfPresent(String.self, forKey: .serverId) }
+        name = try values.decode(String.self, forKey: .name)
+        outputUnit = try values.decode(String.self, forKey: .outputUnit)
+        outputQuantity = try values.decode(Decimal.self, forKey: .outputQuantity)
+        ingredients = try values.decode([Part].self, forKey: .ingredients)
+        created = try values.decodeIfPresent(String.self, forKey: .created)
+        price = try values.decodeIfPresent(Decimal.self, forKey: .price)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encodeIfPresent(serverId, forKey: .serverId)
+        try values.encode(name, forKey: .name)
+        try values.encode(outputUnit, forKey: .outputUnit)
+        try values.encode(outputQuantity, forKey: .outputQuantity)
+        try values.encode(ingredients, forKey: .ingredients)
+        try values.encodeIfPresent(created, forKey: .created)
+        try values.encodeIfPresent(price, forKey: .price)
+    }
 }
 
 struct Sale: Decodable, Identifiable, Equatable {
@@ -582,9 +624,45 @@ struct SavedList: Codable {
 
 struct TeamMessage: Decodable, Identifiable {
     let id: Int64
+    let author: String?
     let author_name: String?
     let body: String
     let created: String
+
+    private enum CodingKeys: String, CodingKey { case id, author, author_name, body, created }
+
+    init(id: Int64, author_name: String?, body: String, created: String, author: String? = nil) {
+        self.id = id
+        self.author = author
+        self.author_name = author_name
+        self.body = body
+        self.created = created
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        if let number = try? values.decode(Int64.self, forKey: .id) { id = number }
+        else if let text = try? values.decode(String.self, forKey: .id), let number = Int64(text) { id = number }
+        else { throw StockError.invalid }
+        author = try values.decodeIfPresent(String.self, forKey: .author)
+        author_name = try values.decodeIfPresent(String.self, forKey: .author_name)
+        body = try values.decode(String.self, forKey: .body)
+        created = try values.decode(String.self, forKey: .created)
+    }
+}
+
+struct ChatPerson: Decodable, Identifiable {
+    let username: String
+    let name: String?
+    let role: String?
+    let unread: Int?
+    var id: String { username }
+}
+
+struct ChatPeople: Decodable {
+    struct General: Decodable { let unread: Int }
+    let general: General
+    let people: [ChatPerson]?
 }
 
 struct StaffMember: Decodable, Identifiable {
