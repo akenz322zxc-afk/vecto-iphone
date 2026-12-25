@@ -87,6 +87,9 @@ struct BulkSaleSheet: View {
                                         .font(.footnote).foregroundStyle(VectoTheme.danger)
                                 }
                             }.panel()
+                            .cardSwipe(trailing: [CardSwipeAction("Убрать", icon: "trash", destructive: true, run: {
+                                lines.removeAll { $0.id == line.wrappedValue.id }
+                            })])
                         }
                         LabeledContent("Итого", value: "\(total.display) \(data.currency)")
                             .font(.headline.monospacedDigit()).panel()
@@ -94,7 +97,7 @@ struct BulkSaleSheet: View {
                     if !problem.isEmpty { Text(problem).foregroundStyle(VectoTheme.danger) }
                 }.padding(16)
             }
-            .scrollDismissesKeyboard(.interactively)
+            .vectoKeyboardChrome()
             .background(Backdrop())
             .navigationTitle("Продажа списком")
             .navigationBarTitleDisplayMode(.inline)
@@ -120,6 +123,7 @@ struct BulkSaleSheet: View {
                 } label: { Image(systemName: "minus").frame(width: 36, height: 36) }
                 TextField("0", text: quantity)
                     .keyboardType(.decimalPad)
+                    .submitLabel(.done)
                     .multilineTextAlignment(.center)
                     .font(.headline.monospacedDigit())
                 Button {
@@ -128,7 +132,8 @@ struct BulkSaleSheet: View {
             }
             .padding(.horizontal, 8)
             .frame(minHeight: 46)
-            .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(GlassRim(cornerRadius: 14))
         }
     }
 

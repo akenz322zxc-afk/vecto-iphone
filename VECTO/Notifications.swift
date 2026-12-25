@@ -54,6 +54,7 @@ struct NoticeCenter: View {
             .navigationTitle("Уведомления")
             .navigationBarTitleDisplayMode(.inline)
             .scrollContentBackground(.hidden).background(Backdrop())
+            .scrollDismissesKeyboard(.interactively)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Настройки", systemImage: "slider.horizontal.3") { size = .large }

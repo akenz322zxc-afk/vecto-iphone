@@ -21,8 +21,11 @@ struct WeightPill: View {
             }
             .padding(.horizontal, 12)
             .frame(minHeight: 36)
-            .background(Color.copper.opacity(editable ? 0.14 : 0.06), in: Capsule())
-            .overlay(Capsule().strokeBorder(Color.copper.opacity(editable ? 0.38 : 0.12), lineWidth: VectoTheme.hairline))
+            .background {
+                GlassFill(capsule: true, tint: Color.copper)
+            }
+            .overlay(GlassRim(capsule: true))
+            .clipShape(Capsule())
         }
         .buttonStyle(.plain)
         .disabled(!editable)
@@ -82,8 +85,10 @@ struct QuickWeightEditor: View {
                             .font(.system(size: 34, weight: .semibold, design: .rounded).monospacedDigit())
                             .keyboardType(draft.mode == .delta ? .numbersAndPunctuation : .decimalPad)
                             .focused($focused)
+                            .submitLabel(.done)
                             .padding(14)
-                            .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .overlay(GlassRim(cornerRadius: 16))
                     }
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
                         ForEach(QuickWeightDraft.steps(for: row.unit), id: \.self) { step in
@@ -119,7 +124,7 @@ struct QuickWeightEditor: View {
                     if store.stale { Label("Нет связи со складом", systemImage: "wifi.slash").font(.footnote) }
                 }.padding(20)
             }
-            .scrollDismissesKeyboard(.interactively)
+            .vectoKeyboardChrome()
             .background(Backdrop())
             .navigationTitle("Быстрый остаток")
             .navigationBarTitleDisplayMode(.inline)
@@ -136,7 +141,7 @@ struct QuickWeightEditor: View {
             }
         }
         .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .vectoSheetChrome()
     }
 
     private func stepLabel(_ step: Decimal) -> String {

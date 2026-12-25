@@ -1,5 +1,6 @@
 import SwiftUI
 import Charts
+import UIKit
 
 struct RecipesBoard: View {
     let data: Workspace.Snapshot
@@ -36,8 +37,8 @@ struct RecipesBoard: View {
                 }
             }
         }
-        .sheet(isPresented: $creating) { RecipeSheet(recipe: nil, stock: data.stock, products: data.products ?? []) }
-        .sheet(item: $editing) { recipe in RecipeSheet(recipe: recipe, stock: data.stock, products: data.products ?? []) }
+        .sheet(isPresented: $creating) { RecipeSheet(recipe: nil, stock: data.stock, products: data.products ?? []).vectoSheetChrome() }
+        .sheet(item: $editing) { recipe in RecipeSheet(recipe: recipe, stock: data.stock, products: data.products ?? []).vectoSheetChrome() }
     }
 
     private func recipeKpis(_ rows: [Recipe]) -> some View {
@@ -130,6 +131,12 @@ struct RecipesBoard: View {
                 }
             }
         }.panel()
+        .cardSwipe(
+            leading: data.access.allows("production")
+                ? [CardSwipeAction("Выпуск", icon: "flask", run: { produce?(recipe) })]
+                : [],
+            trailing: [CardSwipeAction("Изменить", icon: "pencil", run: { editing = recipe })]
+        )
     }
 
     private func metric(_ title: String, _ value: String) -> some View {
@@ -177,6 +184,9 @@ private struct RecipeSheet: View {
     @State private var problem = ""
     @State private var working = false
     @State private var pickingProduct = false
+    @FocusState private var focus: Field?
+
+    private enum Field: Hashable { case name, output }
 
     private struct PartLine: Identifiable {
         let id = UUID()
@@ -199,9 +209,9 @@ private struct RecipeSheet: View {
                             Image(systemName: "chevron.right").foregroundStyle(.tertiary)
                         }.panel()
                     }.buttonStyle(.plain)
-                    GlassField(title: "Название, если нет в каталоге", text: $name)
+                    ChainGlassField(title: "Название, если нет в каталоге", text: $name, focus: $focus, equals: .name, submit: .next) { focus = .output }
                     HStack(alignment: .top, spacing: 10) {
-                        GlassField(title: "Выход", text: $output, keyboard: .decimalPad)
+                        ChainGlassField(title: "Выход", text: $output, keyboard: .decimalPad, focus: $focus, equals: .output, submit: .done) { focus = nil }
                         VStack(alignment: .leading, spacing: 6) {
                             Text("Единица").font(.system(size: 12.5, weight: .medium)).foregroundStyle(.secondary)
                             Picker("Единица", selection: $unit) {
@@ -231,7 +241,7 @@ private struct RecipeSheet: View {
                             .pickerStyle(.menu)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             HStack(alignment: .top, spacing: 10) {
-                                GlassField(title: "Количество", text: $part.quantity, keyboard: .decimalPad)
+                                GlassField(title: "Количество", text: $part.quantity, keyboard: .decimalPad, submit: .done)
                                 VStack(alignment: .leading, spacing: 6) {
                                     Text("Ед.").font(.system(size: 12.5, weight: .medium)).foregroundStyle(.secondary)
                                     Text(part.unit)
@@ -260,7 +270,7 @@ private struct RecipeSheet: View {
                     if !problem.isEmpty { Text(problem).foregroundStyle(VectoTheme.danger) }
                 }.padding(20)
             }
-            .scrollDismissesKeyboard(.interactively)
+            .vectoKeyboardChrome()
             .background(Backdrop())
             .navigationTitle(recipe == nil ? "Новый рецепт" : "Рецепт")
             .navigationBarTitleDisplayMode(.inline)
@@ -283,7 +293,7 @@ private struct RecipeSheet: View {
                     }
                     .navigationTitle("Продукция")
                     .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { pickingProduct = false } } }
-                }
+                }.vectoSheetChrome()
             }
             .onAppear {
                 guard let recipe else { return }
@@ -374,10 +384,14 @@ struct PartnersBoard: View {
                             }.font(.caption).foregroundStyle(.secondary)
                         }
                     }.panel()
+                    .cardSwipe(trailing: [CardSwipeAction("Скопировать", icon: "doc.on.doc", run: {
+                        UIPasteboard.general.string = partner.name
+                        VectoHaptic.success()
+                    })])
                 }
             }
         }
-        .sheet(isPresented: $creating) { PartnerSheet() }
+        .sheet(isPresented: $creating) { PartnerSheet().vectoSheetChrome() }
     }
 
     private func partnerKpi(_ title: String, _ value: String) -> some View {
@@ -398,24 +412,27 @@ private struct PartnerSheet: View {
     @State private var phone = ""
     @State private var problem = ""
     @State private var working = false
+    @FocusState private var focus: Field?
+
+    private enum Field: Hashable { case name, city, address, phone }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    GlassField(title: "Название", text: $name)
+                    ChainGlassField(title: "Название", text: $name, focus: $focus, equals: .name, submit: .next) { focus = .city }
                     Picker("Тип", selection: $kind) {
                         Text("Покупатель").tag("buyer")
                         Text("Поставщик").tag("supplier")
                         Text("Оба").tag("both")
                     }.pickerStyle(.segmented)
-                    GlassField(title: "Город", hint: "Необязательно", text: $city)
-                    GlassField(title: "Адрес", hint: "Необязательно", text: $address)
-                    GlassField(title: "Телефон", hint: "Необязательно", text: $phone, keyboard: .phonePad)
+                    ChainGlassField(title: "Город", hint: "Необязательно", text: $city, focus: $focus, equals: .city, submit: .next) { focus = .address }
+                    ChainGlassField(title: "Адрес", hint: "Необязательно", text: $address, focus: $focus, equals: .address, submit: .next) { focus = .phone }
+                    ChainGlassField(title: "Телефон", hint: "Необязательно", text: $phone, keyboard: .phonePad, focus: $focus, equals: .phone, submit: .done) { focus = nil }
                     if !problem.isEmpty { Text(problem).foregroundStyle(VectoTheme.danger) }
                 }.padding(20)
             }
-            .scrollDismissesKeyboard(.interactively)
+            .vectoKeyboardChrome()
             .background(Backdrop())
             .navigationTitle("Новый контрагент")
             .navigationBarTitleDisplayMode(.inline)
@@ -486,8 +503,11 @@ struct ReportsHub: View {
                 }
             }.padding(16)
         }
+        .scrollDismissesKeyboard(.interactively)
         .background(Backdrop())
         .navigationTitle("Отчёты").navigationBarTitleDisplayMode(.inline)
+        .refreshable { await loadCatalog(); await store.refresh() }
+        .enableInteractivePop()
         .task { await loadCatalog() }
         .sheet(item: $selected) { item in
             NavigationStack {
@@ -498,7 +518,7 @@ struct ReportsHub: View {
                         }
                         ToolbarItem(placement: .confirmationAction) { Button("Готово") { selected = nil } }
                     }
-            }
+            }.vectoSheetChrome()
         }
         .sheet(isPresented: Binding(get: { shareURL != nil }, set: { if !$0 { shareURL = nil } })) {
             if let shareURL {
@@ -511,6 +531,7 @@ struct ReportsHub: View {
                 }
                 .padding()
                 .presentationDetents([.height(180)])
+                .vectoSheetChrome()
             }
         }
     }
@@ -565,6 +586,7 @@ struct ReportsHub: View {
                 }
             }.padding(16)
         }.background(Backdrop())
+            .refreshable { await open(item) }
     }
 
     @ViewBuilder private func tableChart(_ table: ReportTable) -> some View {
@@ -685,14 +707,20 @@ struct WarehouseSettings: View {
     @State private var problem = ""
     @State private var saved = false
     @State private var working = false
+    @FocusState private var focus: Field?
+
+    private enum Field: Hashable { case company, currency, threshold }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 PageHeader(title: "Настройки склада", subtitle: "Название, валюта и порог низкого остатка")
-                GlassField(title: "Компания", text: $company)
-                GlassField(title: "Валюта", text: $currency)
-                GlassField(title: "Порог низкого остатка", text: $threshold, keyboard: .decimalPad)
+                ChainGlassField(title: "Компания", text: $company, focus: $focus, equals: .company, submit: .next) { focus = .currency }
+                ChainGlassField(title: "Валюта", text: $currency, focus: $focus, equals: .currency, submit: .next) { focus = .threshold }
+                ChainGlassField(title: "Порог низкого остатка", text: $threshold, keyboard: .decimalPad, focus: $focus, equals: .threshold, submit: .done) {
+                    focus = nil
+                    Task { await save() }
+                }
                 if !problem.isEmpty { Text(problem).foregroundStyle(VectoTheme.danger) }
                 if saved { Label("Сохранено", systemImage: "checkmark.circle").foregroundStyle(Color.stockOK) }
                 HoneyButton(title: "Сохранить", icon: "checkmark", busy: working) { Task { await save() } }
@@ -702,9 +730,10 @@ struct WarehouseSettings: View {
                 }
             }.padding(16)
         }
-        .scrollDismissesKeyboard(.interactively)
+        .vectoKeyboardChrome()
         .background(Backdrop())
         .navigationTitle("Настройки").navigationBarTitleDisplayMode(.inline)
+        .enableInteractivePop()
         .onAppear {
             company = data.settings?.companyName ?? ""
             currency = data.settings?.currency ?? ""
