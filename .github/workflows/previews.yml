@@ -81,4 +81,5 @@ jobs:
           git commit -m "Publish iPhone simulator previews for ${PREVIEW_SHA}"
           git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
           # Push only the orphan previews branch. This workflow listens to main, so the publish cannot recurse.
-          git -c http.extraheader="AUTHORIZATION: bearer ${GITHUB_TOKEN}" push --force origin HEAD:refs/heads/previews
+          AUTH=$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 | tr -d '\n')
+          git -c "http.extraheader=AUTHORIZATION: basic ${AUTH}" push --force origin HEAD:refs/heads/previews
