@@ -107,7 +107,14 @@ struct WarehouseAPI {
             request.httpMethod = method
         }
         if let operation { request.setValue(operation.uuidString, forHTTPHeaderField: "Idempotency-Key") }
-        let (data, response) = try await Self.connection.data(for: request)
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await Self.connection.data(for: request)
+        } catch let err as URLError {
+            throw err.code == .timedOut || err.code == .notConnectedToInternet || err.code == .networkConnectionLost
+                ? StockError.unavailable : StockError.failed
+        }
         guard let http = response as? HTTPURLResponse else { throw StockError.unavailable }
         if path.hasPrefix("orders"), [400, 404, 409].contains(http.statusCode),
            let notice = try? JSONDecoder().decode(OrderNotice.self, from: data) { throw notice }
@@ -493,6 +500,23 @@ extension WarehouseAPI {
         }
     }
     func staff() async throws -> [StaffMember] { try await request("users") }
+    func addEmployee(username: String, fullName: String, role: String) async throws {
+        let login = username.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !login.isEmpty, !login.contains(where: \.isWhitespace),
+              ["storekeeper", "manager", "technologist"].contains(role) else { throw StockError.invalid }
+        struct Body: Encodable {
+            let username: String
+            let employeeInvite: Bool
+            let fullName: String?
+            let role: String
+        }
+        struct Reply: Decodable { let success: Bool?; let error: String? }
+        let name = fullName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let reply: Reply = try await request("auth/register", body: JSONEncoder().encode(
+            Body(username: login, employeeInvite: true, fullName: name.isEmpty ? nil : name, role: role)
+        ), operation: UUID())
+        if reply.success == false { throw StockError.failed }
+    }
     func setRole(_ role: String, for member: StaffMember) async throws {
         guard member.role != "admin", role != member.role, ["storekeeper", "manager", "technologist"].contains(role),
               let fresh = try await staff().first(where: { $0.id == member.id }),
@@ -518,6 +542,15 @@ extension WarehouseAPI {
             let name: String
             let quantity: Decimal
             let unit: String
+            private enum CodingKeys: String, CodingKey { case itemId, collection, name, quantity, unit }
+            init(from decoder: Decoder) throws {
+                let values = try decoder.container(keyedBy: CodingKeys.self)
+                itemId = Flex.string(values, .itemId) ?? ""
+                collection = Flex.string(values, .collection) ?? ""
+                name = Flex.string(values, .name) ?? ""
+                quantity = Flex.decimalIfPresent(values, .quantity) ?? 0
+                unit = Flex.string(values, .unit) ?? ""
+            }
         }
         async let inventory: [Level] = request("warehouses/stock?warehouse=main")
         async let prices = products()

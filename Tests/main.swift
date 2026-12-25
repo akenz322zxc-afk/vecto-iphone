@@ -412,3 +412,23 @@ precondition((try? SettingsDraft(companyName: "Ширин", currency: "TOO-LONG"
 let catalog = try decoder.decode(ReportCatalog.self, from: Data(#"{"reports":[{"id":"stock","title":"Остатки","description":"Склад"}]}"#.utf8))
 precondition(catalog.reports.first?.id == "stock")
 print("Chat identity, recipe catalog, partners, settings and reports passed")
+
+let flexibleStock = try decoder.decode([Material].self, from: Data(#"[{"name":"Мука","unit":"кг","quantity":"12,5","price":"6800","itemId":15}]"#.utf8))
+precondition(flexibleStock[0].quantity == Decimal(string: "12.5") && flexibleStock[0].price == 6800 && flexibleStock[0].itemId == "15")
+let flexiblePurchase = try decoder.decode(Purchase.self, from: Data(#"{"id":"91","counterpartyId":"7","unit":"кг","materialName":"Мука","date":"2026-12-19","received":"false","quantity":"2,125","price":"6800"}"#.utf8))
+precondition(flexiblePurchase.id == 91 && flexiblePurchase.received == false && flexiblePurchase.quantity == Decimal(string: "2.125"))
+let flexibleOrder = try decoder.decode(CustomerOrder.self, from: Data(#"{"id":"3059825f-47b3-42fd-ab4b-456312345678","number":184,"status":"shipped","date":"2026-12-20","partyId":"7","paid":"90000","due":"150000","total":"240000","lines":[{"itemId":"p1","name":"Хлеб белый","unit":"шт","quantity":"40","price":"6000"}]}"#.utf8))
+precondition(flexibleOrder.partyId == 7 && flexibleOrder.total == 240000 && flexibleOrder.lines[0].quantity == 40)
+precondition(Decimal.input("12,5") == Decimal(string: "12.5") && Decimal.input("12.5") == Decimal(string: "12.5"))
+let flourStock = Material(itemId: nil, name: "Мука", unit: "кг", quantity: 20, price: 6800, revision: "rev-1")
+var weight = QuickWeightDraft(original: flourStock, product: false)
+weight.input = "12,5"
+precondition(weight.target == Decimal(string: "12.5") && weight.correction(for: flourStock)?.change == Decimal(string: "-7.5"))
+weight.mode = .delta
+weight.input = "-5"
+precondition(weight.target == 15)
+weight = weight.applying(10)
+precondition(weight.input == "5" && weight.target == 25)
+weight.input = "-30"
+precondition(weight.target == nil)
+print("Flexible JSON numbers, comma decimals and quick weight draft passed")

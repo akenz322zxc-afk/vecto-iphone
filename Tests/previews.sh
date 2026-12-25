@@ -114,12 +114,8 @@ for old, new in replacements:
         raise SystemExit(f"preview patch missed VECTO/VectoApp.swift: {old!r}")
     s = s.replace(old, new)
 
-old_main = '''                        MainTabs(data: data, openERP: { route in
-                            erp.open(route, session: store.webSession,
-                                dark: appearance == 2 || (appearance == 0 && scheme == .dark))
-                            erpVisible = true
-                        })'''
-new_main = '''                        Group {
+old_main = '''                    MainTabs(data: data)'''
+new_main = '''                    Group {
                         switch ProcessInfo.processInfo.arguments.last {
                         case "Напоминание": NoticeCenter(size: .constant(.large)) { _ in }
                         case "Вход": SignInView()
@@ -134,11 +130,7 @@ new_main = '''                        Group {
                         case "Отчёты": NavigationStack { ReportsHub(data: data) }
                         case "Настройки": NavigationStack { WarehouseSettings(data: data) }
                         case "Сотрудники": NavigationStack { StaffView() }
-                        default: MainTabs(data: data, openERP: { route in
-                            erp.open(route, session: store.webSession,
-                                dark: appearance == 2 || (appearance == 0 && scheme == .dark))
-                            erpVisible = true
-                        })
+                        default: MainTabs(data: data)
                         }
                     }'''
 if old_main not in s:

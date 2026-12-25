@@ -1,5 +1,55 @@
 import Foundation
 
+enum Flex {
+    static func decimal<K: CodingKey>(_ values: KeyedDecodingContainer<K>, _ key: K) throws -> Decimal {
+        if let value = try? values.decode(Decimal.self, forKey: key) { return value }
+        if let value = try? values.decode(Double.self, forKey: key) { return Decimal(value) }
+        if let value = try? values.decode(Int64.self, forKey: key) { return Decimal(value) }
+        if let text = try? values.decode(String.self, forKey: key) {
+            let normalized = text.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ",", with: ".")
+            if let value = Decimal(string: normalized, locale: Locale(identifier: "en_US_POSIX")) { return value }
+        }
+        throw StockError.invalid
+    }
+
+    static func decimalIfPresent<K: CodingKey>(_ values: KeyedDecodingContainer<K>, _ key: K) -> Decimal? {
+        if (try? values.decodeNil(forKey: key)) == true { return nil }
+        return try? decimal(values, key)
+    }
+
+    static func int64<K: CodingKey>(_ values: KeyedDecodingContainer<K>, _ key: K) throws -> Int64 {
+        if let value = try? values.decode(Int64.self, forKey: key) { return value }
+        if let value = try? values.decode(Int.self, forKey: key) { return Int64(value) }
+        if let text = try? values.decode(String.self, forKey: key), let value = Int64(text.trimmingCharacters(in: .whitespaces)) {
+            return value
+        }
+        throw StockError.invalid
+    }
+
+    static func int64IfPresent<K: CodingKey>(_ values: KeyedDecodingContainer<K>, _ key: K) -> Int64? {
+        if (try? values.decodeNil(forKey: key)) == true { return nil }
+        return try? int64(values, key)
+    }
+
+    static func bool<K: CodingKey>(_ values: KeyedDecodingContainer<K>, _ key: K, fallback: Bool = false) -> Bool {
+        if let value = try? values.decode(Bool.self, forKey: key) { return value }
+        if let value = try? values.decode(Int.self, forKey: key) { return value != 0 }
+        if let text = try? values.decode(String.self, forKey: key) {
+            let normalized = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if ["true", "1", "yes", "да"].contains(normalized) { return true }
+            if ["false", "0", "no", "нет"].contains(normalized) { return false }
+        }
+        return fallback
+    }
+
+    static func string<K: CodingKey>(_ values: KeyedDecodingContainer<K>, _ key: K) -> String? {
+        if let text = try? values.decode(String.self, forKey: key) { return text }
+        if let number = try? values.decode(Int64.self, forKey: key) { return String(number) }
+        if let number = try? values.decode(Double.self, forKey: key) { return String(number) }
+        return nil
+    }
+}
+
 struct Access: Decodable {
     var role: String? = nil
     let sections: [String]
@@ -14,11 +64,42 @@ struct SettingsSummary: Decodable {
     let currency: String?
     let lowStockThreshold: Decimal?
     var businessType: String? = nil
+
+    private enum CodingKeys: String, CodingKey { case companyName, currency, lowStockThreshold, businessType }
+
+    init(companyName: String?, currency: String?, lowStockThreshold: Decimal?, businessType: String? = nil) {
+        self.companyName = companyName
+        self.currency = currency
+        self.lowStockThreshold = lowStockThreshold
+        self.businessType = businessType
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        companyName = Flex.string(values, .companyName)
+        currency = Flex.string(values, .currency)
+        lowStockThreshold = Flex.decimalIfPresent(values, .lowStockThreshold)
+        businessType = Flex.string(values, .businessType)
+    }
 }
 
 struct Partner: Decodable {
     let id: Int64
     let name: String
+
+    private enum CodingKeys: String, CodingKey { case id, name }
+
+    init(id: Int64, name: String) {
+        self.id = id
+        self.name = name
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try Flex.int64(values, .id)
+        name = Flex.string(values, .name) ?? ""
+        guard !name.isEmpty else { throw StockError.invalid }
+    }
 }
 
 struct Material: Decodable, Identifiable {
@@ -32,6 +113,31 @@ struct Material: Decodable, Identifiable {
     var id: String { itemId ?? name }
     func needsStock(_ minimum: Decimal?) -> Bool {
         quantity <= 0 || minimum.map { quantity < $0 } == true
+    }
+
+    private enum CodingKeys: String, CodingKey { case itemId, name, unit, quantity, price, basePrice, revision }
+
+    init(itemId: String?, name: String, unit: String, quantity: Decimal, price: Decimal?,
+         basePrice: Decimal? = nil, revision: String? = nil) {
+        self.itemId = itemId
+        self.name = name
+        self.unit = unit
+        self.quantity = quantity
+        self.price = price
+        self.basePrice = basePrice
+        self.revision = revision
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        itemId = Flex.string(values, .itemId)
+        name = Flex.string(values, .name) ?? ""
+        unit = Flex.string(values, .unit) ?? ""
+        quantity = Flex.decimalIfPresent(values, .quantity) ?? 0
+        price = Flex.decimalIfPresent(values, .price)
+        basePrice = Flex.decimalIfPresent(values, .basePrice)
+        revision = Flex.string(values, .revision)
+        guard !name.isEmpty else { throw StockError.invalid }
     }
 }
 
@@ -49,6 +155,39 @@ struct Purchase: Decodable, Identifiable, Equatable {
     var total: Decimal? = nil
     var amount: Decimal? { total ?? price.map { $0 * quantity } }
     var eventDate: String { received ? (receivedDate ?? "") : date }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, received, receivedDate, materialName, quantity, unit, date, price, counterpartyId, total
+    }
+
+    init(id: Int64, received: Bool, receivedDate: String?, materialName: String, quantity: Decimal,
+         unit: String?, date: String, price: Decimal?, counterpartyId: PartnerID?, total: Decimal? = nil) {
+        self.id = id
+        self.received = received
+        self.receivedDate = receivedDate
+        self.materialName = materialName
+        self.quantity = quantity
+        self.unit = unit
+        self.date = date
+        self.price = price
+        self.counterpartyId = counterpartyId
+        self.total = total
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try Flex.int64(values, .id)
+        received = Flex.bool(values, .received)
+        receivedDate = Flex.string(values, .receivedDate)
+        materialName = Flex.string(values, .materialName) ?? ""
+        quantity = try Flex.decimal(values, .quantity)
+        unit = Flex.string(values, .unit)
+        date = Flex.string(values, .date) ?? ""
+        price = Flex.decimalIfPresent(values, .price)
+        counterpartyId = try values.decodeIfPresent(PartnerID.self, forKey: .counterpartyId)
+        total = Flex.decimalIfPresent(values, .total)
+        guard !materialName.isEmpty else { throw StockError.invalid }
+    }
 
     struct PartnerID: Codable, Equatable {
         let numeric: Bool
@@ -93,6 +232,19 @@ struct Production: Decodable, Identifiable {
     struct Ingredient: Codable, Equatable {
         let material: String
         let quantity: Decimal
+
+        private enum CodingKeys: String, CodingKey { case material, quantity }
+
+        init(material: String, quantity: Decimal) {
+            self.material = material
+            self.quantity = quantity
+        }
+
+        init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            material = Flex.string(values, .material) ?? ""
+            quantity = try Flex.decimal(values, .quantity)
+        }
     }
     let id: String
     let name: String
@@ -115,14 +267,15 @@ struct Production: Decodable, Identifiable {
         } else {
             id = try values.decode(String.self, forKey: .id)
         }
-        name = try values.decode(String.self, forKey: .name)
-        unit = try values.decode(String.self, forKey: .unit)
-        quantity = try values.decode(Decimal.self, forKey: .quantity)
-        planQuantity = try values.decodeIfPresent(Decimal.self, forKey: .planQuantity)
-        date = try values.decode(String.self, forKey: .date)
-        completedDate = try values.decodeIfPresent(String.self, forKey: .completedDate)
-        status = try values.decode(String.self, forKey: .status)
-        ingredients = try values.decode([Ingredient].self, forKey: .ingredients)
+        name = Flex.string(values, .name) ?? ""
+        unit = Flex.string(values, .unit) ?? ""
+        quantity = try Flex.decimal(values, .quantity)
+        planQuantity = Flex.decimalIfPresent(values, .planQuantity)
+        date = Flex.string(values, .date) ?? ""
+        completedDate = Flex.string(values, .completedDate)
+        status = Flex.string(values, .status) ?? "pending"
+        ingredients = (try? values.decode([Ingredient].self, forKey: .ingredients)) ?? []
+        guard !name.isEmpty else { throw StockError.invalid }
     }
 }
 
@@ -257,6 +410,22 @@ struct Recipe: Codable, Equatable, Identifiable {
         let material: String
         let quantity: Decimal
         let unit: String
+
+        private enum CodingKeys: String, CodingKey { case material, quantity, unit }
+
+        init(material: String, quantity: Decimal, unit: String) {
+            self.material = material
+            self.quantity = quantity
+            self.unit = unit
+        }
+
+        init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            material = Flex.string(values, .material) ?? ""
+            quantity = try Flex.decimal(values, .quantity)
+            unit = Flex.string(values, .unit) ?? ""
+            guard !material.isEmpty, !unit.isEmpty else { throw StockError.invalid }
+        }
     }
     var serverId: String? = nil
     let name: String
@@ -288,10 +457,10 @@ struct Recipe: Codable, Equatable, Identifiable {
         else { serverId = try values.decodeIfPresent(String.self, forKey: .serverId) }
         name = try values.decode(String.self, forKey: .name)
         outputUnit = try values.decode(String.self, forKey: .outputUnit)
-        outputQuantity = try values.decode(Decimal.self, forKey: .outputQuantity)
-        ingredients = try values.decode([Part].self, forKey: .ingredients)
-        created = try values.decodeIfPresent(String.self, forKey: .created)
-        price = try values.decodeIfPresent(Decimal.self, forKey: .price)
+        outputQuantity = try Flex.decimal(values, .outputQuantity)
+        ingredients = try values.decodeIfPresent([Part].self, forKey: .ingredients) ?? []
+        created = Flex.string(values, .created)
+        price = Flex.decimalIfPresent(values, .price)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -316,6 +485,37 @@ struct Sale: Decodable, Identifiable, Equatable {
     let date: String
     let shipped: Bool
     let shippedDate: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, productName, unit, price, quantity, counterpartyId, date, shipped, shippedDate
+    }
+
+    init(id: Int64, productName: String, unit: String?, price: Decimal?, quantity: Decimal,
+         counterpartyId: Purchase.PartnerID?, date: String, shipped: Bool, shippedDate: String?) {
+        self.id = id
+        self.productName = productName
+        self.unit = unit
+        self.price = price
+        self.quantity = quantity
+        self.counterpartyId = counterpartyId
+        self.date = date
+        self.shipped = shipped
+        self.shippedDate = shippedDate
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try Flex.int64(values, .id)
+        productName = Flex.string(values, .productName) ?? ""
+        unit = Flex.string(values, .unit)
+        price = Flex.decimalIfPresent(values, .price)
+        quantity = try Flex.decimal(values, .quantity)
+        counterpartyId = try values.decodeIfPresent(Purchase.PartnerID.self, forKey: .counterpartyId)
+        date = Flex.string(values, .date) ?? ""
+        shipped = Flex.bool(values, .shipped)
+        shippedDate = Flex.string(values, .shippedDate)
+        guard !productName.isEmpty else { throw StockError.invalid }
+    }
 }
 
 enum NewRecord: String, Identifiable, Codable {
@@ -628,15 +828,27 @@ struct TeamMessage: Decodable, Identifiable {
     let author_name: String?
     let body: String
     let created: String
+    var replyTo: Int64? = nil
+    var replyAuthor: String? = nil
+    var replyBody: String? = nil
+    var attachmentName: String? = nil
 
-    private enum CodingKeys: String, CodingKey { case id, author, author_name, body, created }
+    private enum CodingKeys: String, CodingKey {
+        case id, author, author_name, body, created, replyTo, reply_to, replyAuthor, reply_author, replyBody, reply_body
+        case attachment, attachmentName, fileName, photo
+    }
 
-    init(id: Int64, author_name: String?, body: String, created: String, author: String? = nil) {
+    init(id: Int64, author_name: String?, body: String, created: String, author: String? = nil,
+         replyTo: Int64? = nil, replyAuthor: String? = nil, replyBody: String? = nil, attachmentName: String? = nil) {
         self.id = id
         self.author = author
         self.author_name = author_name
         self.body = body
         self.created = created
+        self.replyTo = replyTo
+        self.replyAuthor = replyAuthor
+        self.replyBody = replyBody
+        self.attachmentName = attachmentName
     }
 
     init(from decoder: Decoder) throws {
@@ -648,6 +860,21 @@ struct TeamMessage: Decodable, Identifiable {
         author_name = try values.decodeIfPresent(String.self, forKey: .author_name)
         body = try values.decode(String.self, forKey: .body)
         created = try values.decode(String.self, forKey: .created)
+        replyTo = Self.int64(values, .replyTo) ?? Self.int64(values, .reply_to)
+        replyAuthor = try values.decodeIfPresent(String.self, forKey: .replyAuthor)
+            ?? values.decodeIfPresent(String.self, forKey: .reply_author)
+        replyBody = try values.decodeIfPresent(String.self, forKey: .replyBody)
+            ?? values.decodeIfPresent(String.self, forKey: .reply_body)
+        attachmentName = try values.decodeIfPresent(String.self, forKey: .attachmentName)
+            ?? values.decodeIfPresent(String.self, forKey: .fileName)
+            ?? values.decodeIfPresent(String.self, forKey: .attachment)
+            ?? values.decodeIfPresent(String.self, forKey: .photo)
+    }
+
+    private static func int64(_ values: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys) -> Int64? {
+        if let number = try? values.decode(Int64.self, forKey: key) { return number }
+        if let text = try? values.decode(String.self, forKey: key) { return Int64(text) }
+        return nil
     }
 }
 
@@ -671,6 +898,35 @@ struct StaffMember: Decodable, Identifiable {
     let role: String
     let disabled: Bool?
     let deleted: Bool?
+    var fullName: String? = nil
+
+    private enum CodingKeys: String, CodingKey { case id, username, role, disabled, deleted, fullName }
+
+    init(id: Int64, username: String, role: String, disabled: Bool?, deleted: Bool?, fullName: String? = nil) {
+        self.id = id
+        self.username = username
+        self.role = role
+        self.disabled = disabled
+        self.deleted = deleted
+        self.fullName = fullName
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        if let number = try? values.decode(Int64.self, forKey: .id) { id = number }
+        else if let text = try? values.decode(String.self, forKey: .id), let number = Int64(text) { id = number }
+        else { throw StockError.invalid }
+        username = try values.decode(String.self, forKey: .username)
+        role = try values.decodeIfPresent(String.self, forKey: .role) ?? "storekeeper"
+        disabled = try values.decodeIfPresent(Bool.self, forKey: .disabled)
+        deleted = try values.decodeIfPresent(Bool.self, forKey: .deleted)
+        fullName = try values.decodeIfPresent(String.self, forKey: .fullName)
+    }
+
+    var displayName: String {
+        let name = fullName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return name.isEmpty ? username : name
+    }
 }
 
 struct TillShift: Decodable {
@@ -854,6 +1110,25 @@ struct CustomerOrder: Decodable, Identifiable, Equatable {
         let itemId, name, unit: String
         let quantity, price: Decimal
         var subtotal: Decimal { quantity * price }
+
+        private enum CodingKeys: String, CodingKey { case itemId, name, unit, quantity, price }
+
+        init(itemId: String, name: String, unit: String, quantity: Decimal, price: Decimal) {
+            self.itemId = itemId
+            self.name = name
+            self.unit = unit
+            self.quantity = quantity
+            self.price = price
+        }
+
+        init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            itemId = Flex.string(values, .itemId) ?? ""
+            name = Flex.string(values, .name) ?? ""
+            unit = Flex.string(values, .unit) ?? ""
+            quantity = try Flex.decimal(values, .quantity)
+            price = Flex.decimalIfPresent(values, .price) ?? 0
+        }
     }
     enum Action: String { case invoice, ship, pay, cancel }
     let id, number, status, date: String
@@ -864,6 +1139,33 @@ struct CustomerOrder: Decodable, Identifiable, Equatable {
     let overdue: Bool?
     let total, paid, due: Decimal
     let lines: [Line]
+
+    private enum CodingKeys: String, CodingKey {
+        case id, number, status, date, invoiceNumber, shippedAt, revision, partyId
+        case paymentTermDays, paymentDueDate, overdue, total, paid, due, lines
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = Flex.string(values, .id) ?? ""
+        number = Flex.string(values, .number) ?? id
+        status = Flex.string(values, .status) ?? "order"
+        date = Flex.string(values, .date) ?? ""
+        invoiceNumber = Flex.string(values, .invoiceNumber)
+        shippedAt = Flex.string(values, .shippedAt)
+        revision = Flex.string(values, .revision)
+        partyId = Flex.int64IfPresent(values, .partyId) ?? 0
+        if let days = Flex.int64IfPresent(values, .paymentTermDays) { paymentTermDays = Int(days) }
+        else { paymentTermDays = nil }
+        paymentDueDate = Flex.string(values, .paymentDueDate)
+        if values.contains(.overdue) { overdue = Flex.bool(values, .overdue) }
+        else { overdue = nil }
+        total = Flex.decimalIfPresent(values, .total) ?? 0
+        paid = Flex.decimalIfPresent(values, .paid) ?? 0
+        due = Flex.decimalIfPresent(values, .due) ?? max(0, total - paid)
+        lines = (try? values.decode([Line].self, forKey: .lines)) ?? []
+        guard !id.isEmpty else { throw StockError.invalid }
+    }
 
     var stage: String {
         switch status {
@@ -982,6 +1284,63 @@ struct StockCorrection: Encodable {
         price = product ? replacement : nil
         basePrice = product ? nil : replacement
         guard change != nil || replacement != nil else { return nil }
+    }
+}
+
+struct QuickWeightDraft {
+    enum Mode: String, Equatable, Hashable { case set, delta }
+
+    let original: Material
+    let product: Bool
+    var mode: Mode = .set
+    var input = ""
+
+    var current: Decimal { original.quantity }
+
+    var target: Decimal? {
+        guard let value = Decimal.input(input.replacingOccurrences(of: "+", with: "").replacingOccurrences(of: "−", with: "-"))
+                ?? signedInput(input) else { return nil }
+        switch mode {
+        case .set:
+            return value >= 0 ? value : nil
+        case .delta:
+            let next = current + value
+            return next >= 0 ? next : nil
+        }
+    }
+
+    func applying(_ step: Decimal) -> QuickWeightDraft {
+        var next = self
+        let base: Decimal
+        if mode == .set {
+            base = Decimal.input(input) ?? current
+            let value = max(0, base + step)
+            next.input = value.fieldText
+        } else {
+            base = signedInput(input) ?? 0
+            next.input = (base + step).fieldText
+        }
+        return next
+    }
+
+    func correction(for row: Material) -> StockCorrection? {
+        guard row.revision == original.revision, row.id == original.id, let target else { return nil }
+        return StockCorrection(row: original, product: product, quantity: target.fieldText, amount: "")
+    }
+
+    static func steps(for unit: String) -> [Decimal] {
+        let key = unit.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if ["шт", "pcs", "pc", "уп"].contains(key) { return [-10, -5, -1, 1, 5, 10] }
+        if ["г", "гр", "ml", "мл"].contains(key) { return [-100, -50, -10, 10, 50, 100] }
+        return [-10, -5, -1, 1, 5, 10]
+    }
+
+    private func signedInput(_ value: String) -> Decimal? {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: ",", with: ".")
+            .replacingOccurrences(of: "−", with: "-")
+        guard trimmed.range(of: #"^-?[0-9]{1,15}(\.[0-9]{1,6})?$"#, options: .regularExpression) != nil else { return nil }
+        return Decimal(string: trimmed, locale: Locale(identifier: "en_US_POSIX"))
     }
 }
 

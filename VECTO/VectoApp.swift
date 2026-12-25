@@ -4,76 +4,96 @@ import SwiftUI
 @MainActor
 struct VectoApp: App {
     @StateObject private var store = Workspace()
-    @StateObject private var erp = FullERPController()
-    @State private var erpVisible = false
-    @Environment(\.colorScheme) private var scheme
     @AppStorage("vecto.theme") private var appearance = 0
+    @AppStorage(Workspace.faceIDKey) private var faceID = false
     @State private var attemptedUnlock = false
+    @State private var backgroundedAt: Date?
+    @State private var hideSensitive = false
     @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
         WindowGroup {
-            Group {
-                if let data = store.data {
-                    ZStack {
-                        MainTabs(data: data, openERP: { route in
-                            erp.open(route, session: store.webSession,
-                                dark: appearance == 2 || (appearance == 0 && scheme == .dark))
-                            erpVisible = true
-                        })
-                        .opacity(erpVisible ? 0 : 1).allowsHitTesting(!erpVisible).accessibilityHidden(erpVisible)
-                        if erpVisible {
-                            FullERPView(controller: erp) {
-                                erpVisible = false
-                                Task { await store.refresh() }
+            ZStack {
+                Backdrop()
+                Group {
+                    if let data = store.data {
+                        MainTabs(data: data)
+                            .task { await store.follow() }
+                            .task { await store.monitorConnectivity() }
+                            .task {
+                                while !Task.isCancelled {
+                                    try? await Task.sleep(for: .seconds(45))
+                                    if !Task.isCancelled { await store.reconcile() }
+                                }
                             }
-                        }
+                    } else if store.restoring || (store.busy && store.hasSavedSession && !store.locked) {
+                        LaunchSplash(text: "Открываем склад…")
+                    } else {
+                        SignInView()
                     }
-                        .task {
-                            if erpVisible { erp.resume(session: store.webSession, dark: appearance == 2 || (appearance == 0 && scheme == .dark)) }
-                        }
-                        .task { await store.follow() }
-                        .task { await store.monitorConnectivity() }
-                        .task {
-                            while !Task.isCancelled {
-                                try? await Task.sleep(for: .seconds(45))
-                                if !Task.isCancelled { await store.reconcile() }
-                            }
-                        }
-                } else {
-                    SignInView()
+                }
+                if hideSensitive {
+                    LaunchSplash(text: "VECTO")
                 }
             }
             .environmentObject(store)
             .preferredColorScheme(appearance == 1 ? .light : appearance == 2 ? .dark : nil)
             .persistentSystemOverlays(.visible)
             .tint(Color.copper)
-            .overlay { if phase != .active { Color(uiColor: .systemBackground).ignoresSafeArea() } }
-            .alert("VECTO", isPresented: Binding(get: { store.alert != nil }, set: { if !$0 { store.alert = nil } })) {
+            .alert("VECTO", isPresented: Binding(get: { store.alert != nil && store.data != nil }, set: { if !$0 { store.alert = nil } })) {
                 Button("Понятно", role: .cancel) {}
             } message: { Text(store.alert ?? "") }
-            .onChange(of: phase, initial: true) { _, next in
+            .task { await store.prepareLaunch() }
+            .onChange(of: phase) { old, next in
                 if next == .background {
+                    backgroundedAt = Date()
+                    hideSensitive = true
                     attemptedUnlock = false
-                    store.lock()
-                } else if next == .active { autoUnlock() }
-            }
-            .onChange(of: store.busy) { _, busy in
-                if !busy {
-                    autoUnlock()
-                    if !store.locked && store.sessionAPI == nil { erpVisible = false; erp.reset() }
+                } else if next == .inactive {
+                    hideSensitive = store.data != nil
+                } else if next == .active {
+                    hideSensitive = false
+                    resumeFromBackground(previous: old)
                 }
             }
-            .onChange(of: store.locked) { _, locked in
-                if !locked && store.sessionAPI == nil { erpVisible = false; erp.reset() }
-            }
-
         }
     }
+
+    private func resumeFromBackground(previous: ScenePhase) {
+        // Face ID sheet only moves the scene through inactive. Never treat that as a new lock.
+        guard previous != .inactive || backgroundedAt != nil else { return }
+        let elapsed = backgroundedAt.map { Date().timeIntervalSince($0) } ?? 0
+        backgroundedAt = nil
+        if faceID, store.hasSavedSession, store.data != nil, elapsed >= Workspace.lockTimeout {
+            store.lock()
+        }
+        if store.data == nil, store.hasSavedSession, !faceID {
+            Task { await store.restoreSession() }
+        } else if faceID, store.locked, store.data == nil {
+            autoUnlock()
+        }
+    }
+
     private func autoUnlock() {
-        guard phase == .active, !attemptedUnlock, store.locked, !store.busy else { return }
+        guard phase == .active, faceID, !attemptedUnlock, store.locked, !store.busy else { return }
         attemptedUnlock = true
         Task { if phase == .active && store.locked { await store.unlock() } }
+    }
+}
+
+struct LaunchSplash: View {
+    var text: String
+    var body: some View {
+        ZStack {
+            Backdrop()
+            VStack(spacing: 16) {
+                Image("Mark").resizable().frame(width: 72, height: 72)
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                Text("VECTO").font(.title.bold()).tracking(1.6)
+                ProgressView().tint(Color.copper)
+                Text(text).font(.subheadline).foregroundStyle(.secondary)
+            }
+        }
     }
 }
 
@@ -169,62 +189,121 @@ extension View {
 
 struct SignInView: View {
     @EnvironmentObject private var store: Workspace
+    @AppStorage(Workspace.faceIDKey) private var faceID = false
     @State private var company = ""
     @State private var name = ""
     @State private var password = ""
     @State private var code = ""
+    @State private var reveal = false
     @Environment(\.scenePhase) private var phase
+    @FocusState private var focus: Field?
+
+    private enum Field { case company, name, password, code }
 
     var body: some View {
         ZStack {
             Backdrop()
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
-                    HStack(spacing: 12) {
-                        Image("Mark").resizable().frame(width: 56, height: 56).clipShape(RoundedRectangle(cornerRadius: 15))
-                        Text("VECTO").font(.title.bold()).tracking(1.5)
-                    }.padding(.top, 50)
-                    Text("Ваш склад").font(.largeTitle.bold())
+                    HStack(spacing: 14) {
+                        Image("Mark").resizable().frame(width: 64, height: 64)
+                            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.copper.opacity(0.35), lineWidth: 0.8))
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("VECTO").font(.system(size: 28, weight: .bold)).tracking(1.8)
+                            Text("Склад, касса и команда").font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    }.padding(.top, 36)
+                    Text(store.locked ? "С возвращением" : "Вход на склад").font(.largeTitle.bold())
+                    if let message = store.loginError, !message.isEmpty {
+                        HStack(alignment: .top, spacing: 10) {
+                            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(VectoTheme.danger)
+                            Text(message).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
+                            Button("Закрыть") { store.loginError = nil }.font(.caption.weight(.semibold))
+                        }
+                        .padding(14)
+                        .background(VectoTheme.danger.opacity(0.12), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    }
                     if store.locked {
-                        Button { Task { await store.unlock() } } label: {
-                            Label("Открыть склад", systemImage: "lock.open").frame(maxWidth: .infinity)
-                        }.vectoAction()
-                        Button("Войти заново") { Task { await store.logout() } }
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("Сеанс сохранён на этом iPhone. Подтвердите Face ID, чтобы открыть склад.")
+                                .font(.subheadline).foregroundStyle(.secondary)
+                            if faceID {
+                                HoneyButton(title: "Открыть с Face ID", icon: "faceid", busy: store.busy) {
+                                    Task { await store.unlock() }
+                                }
+                            }
+                            Button("Войти заново") { Task { await store.logout() } }
+                                .font(.subheadline.weight(.semibold))
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                        }.panel()
                     } else {
-                        VStack(spacing: 16) {
+                        VStack(alignment: .leading, spacing: 14) {
                             if store.challenge == nil {
-                                TextField("Код компании, если есть", text: $company)
-                                Divider()
-                                TextField("Логин", text: $name).textContentType(.username)
-                                Divider()
-                                SecureField("Пароль", text: $password).textContentType(.password)
+                                GlassField(title: "Код компании", hint: "Если есть", text: $company)
+                                GlassField(title: "Логин", text: $name)
+                                    .textContentType(.username)
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text("Пароль").font(.system(size: 12.5, weight: .medium)).foregroundStyle(.secondary)
+                                    HStack {
+                                        Group {
+                                            if reveal { TextField("Пароль", text: $password) }
+                                            else { SecureField("Пароль", text: $password) }
+                                        }
+                                        .textContentType(.password)
+                                        Button {
+                                            reveal.toggle()
+                                        } label: {
+                                            Image(systemName: reveal ? "eye.slash" : "eye")
+                                                .foregroundStyle(.secondary)
+                                                .frame(width: 36, height: 36)
+                                        }.buttonStyle(.plain)
+                                        .accessibilityLabel(reveal ? "Скрыть пароль" : "Показать пароль")
+                                    }
+                                    .padding(.horizontal, 12)
+                                    .frame(minHeight: 46)
+                                    .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.primary.opacity(0.1), lineWidth: VectoTheme.hairline))
+                                }
                             } else {
                                 Text("Введите код из приложения-аутентификатора")
-                                TextField("Код подтверждения", text: $code)
-                                    .textContentType(.oneTimeCode).keyboardType(.numberPad)
+                                    .font(.subheadline).foregroundStyle(.secondary)
+                                GlassField(title: "Код подтверждения", text: $code, keyboard: .numberPad)
+                                    .textContentType(.oneTimeCode)
                             }
                         }
                         .textInputAutocapitalization(.never).autocorrectionDisabled().panel()
-                        Button {
+                        HoneyButton(title: store.busy ? "Входим…" : "Войти", icon: "arrow.right", busy: store.busy) {
                             let secret = password
                             let answer = code
                             password = ""
                             code = ""
                             Task { await store.login(name: name, password: secret, company: company, code: answer) }
-                        } label: {
-                            Text("Войти").fontWeight(.semibold).frame(maxWidth: .infinity)
                         }
-                        .vectoAction()
-                        .disabled(store.challenge == nil ? name.isEmpty || password.isEmpty : code.isEmpty)
+                        .disabled(store.busy || (store.challenge == nil ? name.isEmpty || password.isEmpty : code.isEmpty))
+                        if faceID && store.hasSavedSession {
+                            Button {
+                                Task { await store.unlock() }
+                            } label: {
+                                Label("Войти с Face ID", systemImage: "faceid")
+                                    .font(.subheadline.weight(.semibold))
+                                    .frame(maxWidth: .infinity, minHeight: 46)
+                            }.buttonStyle(.plain).foregroundStyle(Color.copper)
+                        }
                         if store.challenge != nil { Button("Назад ко входу") { store.lock() } }
                     }
-                    if store.busy { ProgressView().frame(maxWidth: .infinity) }
                     Label("sklad.vectoapp.uz", systemImage: "lock.shield").font(.footnote).foregroundStyle(.secondary)
                 }
-                .controlSize(.large).disabled(store.busy).padding(24)
-            }.scrollDismissesKeyboard(.interactively)
-        }.onChange(of: phase) { _, next in
+                .padding(24)
+            }
+            .scrollDismissesKeyboard(.interactively)
+        }
+        .onChange(of: phase) { _, next in
             if next == .background { password = ""; code = "" }
+        }
+        .task {
+            if faceID && store.locked && !store.busy { await store.unlock() }
         }
     }
 }
@@ -354,7 +433,6 @@ private struct WarehouseDock: View {
 
 struct MainTabs: View {
     let data: Workspace.Snapshot
-    var openERP: (String) -> Void = { _ in }
     @State private var selected = SectionTab.overview
     @State private var queuedCreation: NewRecord?
     @State private var creation: NewRecord?
@@ -363,8 +441,12 @@ struct MainTabs: View {
     @State private var editing: Material?
     @State private var bulkPurchase = false
     @State private var queuedBulk = false
-    @State private var pendingERP: String?
+    @State private var bulkSale = false
+    @State private var queuedSale = false
+    @State private var summaryOpen = true
+    @State private var produceRecipe: Recipe?
     @AppStorage("vecto.theme") private var appearance = 0
+    @AppStorage(Workspace.faceIDKey) private var faceID = false
     @AppStorage("vecto.board") private var layout = 0
     @Environment(\.dynamicTypeSize) private var type
     @Environment(\.verticalSizeClass) private var heightClass
@@ -420,9 +502,7 @@ struct MainTabs: View {
             .padding(.bottom, -min(12, viewport.safeAreaInsets.bottom * 0.42))
         }
         }
-        .sheet(isPresented: $menu, onDismiss: {
-            if let route = pendingERP { pendingERP = nil; openERP(route) }
-        }) { sections }
+        .sheet(isPresented: $menu) { sections }
         .sheet(isPresented: $profile) {
             NavigationStack {
                 account.toolbar {
@@ -450,32 +530,8 @@ struct MainTabs: View {
         }
     }
 
-    private var webRoute: String {
-        switch selected {
-        case .overview: return "dashboard"
-        case .materials: return "materials"
-        case .products: return "products"
-        case .recipes: return "recipes"
-        case .purchases: return "purchases"
-        case .production: return "production"
-        case .sales: return "sales"
-        case .partners: return "counterparties"
-        }
-    }
-
     private var fullSectionAction: some View {
-        let title: String
-        switch selected {
-        case .recipes: title = "Создать и изменить рецепт"
-        case .production: title = "Задания и массовый выпуск"
-        case .purchases: title = "Закупки и приёмка"
-        case .sales: title = "Продажи и заказы"
-        case .materials: title = "Все операции склада"
-        case .products: title = "Управление продукцией"
-        case .partners: title = "Контрагенты и расчёты"
-        case .overview: title = "Все функции"
-        }
-        return VStack(spacing: 8) {
+        VStack(spacing: 8) {
             HStack(spacing: 8) {
                 if (selected == .materials || selected == .purchases) && canCreate(.purchase) {
                     Button { bulkPurchase = true } label: {
@@ -488,22 +544,21 @@ struct MainTabs: View {
                         .disabled(store.busy)
                 }
                 if selected == .sales {
-                    Button { openERP("salesOrders") } label: {
+                    NavigationLink { CustomerOrders(data: data) } label: {
                         Label("Заказы", systemImage: "doc.text").font(.subheadline.weight(.semibold))
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }.buttonStyle(.plain).foregroundStyle(Color.copper)
                         .background(Color.copper.opacity(0.12), in: RoundedRectangle(cornerRadius: 13))
+                    if canCreate(.sale) {
+                        Button { bulkSale = true } label: {
+                            Label("Продажа списком", systemImage: "cart.badge.plus")
+                                .font(.subheadline.weight(.semibold))
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                        }.buttonStyle(.plain).foregroundStyle(Color.copper)
+                            .background(Color.copper.opacity(0.12), in: RoundedRectangle(cornerRadius: 13))
+                            .disabled(store.busy)
+                    }
                 }
-                Button { openERP(webRoute) } label: {
-                    HStack(alignment: .center, spacing: 8) {
-                        Label(selected == .sales ? "Продажи" : (selected == .materials || selected == .purchases) ? "Все операции" : title, systemImage: "square.and.pencil")
-                            .font(.subheadline.weight(.semibold))
-                        Spacer(minLength: 4)
-                        Image(systemName: "arrow.up.right").font(.caption.weight(.semibold))
-                    }.padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 44)
-                }.buttonStyle(.plain).foregroundStyle(Color.copper)
-                    .background(Color.copper.opacity(0.12), in: RoundedRectangle(cornerRadius: 13))
-                    .accessibilityLabel(title + ", полный раздел VECTO")
             }
         }
     }
@@ -563,11 +618,15 @@ struct MainTabs: View {
             }
             .sheet(isPresented: $actions, onDismiss: {
                 if queuedBulk { queuedBulk = false; bulkPurchase = true }
+                else if queuedSale { queuedSale = false; bulkSale = true }
                 else if let next = queuedCreation { queuedCreation = nil; creation = next }
             }) { shortcuts }
-            .sheet(item: $creation) { kind in CreateDocument(kind: kind, data: data, startWithList: false) }
+            .sheet(item: $creation) { kind in CreateDocument(kind: kind, data: data, startWithList: false, recipeName: produceRecipe?.name) }
             .sheet(isPresented: $bulkPurchase) {
                 CreateDocument(kind: .purchase, data: data, startWithList: true)
+            }
+            .sheet(isPresented: $bulkSale) {
+                BulkSaleSheet(data: data)
             }
             .sheet(item: $job) { row in ReleaseSheet(task: row, stock: data.stock) }
             .confirmationDialog("Отгрузить продукцию?", isPresented: Binding(
@@ -648,16 +707,6 @@ struct MainTabs: View {
                         }
                         NavigationLink { account } label: { toolRow("Мой профиль", "person.crop.circle") }
                     }.buttonStyle(.plain).panel()
-                    Button {
-                        pendingERP = "dashboard"
-                        menu = false
-                    } label: {
-                        HStack {
-                            Label("Все функции VECTO", systemImage: "square.grid.2x2.fill").font(.headline)
-                            Spacer()
-                            Image(systemName: "arrow.up.right")
-                        }.frame(minHeight: 32)
-                    }.vectoAction().controlSize(.regular)
                 }.padding(16)
             }.background(Backdrop())
                 .navigationTitle("Все разделы").navigationBarTitleDisplayMode(.inline)
@@ -712,6 +761,9 @@ struct MainTabs: View {
                     Text("Светлое").tag(1)
                     Text("Тёмное").tag(2)
                 }
+                Toggle("Face ID", isOn: $faceID)
+                Text(faceID ? "Склад закрывается после 5 минут в фоне. Face ID не спрашивается при каждом открытии." : "Сеанс открывается сразу. Face ID можно включить здесь.")
+                    .font(.footnote).foregroundStyle(.secondary)
                 LabeledContent("Версия", value: (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—") + " (" + (Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "—") + ")")
             }
             Section {
@@ -786,6 +838,19 @@ struct MainTabs: View {
                         }.panel()
                     }.buttonStyle(.plain).disabled(store.busy)
                 }
+                if canCreate(.sale) {
+                    Button {
+                        queuedSale = true
+                        actions = false
+                    } label: {
+                        HStack(spacing: 12) {
+                            SectionGlyph(symbol: "cart")
+                            Text("Продажа списком").font(.headline)
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.caption)
+                        }.panel()
+                    }.buttonStyle(.plain).disabled(store.busy)
+                }
                 if tabs.contains(.purchases) { tile(.purchases, "Принять поставку", data.waiting.count, .open) }
                 if tabs.contains(.production) && tabs.contains(.materials) {
                     tile(.production, "Выпустить продукцию", data.pending.count, .open)
@@ -815,14 +880,17 @@ struct MainTabs: View {
                 Text(data.refreshed, style: .time).monospacedDigit()
             }.font(.caption.weight(.medium)).foregroundStyle(.secondary)
         }
-        if layout == 1 && tabs.contains(.materials) {
-            analytics
-        } else if layout == 2 {
-            compactBoard
-        } else if tabs.contains(.materials) {
-            InventorySummary(data: data, show: { open(.materials) }, shortage: { open(.materials, .open) })
+        SummaryToggle(expanded: $summaryOpen)
+        if summaryOpen {
+            if layout == 1 && tabs.contains(.materials) {
+                analytics
+            } else if layout == 2 {
+                compactBoard
+            } else if tabs.contains(.materials) {
+                InventorySummary(data: data, show: { open(.materials) }, shortage: { open(.materials, .open) })
+            }
+            overviewKpis
         }
-        overviewKpis
         if layout != 2 {
             SegmentedTrack(options: [(0, "Сейчас"), (1, "Операции"), (2, "Склад")], value: $overviewGroup)
             if overviewGroup == 0 { attentionBoard }
@@ -892,7 +960,7 @@ struct MainTabs: View {
                         .frame(width: 32, height: 32)
                         .overlay(Circle().strokeBorder(.primary.opacity(0.2)))
                 }
-                Text(value).font(.system(size: 20, weight: .semibold)).foregroundStyle(warn ? VectoTheme.warning : Color.primary)
+                Text(value).font(.system(size: 20, weight: .semibold).monospacedDigit()).foregroundStyle(warn ? VectoTheme.warning : Color.primary)
                     .minimumScaleFactor(0.7).lineLimit(1)
                 Text(note).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(2)
             }.panel()
@@ -1127,7 +1195,10 @@ struct MainTabs: View {
 
     @ViewBuilder private var otherPages: some View {
         if selected == .recipes {
-            RecipesBoard(data: data)
+            RecipesBoard(data: data) { recipe in
+                produceRecipe = recipe
+                creation = .production
+            }
         } else if selected == .partners {
             PartnersBoard(data: data)
         } else if selected == .sales {
@@ -1329,6 +1400,7 @@ private struct CreateDocument: View {
     let kind: NewRecord
     let data: Workspace.Snapshot
     let startWithList: Bool
+    var recipeName: String? = nil
     @State private var pickingMaterials = false
     @EnvironmentObject private var store: Workspace
     @Environment(\.dismiss) private var dismiss
@@ -1540,6 +1612,7 @@ private struct CreateDocument: View {
                         pickingMaterials = true
                     }
                 } catch { storageError = true }
+                if name.isEmpty, let recipeName, kind == .production { name = recipeName }
             }
             .interactiveDismissDisabled(!name.isEmpty || pickingMaterials)
             .toolbar { ToolbarItem(placement: .cancellationAction) {
@@ -1760,72 +1833,159 @@ private struct StaffView: View {
     @State private var query = ""
     @State private var status = ""
     @State private var working = false
+    @State private var creating = false
+    @State private var editing: StaffMember?
+
+    private var visible: [StaffMember] {
+        rows.filter { query.isEmpty || $0.username.localizedStandardContains(query) || $0.displayName.localizedStandardContains(query) }
+    }
 
     var body: some View {
-        List {
-            if !status.isEmpty { Text(status).font(.footnote).foregroundStyle(Color.copper) }
-            ForEach(rows.filter { query.isEmpty || $0.username.localizedStandardContains(query) }) { person in
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(person.username).font(.headline)
-                    Label(person.disabled == true ? "Доступ закрыт" : "Активен",
-                          systemImage: person.disabled == true ? "lock" : "checkmark.circle")
-                        .font(.footnote).foregroundStyle(.secondary)
-                    HStack {
-                        if person.role == "admin" {
-                            Text("Администратор")
-                        } else {
-                            Menu(roles[person.role] ?? person.role) {
-                                ForEach(["manager", "storekeeper", "technologist"], id: \.self) { role in
-                                    Button(roles[role] ?? role) {
-                                        newRole = role
-                                        selected = person
-                                    }.disabled(person.role == role)
-                                }
-                            }
-                        }
-                        Spacer()
-                        Button(person.disabled == true ? "Вернуть доступ" : "Закрыть доступ") {
-                            newRole = nil
-                            selected = person
-                        }
-                    }.font(.subheadline).buttonStyle(.bordered).disabled(working)
-                }.padding(.vertical, 6)
-            }
-        }.scrollContentBackground(.hidden).background(Backdrop()).navigationTitle("Сотрудники")
-            .searchable(text: $query, prompt: "Логин")
-            .task(id: store.pulse) { await fetch() }.refreshable { await fetch() }
-            .confirmationDialog("Изменить доступ сотрудника?", isPresented: Binding(
-                get: { selected != nil }, set: { if !$0 { selected = nil } }
-            ), titleVisibility: .visible, presenting: selected) { person in
-                if let role = newRole {
-                    Button("Назначить · \(roles[role] ?? role)") { Task { await update(person, role: role) } }
-                } else {
-                    Button(person.disabled == true ? "Вернуть доступ" : "Закрыть доступ", role: .destructive) {
-                        Task { await update(person) }
-                    }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                PageHeader(title: "Сотрудники", subtitle: "Роли, доступ и приглашения",
+                           actionTitle: "Добавить сотрудника") { creating = true }
+                SearchCapsule(prompt: "Имя или логин", text: $query)
+                if !status.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(status).font(.footnote).foregroundStyle(Color.copper)
+                        Button("Повторить") { Task { await fetch() } }
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(Color.copper)
+                    }.panel()
                 }
-            } message: { person in
-                Text(person.username + (person.disabled == true ? "" : " · Активные сеансы будут завершены."))
+                if rows.isEmpty && status.isEmpty { LoadingGlass(text: "Загружаем сотрудников") }
+                else if visible.isEmpty {
+                    EmptyGlass(icon: "person.2", title: "Сотрудников нет", text: "Добавьте первого сотрудника склада.")
+                }
+                ForEach(visible) { person in
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 12) {
+                            AvatarMark(name: person.displayName, size: 42)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(person.displayName).font(.headline)
+                                Text(person.username).font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            StatusBadge(text: person.disabled == true ? "Закрыт" : "Активен",
+                                        tone: person.disabled == true ? VectoTheme.danger : Color.stockOK)
+                        }
+                        HStack {
+                            if person.role == "admin" {
+                                Text("Администратор").font(.subheadline.weight(.semibold))
+                            } else {
+                                Button(roles[person.role] ?? person.role) { editing = person }
+                                    .font(.subheadline.weight(.semibold)).foregroundStyle(Color.copper)
+                            }
+                            Spacer()
+                            Toggle("Активен", isOn: Binding(
+                                get: { person.disabled != true },
+                                set: { _ in newRole = nil; selected = person }
+                            ))
+                            .labelsHidden()
+                            .disabled(working || person.role == "admin")
+                        }
+                    }.panel()
+                }
+            }.padding(16)
+        }
+        .background(Backdrop()).navigationTitle("Сотрудники").navigationBarTitleDisplayMode(.inline)
+        .task(id: store.pulse) { await fetch() }.refreshable { await fetch() }
+        .sheet(isPresented: $creating) { StaffEditor(member: nil) { await fetch() } }
+        .sheet(item: $editing) { person in StaffEditor(member: person) { await fetch() } }
+        .confirmationDialog("Изменить доступ сотрудника?", isPresented: Binding(
+            get: { selected != nil }, set: { if !$0 { selected = nil } }
+        ), titleVisibility: .visible, presenting: selected) { person in
+            if let role = newRole {
+                Button("Назначить · \(roles[role] ?? role)") { Task { await update(person, role: role) } }
+            } else {
+                Button(person.disabled == true ? "Вернуть доступ" : "Закрыть доступ", role: .destructive) {
+                    Task { await update(person) }
+                }
             }
+        } message: { person in
+            Text(person.username + (person.disabled == true ? "" : " · Активные сеансы будут завершены."))
+        }
     }
     private func fetch() async {
-        guard let api = store.sessionAPI else { return }
+        guard let api = store.sessionAPI else { status = "Список сотрудников недоступен"; return }
         do {
             let accounts = try await api.staff()
-            if !Task.isCancelled { rows = accounts.filter { $0.deleted != true } }
-        } catch { if !Task.isCancelled { rows = []; status = "Список сотрудников недоступен" } }
+            if !Task.isCancelled { rows = accounts.filter { $0.deleted != true }; status = "" }
+        } catch { if !Task.isCancelled { status = "Список сотрудников недоступен. Проверьте связь." } }
     }
     private func update(_ person: StaffMember, role: String? = nil) async {
         guard !working, let api = store.sessionAPI else { return }
         working = true
         defer { working = false }
+        VectoHaptic.confirm()
         do {
             if let role { try await api.setRole(role, for: person) }
             else { try await api.setDisabled(person) }
             status = "Доступ изменён"
-        }
-        catch { status = "Изменение не подтверждено. Сверьте статус." }
+        } catch { status = "Изменение не подтверждено. Сверьте статус." }
         await fetch()
+    }
+}
+
+private struct StaffEditor: View {
+    let member: StaffMember?
+    let saved: () async -> Void
+    @EnvironmentObject private var store: Workspace
+    @Environment(\.dismiss) private var dismiss
+    @State private var username = ""
+    @State private var fullName = ""
+    @State private var role = "storekeeper"
+    @State private var problem = ""
+    @State private var working = false
+    private let roles = [("storekeeper", "Кладовщик"), ("manager", "Менеджер"), ("technologist", "Технолог")]
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    if member == nil {
+                        GlassField(title: "Логин", hint: "Без пробелов", text: $username)
+                    } else {
+                        LabeledContent("Логин", value: member?.username ?? "")
+                    }
+                    GlassField(title: "Имя", hint: "Необязательно", text: $fullName)
+                    Picker("Роль", selection: $role) {
+                        ForEach(roles, id: \.0) { Text($0.1).tag($0.0) }
+                    }.pickerStyle(.segmented)
+                    if !problem.isEmpty { Text(problem).foregroundStyle(VectoTheme.danger) }
+                }.padding(20)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .background(Backdrop())
+            .navigationTitle(member == nil ? "Новый сотрудник" : "Сотрудник")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() } } }
+            .safeAreaInset(edge: .bottom) {
+                StickySaveBar(title: "Сохранить", busy: working, enabled: !working) { Task { await save() } }
+            }
+            .onAppear {
+                username = member?.username ?? ""
+                fullName = member?.fullName ?? ""
+                role = ["storekeeper", "manager", "technologist"].contains(member?.role ?? "") ? (member?.role ?? "storekeeper") : "storekeeper"
+            }
+        }
+    }
+
+    private func save() async {
+        guard !working, let api = store.sessionAPI else { return }
+        working = true
+        defer { working = false }
+        do {
+            if let member {
+                if member.role != role { try await api.setRole(role, for: member) }
+            } else {
+                try await api.addEmployee(username: username, fullName: fullName, role: role)
+            }
+            await saved()
+            dismiss()
+        } catch {
+            problem = member == nil ? "Проверьте логин и роль. Логин должен быть свободным." : "Не удалось сохранить роль."
+        }
     }
 }
 
@@ -1921,6 +2081,8 @@ private struct TillView: View {
     @State private var restored = false
     @State private var showShift = false
     @State private var confirmClear = false
+    @State private var customer: Int64?
+    @State private var recent: [TillHistoryEntry] = []
 
     private var draft: TillDraft? {
         guard let shift, !lines.isEmpty else { return nil }
@@ -1936,6 +2098,7 @@ private struct TillView: View {
         cashPart = ""
         uncertain = nil
         pay = false
+        customer = nil
     }
     @State private var version = UUID()
 
@@ -1953,10 +2116,14 @@ private struct TillView: View {
 
     var body: some View {
         Form {
-            if !status.isEmpty { Text(status).foregroundStyle(Color.copper) }
+            if !status.isEmpty {
+                Text(status).foregroundStyle(Color.copper)
+                Button("Повторить") { Task { await fetch() } }
+            }
             if store.stale {
                 Label("Проведение чека доступно после синхронизации", systemImage: "wifi.slash")
                     .font(.footnote).foregroundStyle(Color.copper)
+                Button("Повторить синхронизацию") { Task { await store.reconcile(); await fetch() } }
             }
             if let pending = uncertain {
                 Section("Нет подтверждения оплаты") {
@@ -2004,7 +2171,12 @@ private struct TillView: View {
                 NavigationLink { TillHistory(currency: currency) } label: {
                     Label("История чеков", systemImage: "receipt")
                 }
-            }
+                ForEach(recent.prefix(5)) { entry in
+                    LabeledContent((entry.isReturn ? "Возврат" : "Чек") + " №" + (entry.number ?? "—"),
+                                   value: "\(entry.total.display) \(currency)")
+                        .font(.subheadline.monospacedDigit())
+                }
+            } header: { Text("Последние чеки") }
         }
         .disabled(working)
         .scrollContentBackground(.hidden).background(Backdrop()).navigationTitle("Касса")
@@ -2024,11 +2196,20 @@ private struct TillView: View {
     @ViewBuilder private var order: some View {
         Section("Чек · готовая продукция") {
             NavigationLink {
+                DocumentChoices(title: "Покупатель", partners: store.data?.partners ?? [], selection: $customer)
+            } label: {
+                LabeledContent("Покупатель", value: store.data?.partners?.first { $0.id == customer }?.name ?? "Без покупателя")
+            }
+            NavigationLink {
                 DocumentChoices(title: "Продукция", values: Array(Set(stock.filter { $0.quantity > 0 }.map(\.name))).sorted(), selection: $selected)
             } label: { LabeledContent("Позиция", value: selected.isEmpty ? "Выбрать" : selected) }
             if let item {
                 Text("Остаток \(item.quantity.display) \(item.unit)").font(.footnote)
-                AmountField(title: "Количество, \(item.unit)", value: $quantity)
+                HStack {
+                    Button { bumpQuantity(-1) } label: { Image(systemName: "minus.circle.fill") }
+                    AmountField(title: "Количество, \(item.unit)", value: $quantity)
+                    Button { bumpQuantity(1) } label: { Image(systemName: "plus.circle.fill") }
+                }
                 if let updatedLines, let result = updatedLines.first(where: { $0.itemId == item.itemId }) {
                     if let previous = lines.first(where: { $0.itemId == result.itemId }) {
                         LabeledContent("В чеке", value: "\(previous.quantity.display) → \(result.quantity.display) \(item.unit)")
@@ -2040,17 +2221,22 @@ private struct TillView: View {
                         quantity = "1"
                     }
                 } else {
-                    Text("Проверьте цену и доступный остаток с учётом чека.").foregroundStyle(Color.copper)
+                    Text("Проверьте цену и доступный остаток с учётом чека. Можно писать 12,5 или 12.5.").foregroundStyle(Color.copper)
                 }
             }
             if !selected.isEmpty {
                 Button("Отменить выбор") { selected = ""; quantity = "1" }
             }
             ForEach(lines) { line in
-                VStack(alignment: .leading, spacing: 5) {
+                VStack(alignment: .leading, spacing: 8) {
                     Text(stock.first { $0.itemId == line.itemId }?.name ?? "Позиция недоступна").font(.headline)
-                    Text("\(line.quantity.display) × \(line.price.display) · \((line.quantity * line.price).display) \(currency)")
-                        .font(.subheadline.monospacedDigit())
+                    HStack {
+                        Button { changeLine(line, -1) } label: { Image(systemName: "minus.circle") }
+                        Text("\(line.quantity.display) × \(line.price.display) · \((line.quantity * line.price).display) \(currency)")
+                            .font(.subheadline.monospacedDigit())
+                        Spacer()
+                        Button { changeLine(line, 1) } label: { Image(systemName: "plus.circle") }
+                    }
                 }
             }.onDelete { lines.remove(atOffsets: $0) }
         }
@@ -2072,7 +2258,7 @@ private struct TillView: View {
                 if let receipt {
                 Button { pay = true } label: {
                     Text("Провести · \(receipt.total.display) \(currency)").frame(maxWidth: .infinity)
-                }.vectoAction().controlSize(.large).disabled(!payable || !selected.isEmpty)
+                }.vectoAction().controlSize(.large).disabled(!payable || !selected.isEmpty || working)
                     .confirmationDialog("Оплата получена?", isPresented: $pay, titleVisibility: .visible) {
                         Button("Провести чек") { Task { await checkout(receipt) } }
                     } message: { Text("\(receipt.total.display) \(currency) · спишется со склада") }
@@ -2084,6 +2270,25 @@ private struct TillView: View {
                 }
             }
         }
+    }
+
+    private func bumpQuantity(_ delta: Decimal) {
+        let current = Decimal.input(quantity) ?? 0
+        quantity = max(1, current + delta).fieldText
+        VectoHaptic.tap()
+    }
+
+    private func changeLine(_ line: TillReceipt.Line, _ delta: Decimal) {
+        guard let row = stock.first(where: { $0.itemId == line.itemId }) else { return }
+        let next = line.quantity + delta
+        if next <= 0 {
+            lines.removeAll { $0.itemId == line.itemId }
+        } else if next <= row.quantity {
+            if let index = lines.firstIndex(where: { $0.itemId == line.itemId }) {
+                lines[index] = .init(itemId: line.itemId, quantity: next, price: line.price)
+            }
+        }
+        VectoHaptic.tap()
     }
 
     private func fetch() async {
@@ -2133,6 +2338,7 @@ private struct TillView: View {
             if status == "Касса недоступна. Проверьте права и связь." { status = "" }
             shift = fresh
             stock = catalog
+            recent = (try? await api.receiptHistory(day: WarehouseDate.key(Date()))) ?? recent
             ready = true
         } catch {
             guard version == key, !Task.isCancelled else { return }

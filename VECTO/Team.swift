@@ -275,8 +275,20 @@ enum ReportValue: Decodable, Equatable {
         let field = try decoder.singleValueContainer()
         if field.decodeNil() { self = .empty; return }
         if let value = try? field.decode(Decimal.self) { self = .number(value); return }
+        if let value = try? field.decode(Double.self) { self = .number(Decimal(value)); return }
+        if let value = try? field.decode(Int64.self) { self = .number(Decimal(value)); return }
         if let value = try? field.decode(Bool.self) { self = .text(value ? "да" : "нет"); return }
-        self = .text((try? field.decode(String.self)) ?? "—")
+        if let text = try? field.decode(String.self) {
+            let normalized = text.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ",", with: ".")
+            if let number = Decimal(string: normalized, locale: Locale(identifier: "en_US_POSIX")),
+               normalized.range(of: #"^-?[0-9]+(\.[0-9]+)?$"#, options: .regularExpression) != nil {
+                self = .number(number)
+            } else {
+                self = .text(text)
+            }
+            return
+        }
+        self = .text("—")
     }
 
     var display: String {
