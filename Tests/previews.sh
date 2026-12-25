@@ -2,21 +2,56 @@
 # Render only compiled-in fixtures in a temporary simulator project. Never sign in.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+# macOS runners do not ship GNU timeout; wrap simctl/xcodebuild so a hung tool cannot stall until the job timeout.
+with_timeout() {
+  python3 -c '
+import subprocess, sys
+timeout = float(sys.argv[1])
+cmd = sys.argv[2:]
+try:
+    completed = subprocess.run(cmd, timeout=timeout)
+except subprocess.TimeoutExpired:
+    sys.stderr.write("timed out after %ss: %s\n" % (int(timeout), " ".join(cmd)))
+    sys.exit(124)
+sys.exit(completed.returncode)
+' "$@"
+}
+
 work=$(mktemp -d)
 mkdir -p "$work/app" "$work/build"
 out="$PWD/Previews"
 mkdir -p "$out"
 cp -R VECTO VECTO.xcodeproj "$work/app/"
 cd "$work/app"
-phone=$(xcrun simctl list devices available -j | python3 -c '
+devices_json=$(with_timeout 60 xcrun simctl list devices available -j)
+phone=$(printf '%s' "$devices_json" | python3 -c '
 import sys,json
 phones = [d for key,ds in json.load(sys.stdin)["devices"].items() if ".iOS-26-" in key for d in ds if d["name"].startswith("iPhone")]
+if not phones:
+    raise SystemExit("no available iOS 26 iPhone simulator")
 prefer = ["iPhone 16 Pro Max","iPhone 16 Pro","iPhone 17 Pro Max","iPhone 16"]
 d = min(phones,key=lambda v:prefer.index(v["name"]) if v["name"] in prefer else 100)
 print(d["name"],file=sys.stderr)
 print(d["udid"])')
-xcrun simctl boot "$phone"
-trap 'xcrun simctl shutdown "$phone" || true' EXIT
+if [ -z "$phone" ]; then
+  echo "failed to select an iPhone simulator" >&2
+  exit 1
+fi
+state=$(with_timeout 30 xcrun simctl list devices -j | python3 -c '
+import json,sys
+udid = sys.argv[1]
+for devices in json.load(sys.stdin)["devices"].values():
+    for device in devices:
+        if device.get("udid") == udid:
+            print(device.get("state",""))
+            raise SystemExit
+print("")
+' "$phone")
+if [ "$state" != "Booted" ]; then
+  with_timeout 90 xcrun simctl boot "$phone"
+fi
+trap 'with_timeout 60 xcrun simctl shutdown "$phone" || true' EXIT
 python3 - <<'PY'
 from pathlib import Path
 
@@ -260,19 +295,21 @@ extension Workspace.Snapshot {
     }
 }
 SWIFT
-xcodebuild -quiet -project VECTO.xcodeproj -scheme VECTO -configuration Debug -destination "platform=iOS Simulator,id=$phone" -derivedDataPath "$work/build" CODE_SIGNING_ALLOWED=NO build
-xcrun simctl bootstatus "$phone" -b
-xcrun simctl install "$phone" "$work/build/Build/Products/Debug-iphonesimulator/VECTO.app"
+with_timeout 1200 xcodebuild -quiet -project VECTO.xcodeproj -scheme VECTO -configuration Debug -destination "platform=iOS Simulator,id=$phone" -destination-timeout 180 -derivedDataPath "$work/build" CODE_SIGNING_ALLOWED=NO build
+with_timeout 300 xcrun simctl bootstatus "$phone" -b
+with_timeout 120 xcrun simctl install "$phone" "$work/build/Build/Products/Debug-iphonesimulator/VECTO.app"
 for mode in dark light; do
-    xcrun simctl ui "$phone" appearance "$mode"
+    with_timeout 30 xcrun simctl ui "$phone" appearance "$mode"
     for screen in Обзор Аналитика Компактный Меню Склад Правка Карточка Уведомления Профиль Действия Закупки Производство Продукция Рецепты Продажи Контрагенты Заказы Новый-заказ Касса Закупка Задание Выпуск Частично Продажа Приёмка Чат Задачи Календарь Отчёты Настройки Сотрудники Напоминание Движение История Вход; do
-        xcrun simctl launch --terminate-running-process "$phone" uz.vectoapp.warehouse "preview-$mode" "$screen"
+        with_timeout 30 xcrun simctl launch --terminate-running-process "$phone" uz.vectoapp.warehouse "preview-$mode" "$screen"
         if [ "$screen" = Обзор ]; then sleep 8; else sleep 2.4; fi
         if [ "$screen" = Обзор ]; then
-            container=$(xcrun simctl get_app_container "$phone" uz.vectoapp.warehouse data)
+            container=$(with_timeout 30 xcrun simctl get_app_container "$phone" uz.vectoapp.warehouse data)
             test -s "$container/Documents/frames.txt"
             echo "$mode dock $(cat "$container/Documents/frames.txt")"
         fi
-        xcrun simctl io "$phone" screenshot "$out/$mode-$screen.png"
+        with_timeout 30 xcrun simctl io "$phone" screenshot "$out/$mode-$screen.png"
+        test -s "$out/$mode-$screen.png"
     done
 done
+
