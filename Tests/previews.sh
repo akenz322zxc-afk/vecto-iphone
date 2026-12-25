@@ -311,11 +311,25 @@ for mode in dark light; do
     with_timeout 30 xcrun simctl ui "$phone" appearance "$mode"
     for screen in Обзор Аналитика Компактный Меню Склад Правка Карточка Уведомления Профиль Действия Закупки Производство Продукция Рецепты Продажи Контрагенты Заказы Новый-заказ Касса Закупка Задание Выпуск Частично Продажа Приёмка Чат Задачи Календарь Отчёты Настройки Сотрудники Напоминание Движение История Вход; do
         with_timeout 30 xcrun simctl launch --terminate-running-process "$phone" uz.vectoapp.warehouse "preview-$mode" "$screen"
-        if [ "$screen" = Обзор ]; then sleep 8; else sleep 2.4; fi
         if [ "$screen" = Обзор ]; then
             container=$(with_timeout 30 xcrun simctl get_app_container "$phone" uz.vectoapp.warehouse data)
-            test -s "$container/Documents/frames.txt"
-            echo "$mode dock $(cat "$container/Documents/frames.txt")"
+            frames="$container/Documents/frames.txt"
+            waited=0
+            while [ "$waited" -lt 30 ]; do
+                if test -s "$frames"; then
+                    break
+                fi
+                sleep 1
+                waited=$((waited + 1))
+            done
+            if ! test -s "$frames"; then
+                echo "frames.txt missing after 30s"
+                ls -la "$container/Documents" || true
+                exit 1
+            fi
+            echo "$mode dock $(cat "$frames")"
+        else
+            sleep 2.4
         fi
         with_timeout 30 xcrun simctl io "$phone" screenshot "$out/$mode-$screen.png"
         test -s "$out/$mode-$screen.png"
