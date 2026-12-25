@@ -242,14 +242,10 @@ struct StockEditor: View {
                     if !problem.isEmpty { Text(problem).font(.callout).foregroundStyle(.red) }
                     if store.stale { Label("Нет связи со складом", systemImage: "wifi.slash").font(.callout) }
                 }.padding(18)
-            }.scrollDismissesKeyboard(.interactively).background(Backdrop())
+            }.vectoKeyboardChrome().background(Backdrop())
             .navigationTitle("Настройки позиции").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() }.disabled(saving) }
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button("Готово") { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
-                }
             }
             .safeAreaInset(edge: .bottom, spacing: 8) {
                 Button { confirm = true } label: {
@@ -271,6 +267,11 @@ struct StockEditor: View {
                 TextField(old?.fieldText ?? "0", text: value).font(.title2.bold().monospacedDigit())
                     .keyboardType(.decimalPad).accessibilityLabel(label).disabled(saving || stopped)
                     .focused($focused, equals: focus)
+                    .submitLabel(focus == .quantity && oldPrice != nil ? .next : .done)
+                    .onSubmit {
+                        if focus == .quantity, oldPrice != nil { focused = .price }
+                        else { focused = nil; Keyboard.dismiss() }
+                    }
                 Text(suffix).font(.callout).foregroundStyle(.secondary)
             }.padding(12).background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12))
             if !value.wrappedValue.isEmpty && Decimal.input(value.wrappedValue) == nil {
@@ -352,10 +353,11 @@ struct BulkPurchaseEditor: View {
                 }
             }
         }
-        .scrollDismissesKeyboard(.interactively)
+        .vectoKeyboardChrome()
         .scrollContentBackground(.hidden).background(Backdrop())
         .navigationTitle("Заказ списком").navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
+        .enableInteractivePop()
         .interactiveDismissDisabled(!lines.isEmpty)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
@@ -384,6 +386,8 @@ struct BulkPurchaseEditor: View {
     private var selection: some View {
         Section {
             TextField("Поиск сырья", text: $query).autocorrectionDisabled()
+                .submitLabel(.search)
+                .onSubmit { Keyboard.dismiss() }
             Toggle("Только низкий остаток", isOn: $lowOnly).font(.subheadline)
             let choices = available
             if choices.isEmpty { Text("Нет совпадений").foregroundStyle(.secondary) }
@@ -440,7 +444,7 @@ struct BulkPurchaseEditor: View {
             } label: {
                 Text(selecting ? "К количеству" : "В список").font(.subheadline.bold())
             }.vectoAction().disabled(lines.isEmpty || (!selecting && !valid))
-        }.padding(.horizontal, 18).padding(.vertical, 10).background(.regularMaterial)
+        }.padding(.horizontal, 18).padding(.vertical, 10).background(.ultraThinMaterial)
     }
 }
 
@@ -533,6 +537,7 @@ private struct InlineStockEditor: View {
             }
         }
         .task { await Task.yield(); if !Task.isCancelled { focus = start } }
+        .vectoKeyboard()
     }
 
     private func field(_ key: StockEditField, _ title: String, _ old: Decimal, _ suffix: String, _ input: Binding<String>) -> some View {
@@ -543,6 +548,11 @@ private struct InlineStockEditor: View {
             TextField(old.fieldText, text: input)
                 .font(.body.weight(.semibold).monospacedDigit()).keyboardType(.decimalPad)
                 .focused($focus, equals: key).accessibilityLabel("\(title), \(suffix)")
+                .submitLabel(key == .quantity && draft.oldPrice != nil ? .next : .done)
+                .onSubmit {
+                    if key == .quantity, draft.oldPrice != nil { focus = .price }
+                    else { focus = nil; Keyboard.dismiss() }
+                }
                 .frame(minHeight: 32)
             Text("Было \(old.display)").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
         }.padding(10).frame(maxWidth: .infinity, alignment: .leading)
@@ -617,6 +627,13 @@ struct StockRegisterCard: View {
                 }
             }
         }.panel()
+        .cardSwipe(
+            leading: canEdit ? [CardSwipeAction("Остаток", icon: "pencil", run: {
+                VectoHaptic.tap()
+                weighing = true
+            })] : [],
+            trailing: canEdit ? [CardSwipeAction("Правка", icon: "slider.horizontal.3", run: { details() })] : []
+        )
         .sensoryFeedback(.success, trigger: saved) { _, newValue in newValue }
         .sheet(isPresented: $weighing) {
             QuickWeightEditor(row: row, product: product, data: data)

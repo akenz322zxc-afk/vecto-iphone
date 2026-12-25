@@ -8,8 +8,8 @@ enum VectoTheme {
     static let cream = Color(red: 0.957, green: 0.933, blue: 0.906)
     static let warning = Color(red: 1.0, green: 0.824, blue: 0.478)
     static let danger = Color(red: 1.0, green: 0.541, blue: 0.502)
-    static let cardRadius: CGFloat = 20
-    static let hairline: CGFloat = 0.7
+    static let cardRadius: CGFloat = 22
+    static let hairline: CGFloat = 0.85
 }
 
 enum VectoHaptic {
@@ -21,6 +21,63 @@ enum VectoHaptic {
     }
     static func success() {
         UINotificationFeedbackGenerator().notificationOccurred(.success)
+    }
+}
+
+struct GlassRim: View {
+    var cornerRadius: CGFloat = VectoTheme.cardRadius
+    var capsule = false
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let night = scheme == .dark
+        let gradient = LinearGradient(
+            colors: [
+                Color.white.opacity(night ? 0.42 : 0.92),
+                Color.white.opacity(night ? 0.12 : 0.38),
+                Color.copper.opacity(night ? 0.22 : 0.18),
+                Color.primary.opacity(night ? 0.08 : 0.06)
+            ],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+        Group {
+            if capsule {
+                Capsule().strokeBorder(gradient, lineWidth: VectoTheme.hairline)
+            } else {
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(gradient, lineWidth: VectoTheme.hairline)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+struct GlassFill: View {
+    var cornerRadius: CGFloat = VectoTheme.cardRadius
+    var capsule = false
+    var tint: Color? = nil
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+
+    var body: some View {
+        let night = scheme == .dark
+        let shapeFill: AnyShapeStyle = opaque
+            ? AnyShapeStyle(night ? Color(red: 0.16, green: 0.15, blue: 0.14) : Color.white)
+            : AnyShapeStyle(.ultraThinMaterial)
+        Group {
+            if capsule {
+                Capsule().fill(shapeFill)
+                    .overlay(Capsule().fill((tint ?? Color.copper).opacity(opaque ? 0.08 : (night ? 0.10 : 0.06))))
+                    .overlay(Capsule().fill((night ? VectoTheme.night : Color.white).opacity(opaque ? 0 : (night ? 0.22 : 0.28))))
+            } else {
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).fill(shapeFill)
+                    .overlay(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .fill((tint ?? Color.copper).opacity(opaque ? 0.08 : (night ? 0.10 : 0.06))))
+                    .overlay(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .fill((night ? VectoTheme.night : Color.white).opacity(opaque ? 0 : (night ? 0.22 : 0.28))))
+            }
+        }
     }
 }
 
@@ -59,8 +116,13 @@ struct PageHeader: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.top, 4)
-        .padding(.bottom, 8)
+        .padding(14)
+        .background { GlassFill(cornerRadius: 22) }
+        .overlay(GlassRim(cornerRadius: 22))
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .shadow(color: .black.opacity(0.08), radius: 14, y: 6)
+        .padding(.top, 2)
+        .padding(.bottom, 4)
     }
 }
 
@@ -76,8 +138,8 @@ struct EmptyGlass: View {
             Image(systemName: icon).font(.system(size: 24))
                 .foregroundStyle(.secondary)
                 .frame(width: 56, height: 56)
-                .background(.primary.opacity(0.08), in: Circle())
-                .overlay(Circle().strokeBorder(.primary.opacity(0.1), lineWidth: VectoTheme.hairline))
+                .background(.ultraThinMaterial, in: Circle())
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.28), lineWidth: VectoTheme.hairline))
             Text(title).font(.system(size: 15, weight: .semibold))
             Text(text).font(.system(size: 13)).foregroundStyle(.secondary)
                 .multilineTextAlignment(.center).frame(maxWidth: 280)
@@ -85,7 +147,8 @@ struct EmptyGlass: View {
                 Button(actionTitle, action: action)
                     .font(.subheadline.weight(.medium))
                     .padding(.horizontal, 16).frame(minHeight: 40)
-                    .background(.primary.opacity(0.1), in: Capsule())
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .overlay(GlassRim(capsule: true))
             }
         }
         .frame(maxWidth: .infinity)
@@ -139,8 +202,9 @@ struct SegmentedTrack<Value: Hashable>: View {
             }
         }
         .padding(4)
-        .background(.primary.opacity(0.08), in: Capsule())
-        .overlay(Capsule().strokeBorder(.primary.opacity(0.1), lineWidth: VectoTheme.hairline))
+        .background { GlassFill(capsule: true) }
+        .overlay(GlassRim(capsule: true))
+        .clipShape(Capsule())
     }
 }
 
@@ -159,8 +223,11 @@ struct FilterChip: View {
                 .padding(.horizontal, 12)
                 .frame(minHeight: 34)
                 .foregroundStyle(selected ? VectoTheme.honeyInk : Color.primary)
-                .background(selected ? VectoTheme.honey : Color.primary.opacity(0.08), in: Capsule())
-                .overlay(Capsule().strokeBorder(selected ? Color.clear : Color.primary.opacity(0.1), lineWidth: VectoTheme.hairline))
+                .background {
+                    if selected { Capsule().fill(VectoTheme.honey) }
+                    else { GlassFill(capsule: true) }
+                }
+                .overlay(GlassRim(capsule: true).opacity(selected ? 0 : 1))
         }.buttonStyle(.plain)
     }
 }
@@ -186,16 +253,20 @@ struct GlassField: View {
     @Binding var text: String
     var axis: Axis = .horizontal
     var keyboard: UIKeyboardType = .default
+    var submit: SubmitLabel = .done
+    var onSubmit: (() -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title).font(.system(size: 12.5, weight: .medium)).foregroundStyle(.secondary)
             TextField(hint ?? title, text: $text, axis: axis)
                 .keyboardType(keyboard)
+                .submitLabel(submit)
+                .onSubmit { onSubmit?() }
                 .padding(.horizontal, 12)
                 .frame(minHeight: 46)
-                .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.primary.opacity(0.1), lineWidth: VectoTheme.hairline))
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(GlassRim(cornerRadius: 14))
         }
     }
 }
@@ -207,7 +278,10 @@ struct SearchCapsule: View {
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-            TextField(prompt, text: $text).autocorrectionDisabled()
+            TextField(prompt, text: $text)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+                .onSubmit { Keyboard.dismiss() }
             if !text.isEmpty {
                 Button("Очистить", systemImage: "xmark.circle.fill") { text = "" }
                     .labelStyle(.iconOnly)
@@ -216,8 +290,9 @@ struct SearchCapsule: View {
         }
         .padding(.horizontal, 14)
         .frame(minHeight: 46)
-        .background(.primary.opacity(0.08), in: Capsule())
-        .overlay(Capsule().strokeBorder(.primary.opacity(0.1), lineWidth: VectoTheme.hairline))
+        .background { GlassFill(capsule: true) }
+        .overlay(GlassRim(capsule: true))
+        .clipShape(Capsule())
     }
 }
 
@@ -255,6 +330,11 @@ struct StickySaveBar: View {
             .padding(.top, 8)
             .padding(.bottom, 10)
             .background(.ultraThinMaterial)
+            .overlay(alignment: .top) {
+                LinearGradient(colors: [Color.white.opacity(0.35), Color.clear], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 10)
+                    .allowsHitTesting(false)
+            }
     }
 }
 

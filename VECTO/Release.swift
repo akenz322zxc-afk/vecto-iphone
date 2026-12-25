@@ -119,14 +119,10 @@ struct ReleaseSheet: View {
                 }
             }
             .scrollContentBackground(.hidden).background(Backdrop())
-            .scrollDismissesKeyboard(.interactively)
+            .vectoKeyboardChrome()
             .navigationTitle("Выпуск").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() } }
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button("Готово") { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
-                }
             }
             .confirmationDialog("Подтвердить выпуск?", isPresented: Binding(
                 get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }

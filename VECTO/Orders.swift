@@ -76,19 +76,21 @@ struct CustomerOrders: View {
                         } label: { summary(order) }.buttonStyle(.plain)
                         if selected == order.id { details(order) }
                     }.panel()
+                    .cardSwipe(trailing: orderSwipe(order))
                 }
             }.padding(16)
         }
         .background(Backdrop())
         .navigationTitle("Заказы покупателей").navigationBarTitleDisplayMode(.inline)
-        .scrollDismissesKeyboard(.interactively)
+        .vectoKeyboardChrome()
         .task(id: store.pulse) { await reload() }
         .refreshable { await reload() }
+        .enableInteractivePop()
         .sheet(isPresented: $composing, onDismiss: { readPending() }) {
             OrderComposer(data: data) { created in
                 query = ""
                 accept(created)
-            }
+            }.vectoSheetChrome()
         }
         .interactiveDismissDisabled(working)
         .alert(confirmation?.title ?? "", isPresented: Binding(get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }),
@@ -222,6 +224,25 @@ struct CustomerOrders: View {
         confirmation = Change(order: order, action: action, amount: amount, title: title)
     }
 
+    private func orderSwipe(_ order: CustomerOrder) -> [CardSwipeAction] {
+        var actions: [CardSwipeAction] = []
+        if order.permits(.ship) {
+            actions.append(CardSwipeAction("Отгрузить", icon: "truck.box", run: { ask(order, .ship, "Списать продукцию и отгрузить заказ?") }))
+        } else if order.permits(.invoice) {
+            actions.append(CardSwipeAction("Счёт", icon: "doc.text", run: { ask(order, .invoice, "Выставить счёт?") }))
+        } else if order.permits(.pay, amount: order.due) {
+            actions.append(CardSwipeAction("Оплата", icon: "banknote", run: {
+                selected = order.id
+                payment = NSDecimalNumber(decimal: order.due).stringValue
+                ask(order, .pay, "Принять \(order.due.display) \(data.currency)?", order.due)
+            }))
+        }
+        if order.permits(.cancel) {
+            actions.append(CardSwipeAction("Отменить", icon: "xmark", destructive: true, run: { ask(order, .cancel, "Отменить заказ?") }))
+        }
+        return actions
+    }
+
     private func accept(_ order: CustomerOrder) {
         readID = UUID()
         loading = false
@@ -347,7 +368,7 @@ private struct OrderComposer: View {
             }
             .disabled(saving)
             .scrollContentBackground(.hidden).background(Backdrop())
-            .scrollDismissesKeyboard(.interactively)
+            .vectoKeyboardChrome()
             .navigationTitle("Новый заказ").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -375,7 +396,9 @@ private struct OrderComposer: View {
                 let term = policy.terms[String(buyer)]
                 LabeledContent("По договору", value: term.map { "\($0) дн." } ?? "Не задано")
                 if policy.canSetTerms {
-                    TextField("Дней отсрочки для заказа · 0–365", text: $days).keyboardType(.numberPad)
+                    TextField("Дней отсрочки для заказа · 0–365", text: $days)
+                        .keyboardType(.numberPad)
+                        .submitLabel(.done)
                     if !days.isEmpty && !(0...365).contains(Int(days) ?? -1) {
                         Text("Введите от 0 до 365 дней").foregroundStyle(.red)
                     }

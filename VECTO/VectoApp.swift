@@ -133,13 +133,26 @@ private struct DataSurface: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var opaque
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
-        let color = scheme == .dark ? Color(red: 0.16, green: 0.15, blue: 0.14) : Color.white
-        let edge = LinearGradient(colors: [Color.white.opacity(scheme == .dark ? 0.18 : 0.95),
-                                           Color.primary.opacity(0.04), Color.copper.opacity(0.12)],
-                                  startPoint: .topLeading, endPoint: .bottomTrailing)
+        let night = scheme == .dark
         content.padding(15).frame(maxWidth: .infinity, alignment: .leading)
-            .background(color.opacity(opaque ? 1 : 0.79), in: shape)
-            .overlay(shape.strokeBorder(edge, lineWidth: 0.8).allowsHitTesting(false))
+            .background {
+                if opaque {
+                    shape.fill(night ? Color(red: 0.16, green: 0.15, blue: 0.14) : Color.white)
+                } else {
+                    GlassFill(cornerRadius: 22)
+                }
+            }
+            .overlay(GlassRim(cornerRadius: 22))
+            .overlay(alignment: .top) {
+                shape.strokeBorder(
+                    LinearGradient(colors: [Color.white.opacity(night ? 0.28 : 0.72), Color.clear],
+                                   startPoint: .top, endPoint: .center),
+                    lineWidth: 0.7
+                )
+                .allowsHitTesting(false)
+            }
+            .clipShape(shape)
+            .shadow(color: .black.opacity(night ? 0.28 : 0.08), radius: 16, y: 8)
     }
 }
 
@@ -161,10 +174,24 @@ private struct ControlGlass<S: Shape>: ViewModifier {
                 content.glassEffect(glass, in: shape)
             }
         } else if let tint {
-            content.background(tint, in: shape)
+            content.background {
+                shape.fill(.ultraThinMaterial)
+                shape.fill(tint)
+            }
+            .overlay(shape.strokeBorder(
+                LinearGradient(colors: [Color.white.opacity(0.55), Color.copper.opacity(0.18), Color.primary.opacity(0.06)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing),
+                lineWidth: 0.85
+            ).allowsHitTesting(false))
+            .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
         } else {
-            content.background(.regularMaterial, in: shape)
-                .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
+            content.background(.ultraThinMaterial, in: shape)
+                .overlay(shape.strokeBorder(
+                    LinearGradient(colors: [Color.white.opacity(0.62), Color.white.opacity(0.16), Color.copper.opacity(0.16)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing),
+                    lineWidth: 0.85
+                ).allowsHitTesting(false))
+                .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
         }
     }
 }
@@ -201,6 +228,7 @@ struct SignInView: View {
     private enum Field { case company, name, password, code }
 
     var body: some View {
+        NavigationStack {
         ZStack {
             Backdrop()
             ScrollView {
@@ -241,8 +269,9 @@ struct SignInView: View {
                     } else {
                         VStack(alignment: .leading, spacing: 14) {
                             if store.challenge == nil {
-                                GlassField(title: "Код компании", hint: "Если есть", text: $company)
-                                GlassField(title: "Логин", text: $name)
+                                ChainGlassField(title: "Код компании", hint: "Если есть", text: $company,
+                                                focus: $focus, equals: .company, submit: .next) { focus = .name }
+                                ChainGlassField(title: "Логин", text: $name, focus: $focus, equals: .name, submit: .next) { focus = .password }
                                     .textContentType(.username)
                                 VStack(alignment: .leading, spacing: 6) {
                                     Text("Пароль").font(.system(size: 12.5, weight: .medium)).foregroundStyle(.secondary)
@@ -252,6 +281,9 @@ struct SignInView: View {
                                             else { SecureField("Пароль", text: $password) }
                                         }
                                         .textContentType(.password)
+                                        .focused($focus, equals: .password)
+                                        .submitLabel(.go)
+                                        .onSubmit { submitLogin() }
                                         Button {
                                             reveal.toggle()
                                         } label: {
@@ -263,23 +295,20 @@ struct SignInView: View {
                                     }
                                     .padding(.horizontal, 12)
                                     .frame(minHeight: 46)
-                                    .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.primary.opacity(0.1), lineWidth: VectoTheme.hairline))
+                                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                    .overlay(GlassRim(cornerRadius: 14))
                                 }
                             } else {
                                 Text("Введите код из приложения-аутентификатора")
                                     .font(.subheadline).foregroundStyle(.secondary)
-                                GlassField(title: "Код подтверждения", text: $code, keyboard: .numberPad)
+                                ChainGlassField(title: "Код подтверждения", text: $code, keyboard: .numberPad,
+                                                focus: $focus, equals: .code, submit: .go) { submitLogin() }
                                     .textContentType(.oneTimeCode)
                             }
                         }
                         .textInputAutocapitalization(.never).autocorrectionDisabled().panel()
                         HoneyButton(title: store.busy ? "Входим…" : "Войти", icon: "arrow.right", busy: store.busy) {
-                            let secret = password
-                            let answer = code
-                            password = ""
-                            code = ""
-                            Task { await store.login(name: name, password: secret, company: company, code: answer) }
+                            submitLogin()
                         }
                         .disabled(store.busy || (store.challenge == nil ? name.isEmpty || password.isEmpty : code.isEmpty))
                         if faceID && store.hasSavedSession {
@@ -297,14 +326,35 @@ struct SignInView: View {
                 }
                 .padding(24)
             }
-            .scrollDismissesKeyboard(.interactively)
+            .vectoKeyboardChrome()
         }
         .onChange(of: phase) { _, next in
             if next == .background { password = ""; code = "" }
         }
+        .onAppear {
+            if store.challenge != nil { focus = .code }
+        }
         .task {
             if faceID && store.locked && !store.busy { await store.unlock() }
         }
+        .toolbar(.hidden, for: .navigationBar)
+        }
+    }
+
+    private func submitLogin() {
+        guard !store.busy else { return }
+        if store.challenge == nil {
+            guard !name.isEmpty, !password.isEmpty else { return }
+        } else if code.isEmpty {
+            return
+        }
+        let secret = password
+        let answer = code
+        password = ""
+        code = ""
+        focus = nil
+        Keyboard.dismiss()
+        Task { await store.login(name: name, password: secret, company: company, code: answer) }
     }
 }
 
@@ -508,17 +558,17 @@ struct MainTabs: View {
                 account.toolbar {
                     ToolbarItem(placement: .confirmationAction) { Button("Готово") { profile = false } }
                 }
-            }.presentationDetents([.height(460), .large]).presentationDragIndicator(.visible)
+            }.presentationDetents([.height(460), .large]).vectoSheetChrome()
         }
         .sheet(item: $editing) { row in
             StockEditor(row: row, product: selected == .products, data: data)
-                .presentationDetents([.large]).presentationDragIndicator(.visible)
+                .presentationDetents([.large]).vectoSheetChrome()
         }
         .sheet(isPresented: $notices) {
             NoticeCenter(size: $noticeSize) { section in
                 notices = false
                 open(section, .open)
-            }.presentationDetents([.height(366), .large], selection: $noticeSize).presentationDragIndicator(.visible)
+            }.presentationDetents([.height(366), .large], selection: $noticeSize).vectoSheetChrome()
         }
         .task(id: store.chatPulse) { await store.refreshUnread() }
         .tint(Color.copper)
@@ -575,7 +625,9 @@ struct MainTabs: View {
                         }
                     }
                     if selected != .overview && heightClass != .compact && !type.isAccessibilitySize {
-                        registerControls.padding(.horizontal, 16).padding(.vertical, 6)
+                        registerControls.padding(.horizontal, 16).padding(.vertical, 8)
+                            .background(.ultraThinMaterial)
+                            .overlay(alignment: .bottom) { Divider().opacity(0.35) }
                     }
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 10) {
@@ -591,12 +643,13 @@ struct MainTabs: View {
                         }.padding(.horizontal, 16).padding(.vertical, 12)
                     }
                     .id(selected)
-                    .scrollDismissesKeyboard(.interactively)
+                    .vectoKeyboardChrome()
                     .refreshable { await store.refresh() }
                 }
             }
             .navigationTitle(selected.rawValue)
             .navigationBarTitleDisplayMode(.inline)
+            .enableInteractivePop()
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { open(.overview) } label: {
@@ -621,14 +674,18 @@ struct MainTabs: View {
                 else if queuedSale { queuedSale = false; bulkSale = true }
                 else if let next = queuedCreation { queuedCreation = nil; creation = next }
             }) { shortcuts }
-            .sheet(item: $creation) { kind in CreateDocument(kind: kind, data: data, startWithList: false, recipeName: produceRecipe?.name) }
+            .sheet(item: $creation) { kind in
+                CreateDocument(kind: kind, data: data, startWithList: false, recipeName: produceRecipe?.name)
+                    .vectoSheetChrome()
+            }
             .sheet(isPresented: $bulkPurchase) {
                 CreateDocument(kind: .purchase, data: data, startWithList: true)
+                    .vectoSheetChrome()
             }
             .sheet(isPresented: $bulkSale) {
-                BulkSaleSheet(data: data)
+                BulkSaleSheet(data: data).vectoSheetChrome()
             }
-            .sheet(item: $job) { row in ReleaseSheet(task: row, stock: data.stock) }
+            .sheet(item: $job) { row in ReleaseSheet(task: row, stock: data.stock).vectoSheetChrome() }
             .confirmationDialog("Отгрузить продукцию?", isPresented: Binding(
                 get: { shipment != nil }, set: { if !$0 { shipment = nil } }
             ), titleVisibility: .visible, presenting: shipment) { plan in
@@ -708,10 +765,12 @@ struct MainTabs: View {
                         NavigationLink { account } label: { toolRow("Мой профиль", "person.crop.circle") }
                     }.buttonStyle(.plain).panel()
                 }.padding(16)
-            }.background(Backdrop())
+            }.scrollDismissesKeyboard(.interactively)
+                .background(Backdrop())
                 .navigationTitle("Все разделы").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Готово") { menu = false } } }
-        }.presentationDetents([.fraction(0.84), .large]).presentationDragIndicator(.visible)
+                .enableInteractivePop()
+        }.presentationDetents([.fraction(0.84), .large]).vectoSheetChrome()
     }
 
     private func sectionCount(_ tab: SectionTab) -> Int? {
@@ -775,6 +834,7 @@ struct MainTabs: View {
                     }
             }
         }.scrollContentBackground(.hidden).background(Backdrop())
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Мой профиль").navigationBarTitleDisplayMode(.inline)
     }
 
@@ -856,10 +916,13 @@ struct MainTabs: View {
                     tile(.production, "Выпустить продукцию", data.pending.count, .open)
                 }
                 }.padding()
-            }.navigationTitle("Быстрые действия")
+            }.scrollDismissesKeyboard(.interactively)
+            .navigationTitle("Быстрые действия")
                 .navigationBarTitleDisplayMode(.inline)
+                .scrollDismissesKeyboard(.interactively)
+                .enableInteractivePop()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }.presentationDetents([.height(520), .large]).presentationDragIndicator(.visible)
+        }.presentationDetents([.height(520), .large]).vectoSheetChrome()
     }
 
     @ViewBuilder private var overview: some View {
@@ -1233,6 +1296,13 @@ struct MainTabs: View {
                             }
                         }
                     }.panel()
+                    .cardSwipe(trailing: (!row.shipped && data.products != nil && (try? ShipmentPlan(sale: row, products: data.products ?? [])) != nil)
+                               ? [CardSwipeAction("Отгрузить", icon: "truck.box", run: {
+                                    if let products = data.products, let plan = try? ShipmentPlan(sale: row, products: products) {
+                                        shipment = plan
+                                    }
+                               })]
+                               : [])
                 }
             } else { failedPage }
         }
@@ -1264,6 +1334,8 @@ struct MainTabs: View {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
             TextField(selected == .purchases ? "Материал или поставщик" : "Найти в разделе", text: $query)
                 .autocorrectionDisabled()
+                .submitLabel(.search)
+                .onSubmit { Keyboard.dismiss() }
             if !query.isEmpty {
                 Button("Очистить", systemImage: "xmark.circle.fill") { query = "" }.labelStyle(.iconOnly)
             }
@@ -1393,6 +1465,9 @@ struct MainTabs: View {
                     "В пути · \(WarehouseDate.label(row.date))")
                 .font(.caption.weight(.medium)).foregroundStyle(row.received ? Color.stockOK : Color.copper)
         }.panel()
+        .cardSwipe(trailing: row.canReceive && !store.busy && !store.stale
+                   ? [CardSwipeAction("Принять", icon: "checkmark", run: { order = row })]
+                   : [])
     }
 }
 
@@ -1591,9 +1666,10 @@ private struct CreateDocument: View {
                 }
                 }
             }
-            .scrollDismissesKeyboard(.interactively)
+            .vectoKeyboardChrome()
             .scrollContentBackground(.hidden).background(Backdrop())
             .navigationTitle(startWithList ? "Закупка списком" : kind.rawValue).navigationBarTitleDisplayMode(.inline)
+            .enableInteractivePop()
             .navigationDestination(isPresented: $pickingMaterials) {
                 BulkPurchaseEditor(data: data, limit: 100 - records.count, party: $party) { additions in
                     guard !uncertain, !storageError, persist(records + additions) else { return false }
@@ -1770,14 +1846,17 @@ struct DocumentChoices<Key: Hashable>: View {
         }
         .overlay { if visible.isEmpty { ContentUnavailableView.search(text: term) } }
         .scrollContentBackground(.hidden).background(Backdrop())
+        .scrollDismissesKeyboard(.interactively)
         .navigationTitle(title)
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Поиск по названию")
         .autocorrectionDisabled()
+        .enableInteractivePop()
     }
 }
 
 private struct MovementView: View {
     let data: Workspace.Snapshot
+    @EnvironmentObject private var store: Workspace
     @State private var days = 7
 
     var body: some View {
@@ -1809,7 +1888,10 @@ private struct MovementView: View {
                 Text("По загруженным документам на дату приёмки, отгрузки или выпуска. Без даты исключено: \(report.missingDates).")
                     .font(.footnote).foregroundStyle(.secondary)
             }.monospacedDigit().padding()
-        }.background(Backdrop()).navigationTitle("Движение").navigationBarTitleDisplayMode(.inline)
+        }.scrollDismissesKeyboard(.interactively)
+            .background(Backdrop()).navigationTitle("Движение").navigationBarTitleDisplayMode(.inline)
+            .refreshable { await store.refresh() }
+            .enableInteractivePop()
     }
 
     private func metric(_ label: String, _ item: MovementReport.Metric) -> some View {
@@ -1888,10 +1970,12 @@ private struct StaffView: View {
                 }
             }.padding(16)
         }
+        .vectoKeyboardChrome()
         .background(Backdrop()).navigationTitle("Сотрудники").navigationBarTitleDisplayMode(.inline)
+        .enableInteractivePop()
         .task(id: store.pulse) { await fetch() }.refreshable { await fetch() }
-        .sheet(isPresented: $creating) { StaffEditor(member: nil) { await fetch() } }
-        .sheet(item: $editing) { person in StaffEditor(member: person) { await fetch() } }
+        .sheet(isPresented: $creating) { StaffEditor(member: nil) { await fetch() }.vectoSheetChrome() }
+        .sheet(item: $editing) { person in StaffEditor(member: person) { await fetch() }.vectoSheetChrome() }
         .confirmationDialog("Изменить доступ сотрудника?", isPresented: Binding(
             get: { selected != nil }, set: { if !$0 { selected = nil } }
         ), titleVisibility: .visible, presenting: selected) { person in
@@ -1944,18 +2028,18 @@ private struct StaffEditor: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     if member == nil {
-                        GlassField(title: "Логин", hint: "Без пробелов", text: $username)
+                        GlassField(title: "Логин", hint: "Без пробелов", text: $username, submit: .next)
                     } else {
                         LabeledContent("Логин", value: member?.username ?? "")
                     }
-                    GlassField(title: "Имя", hint: "Необязательно", text: $fullName)
+                    GlassField(title: "Имя", hint: "Необязательно", text: $fullName, submit: .done)
                     Picker("Роль", selection: $role) {
                         ForEach(roles, id: \.0) { Text($0.1).tag($0.0) }
                     }.pickerStyle(.segmented)
                     if !problem.isEmpty { Text(problem).foregroundStyle(VectoTheme.danger) }
                 }.padding(20)
             }
-            .scrollDismissesKeyboard(.interactively)
+            .vectoKeyboardChrome()
             .background(Backdrop())
             .navigationTitle(member == nil ? "Новый сотрудник" : "Сотрудник")
             .navigationBarTitleDisplayMode(.inline)
@@ -1997,6 +2081,7 @@ struct AmountField: View {
         LabeledContent(title) {
             TextField("0", text: $value).keyboardType(.decimalPad)
                 .multilineTextAlignment(.trailing).monospacedDigit()
+                .submitLabel(.done)
                 .frame(minWidth: 92).accessibilityLabel(title)
         }
     }
@@ -2042,6 +2127,8 @@ private struct TillHistory: View {
                 }
             }
         }.navigationTitle("История чеков").scrollContentBackground(.hidden).background(Backdrop())
+            .refreshable { attempt = UUID() }
+            .enableInteractivePop()
             .task(id: WarehouseDate.key(date) + attempt.uuidString + String(store.pulse)) {
                 guard let api = store.sessionAPI else { return }
                 loading = true
@@ -2180,7 +2267,8 @@ private struct TillView: View {
         }
         .disabled(working)
         .scrollContentBackground(.hidden).background(Backdrop()).navigationTitle("Касса")
-        .scrollDismissesKeyboard(.interactively)
+        .vectoKeyboardChrome()
+        .enableInteractivePop()
         .onChange(of: draft) { _, value in
             guard restored, !working, uncertain == nil, let owner = store.draftKey else { return }
             do {
@@ -2236,6 +2324,12 @@ private struct TillView: View {
                             .font(.subheadline.monospacedDigit())
                         Spacer()
                         Button { changeLine(line, 1) } label: { Image(systemName: "plus.circle") }
+                    }
+                }
+                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                    Button("Убрать", role: .destructive) {
+                        lines.removeAll { $0.itemId == line.itemId }
+                        VectoHaptic.tap()
                     }
                 }
             }.onDelete { lines.remove(atOffsets: $0) }

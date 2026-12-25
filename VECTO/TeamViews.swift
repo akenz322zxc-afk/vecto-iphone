@@ -48,6 +48,8 @@ struct ChatView: View {
                                 }
                             }.padding(18)
                         }
+                        .scrollDismissesKeyboard(.interactively)
+                        .refreshable { await fetch() }
                         .onChange(of: rows.last?.id) { _, after in
                             if let after { proxy.scrollTo(after, anchor: .bottom) }
                         }
@@ -76,17 +78,21 @@ struct ChatView: View {
                     }.buttonStyle(.plain).foregroundStyle(.secondary)
                     TextField(peer == nil ? "Сообщение команде" : "Сообщение", text: $message, axis: .vertical)
                         .lineLimit(1...4)
+                        .submitLabel(.send)
+                        .onSubmit { Task { await send() } }
                         .padding(.horizontal, 12).padding(.vertical, 10)
                         .frame(minHeight: 44)
-                        .background(.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.primary.opacity(0.1)))
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(GlassRim(cornerRadius: 14))
                         .disabled(sending)
                     HoneyButton(title: "Отправить", icon: "paperplane.fill", busy: sending) {
                         Task { await send() }
                     }.disabled(sending || uncertain || clean.isEmpty || clean.count > 2000)
                 }.padding(.horizontal, 14).padding(.vertical, 12)
             }
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
+            .background { GlassFill(cornerRadius: 30) }
+            .overlay(GlassRim(cornerRadius: 30))
+            .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
             .padding(.horizontal, 12)
             if !error.isEmpty {
                 VStack(spacing: 6) {
@@ -98,8 +104,10 @@ struct ChatView: View {
         }
         .background(Backdrop())
         .navigationBarTitleDisplayMode(.inline)
+        .vectoKeyboard(submitTitle: "Отправить") { Task { await send() } }
         .task(id: store.chatPulse) { await fetch() }
         .refreshable { await fetch() }
+        .enableInteractivePop()
     }
 
     private var peerTitle: String {
@@ -153,16 +161,31 @@ struct ChatView: View {
                 }
             }
             .padding(.horizontal, 13).padding(.vertical, 9)
-            .background(mine ? VectoTheme.honey.opacity(0.18) : Color.primary.opacity(0.07),
-                        in: UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: mine ? 16 : 4,
-                                                   bottomTrailingRadius: mine ? 4 : 16, topTrailingRadius: 16))
+            .background {
+                UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: mine ? 16 : 4,
+                                       bottomTrailingRadius: mine ? 4 : 16, topTrailingRadius: 16)
+                    .fill(.ultraThinMaterial)
+                UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: mine ? 16 : 4,
+                                       bottomTrailingRadius: mine ? 4 : 16, topTrailingRadius: 16)
+                    .fill(mine ? VectoTheme.honey.opacity(0.22) : Color.primary.opacity(0.06))
+            }
             .overlay(UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: mine ? 16 : 4,
                                             bottomTrailingRadius: mine ? 4 : 16, topTrailingRadius: 16)
-                .strokeBorder(.primary.opacity(0.1)))
+                .strokeBorder(
+                    LinearGradient(colors: [Color.white.opacity(0.45), Color.primary.opacity(0.08)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing),
+                    lineWidth: 0.8
+                ))
             .frame(maxWidth: 320, alignment: mine ? .trailing : .leading)
             if mine { AvatarMark(name: row.displayName, size: 28) }
             if !mine { Spacer(minLength: 40) }
         }
+        .cardSwipe(
+            leading: [CardSwipeAction("Ответить", icon: "arrowshape.turn.up.left", run: { reply = row })],
+            trailing: row.canDelete(username: store.webSession?.account.username, role: store.data?.access.role, peer: peer)
+                ? [CardSwipeAction("Удалить", icon: "trash", destructive: true, run: { Task { await remove(row) } })]
+                : []
+        )
         .contextMenu {
             Button("Ответить") { reply = row }
             if row.canDelete(username: store.webSession?.account.username, role: store.data?.access.role, peer: peer) {
@@ -315,15 +338,19 @@ struct TasksView: View {
                     }
                 }
                 .padding(14)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
+                .background { GlassFill(cornerRadius: 30) }
+                .overlay(GlassRim(cornerRadius: 30))
+                .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
             }.padding(16)
         }
+        .scrollDismissesKeyboard(.interactively)
         .background(Backdrop())
         .navigationBarTitleDisplayMode(.inline)
         .task(id: store.pulse) { await fetch() }
         .refreshable { await fetch() }
-        .sheet(isPresented: $creating) { TaskSheet(task: nil) { await fetch() } }
-        .sheet(item: $editing) { task in TaskSheet(task: task) { await fetch() } }
+        .enableInteractivePop()
+        .sheet(isPresented: $creating) { TaskSheet(task: nil) { await fetch() }.vectoSheetChrome() }
+        .sheet(item: $editing) { task in TaskSheet(task: task) { await fetch() }.vectoSheetChrome() }
         .confirmationDialog("Удалить задачу?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
                             titleVisibility: .visible, presenting: removing) { task in
             Button("Удалить", role: .destructive) { Task { await remove(task) } }
@@ -370,8 +397,18 @@ struct TasksView: View {
             }
         }
         .padding(.horizontal, 10).padding(.vertical, 8)
-        .background(.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.primary.opacity(0.1)))
+        .background { GlassFill(cornerRadius: 16) }
+        .overlay(GlassRim(cornerRadius: 16))
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .cardSwipe(
+            leading: [CardSwipeAction(task.done ? "Вернуть" : "Готово", icon: task.done ? "arrow.uturn.backward" : "checkmark", run: {
+                Task { await toggle(task) }
+            })],
+            trailing: canChange ? [
+                CardSwipeAction("Изменить", icon: "pencil", run: { editing = task }),
+                CardSwipeAction("Удалить", icon: "trash", destructive: true, run: { removing = task })
+            ] : []
+        )
     }
 
     private func badge(_ text: String, late: Bool) -> some View {
@@ -436,22 +473,29 @@ private struct TaskSheet: View {
     @State private var assignee = ""
     @State private var problem = ""
     @State private var working = false
+    @FocusState private var focus: Field?
+
+    private enum Field: Hashable { case title, note, assignee }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    GlassField(title: "Что сделать", text: $title)
-                    GlassField(title: "Подробности", hint: "Необязательно", text: $note, axis: .vertical)
+                    ChainGlassField(title: "Что сделать", text: $title, focus: $focus, equals: .title, submit: .next) { focus = .note }
+                    ChainGlassField(title: "Подробности", hint: "Необязательно", text: $note, axis: .vertical, focus: $focus, equals: .note, submit: .next) { focus = .assignee }
                     Toggle("Указать срок", isOn: $hasDue)
                     if hasDue {
                         DatePicker("Срок", selection: $due, displayedComponents: .date)
                             .environment(\.timeZone, TimeZone(identifier: "Asia/Tashkent") ?? .current)
                     }
-                    GlassField(title: "Кому", hint: "Имя или логин сотрудника, необязательно", text: $assignee)
+                    ChainGlassField(title: "Кому", hint: "Имя или логин сотрудника, необязательно", text: $assignee, focus: $focus, equals: .assignee, submit: .done) {
+                        focus = nil
+                        Task { await save() }
+                    }
                     if !problem.isEmpty { Text(problem).foregroundStyle(VectoTheme.danger) }
                 }.padding(20)
             }
+            .vectoKeyboardChrome()
             .background(Backdrop())
             .navigationTitle(task == nil ? "Новая задача" : "Задача")
             .navigationBarTitleDisplayMode(.inline)
@@ -523,12 +567,14 @@ struct CalendarBoard: View {
                 }
             }.padding(16)
         }
+        .scrollDismissesKeyboard(.interactively)
         .background(Backdrop())
         .navigationBarTitleDisplayMode(.inline)
         .task(id: grid.from + grid.to + String(store.pulse)) { await fetch() }
         .refreshable { await fetch() }
-        .sheet(isPresented: $creating) { EventSheet(event: nil, day: selected) { await fetch() } }
-        .sheet(item: $editing) { event in EventSheet(event: event, day: event.day) { await fetch() } }
+        .enableInteractivePop()
+        .sheet(isPresented: $creating) { EventSheet(event: nil, day: selected) { await fetch() }.vectoSheetChrome() }
+        .sheet(item: $editing) { event in EventSheet(event: event, day: event.day) { await fetch() }.vectoSheetChrome() }
         .confirmationDialog("Удалить событие?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
                             titleVisibility: .visible, presenting: removing) { event in
             Button("Удалить", role: .destructive) { Task { await remove(event) } }
@@ -587,7 +633,9 @@ struct CalendarBoard: View {
             }
         }
         .padding(12)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
+        .background { GlassFill(cornerRadius: 30) }
+        .overlay(GlassRim(cornerRadius: 30))
+        .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
     }
 
     private var dayPanel: some View {
@@ -613,7 +661,9 @@ struct CalendarBoard: View {
             }
         }
         .padding(12)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
+        .background { GlassFill(cornerRadius: 30) }
+        .overlay(GlassRim(cornerRadius: 30))
+        .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
     }
 
     private var dayItems: [DayEntry] {
@@ -754,24 +804,31 @@ private struct EventSheet: View {
     @State private var note = ""
     @State private var problem = ""
     @State private var working = false
+    @FocusState private var focus: Field?
     private let kinds = [("event", "Событие"), ("delivery", "Поставка"), ("shipment", "Отгрузка"),
                          ("production", "Производство"), ("reminder", "Напоминание")]
+
+    private enum Field: Hashable { case title, time, note }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    GlassField(title: "Название", text: $title)
+                    ChainGlassField(title: "Название", text: $title, focus: $focus, equals: .title, submit: .next) { focus = .time }
                     Picker("Вид", selection: $kind) {
                         ForEach(kinds, id: \.0) { Text($0.1).tag($0.0) }
                     }
                     DatePicker("Дата", selection: $date, displayedComponents: .date)
                         .environment(\.timeZone, TimeZone(identifier: "Asia/Tashkent") ?? .current)
-                    GlassField(title: "Время", hint: "Например 09:30, необязательно", text: $time)
-                    GlassField(title: "Заметка", hint: "Необязательно", text: $note, axis: .vertical)
+                    ChainGlassField(title: "Время", hint: "Например 09:30, необязательно", text: $time, focus: $focus, equals: .time, submit: .next) { focus = .note }
+                    ChainGlassField(title: "Заметка", hint: "Необязательно", text: $note, axis: .vertical, focus: $focus, equals: .note, submit: .done) {
+                        focus = nil
+                        Task { await save() }
+                    }
                     if !problem.isEmpty { Text(problem).foregroundStyle(VectoTheme.danger) }
                 }.padding(20)
             }
+            .vectoKeyboardChrome()
             .background(Backdrop())
             .navigationTitle(event == nil ? "Новое событие" : "Событие")
             .navigationBarTitleDisplayMode(.inline)
