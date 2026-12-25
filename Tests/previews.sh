@@ -69,7 +69,8 @@ s=s.replace("@State private var shift: TillShift?", '@State private var shift: T
 s=s.replace("@State private var stock: [Material] = []", '@State private var stock: [Material] = [Material(itemId: "1", name: "Хлеб белый", unit: "шт", quantity: 12, price: 6000)]')
 s=s.replace("@State private var lines: [TillReceipt.Line] = []", '@State private var lines: [TillReceipt.Line] = [.init(itemId: "1", quantity: 2, price: 6000)]')
 s=s.replace("@State private var rows: [StaffMember] = []", '@State private var rows: [StaffMember] = [.init(id: 1, username: "Менеджер", role: "manager", disabled: false, deleted: false)]')
-s=s.replace("@State private var rows: [TeamMessage] = []", '@State private var rows: [TeamMessage] = [.init(id: 1, author_name: "Анна", body: "Поставка принята. Сверьте остатки.", created: "2026-12-18T10:30:00Z")]')
+chat=Path("VECTO/TeamViews.swift")
+chat.write_text(chat.read_text().replace("@State private var rows: [TeamMessage] = []", '@State private var rows: [TeamMessage] = [.init(id: 1, author_name: "Анна", body: "Поставка принята. Сверьте остатки.", created: "2026-12-18T10:30:00Z")]'))
 assert "Optional(Workspace.Snapshot.sample)" in s
 s=s.replace("        .safeAreaInset(edge: .bottom, spacing: 0) {", """
         .task {

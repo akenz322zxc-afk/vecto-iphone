@@ -113,12 +113,12 @@ final class Workspace: ObservableObject {
         if ticket == unreadID && stamp == generation && !Task.isCancelled { unread = count }
     }
 
-    func readChat(through id: Int64) async {
+    func readChat(through id: Int64, peer: String? = nil) async {
         guard let api = sessionAPI, let access = data?.access,
               access.hiddenSections?.contains("chat") != true else { return }
         let stamp = generation
         do {
-            try await api.readGeneral(through: id)
+            try await api.readGeneral(through: id, peer: peer)
             if stamp == generation { await refreshUnread() }
         } catch { /* Keep the server count until the next refresh. */ }
     }
