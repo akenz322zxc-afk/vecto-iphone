@@ -295,7 +295,7 @@ extension Workspace.Snapshot {
     }
 }
 SWIFT
-with_timeout 1200 xcodebuild -quiet -project VECTO.xcodeproj -scheme VECTO -configuration Debug -destination "platform=iOS Simulator,id=$phone" -destination-timeout 180 -derivedDataPath "$work/build" CODE_SIGNING_ALLOWED=NO build
+with_timeout 1200 xcodebuild -quiet -project VECTO.xcodeproj -scheme VECTO -configuration Debug -destination "platform=iOS Simulator,id=$phone" -destination-timeout 180 -derivedDataPath "$work/build" CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=YES build
 with_timeout 300 xcrun simctl bootstatus "$phone" -b
 with_timeout 120 xcrun simctl install "$phone" "$work/build/Build/Products/Debug-iphonesimulator/VECTO.app"
 for mode in dark light; do

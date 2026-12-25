@@ -309,7 +309,7 @@ struct ReportsHub: View {
         do {
             catalog = try await api.reports().reports
             error = ""
-        } catch { error = "Серверные отчёты недоступны. Ниже — движение по загруженным документам." }
+        } catch { self.error = "Серверные отчёты недоступны. Ниже — движение по загруженным документам." }
         loading = false
     }
 
@@ -317,7 +317,7 @@ struct ReportsHub: View {
         guard let api = store.sessionAPI else { return }
         loading = true
         do { table = try await api.report(item.id, period: period); error = "" }
-        catch { table = nil; error = "Не удалось построить отчёт" }
+        catch { table = nil; self.error = "Не удалось построить отчёт" }
         loading = false
     }
 }
