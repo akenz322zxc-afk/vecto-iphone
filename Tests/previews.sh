@@ -166,6 +166,10 @@ new_inset = '''
                 open(tab)
                 try? await Task.sleep(for: .milliseconds(420))
             }
+            let deadline = Date().addingTimeInterval(8)
+            while probe.sampleCount < 2 && Date() < deadline {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
             probe.stop()
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {'''
@@ -214,6 +218,7 @@ import UIKit
 
     private var link: CADisplayLink?
     private var times: [Double] = []
+    var sampleCount: Int { times.count }
     func start() {
         let driver = CADisplayLink(target: self, selector: #selector(tick))
         driver.add(to: .main, forMode: .common)
@@ -223,8 +228,12 @@ import UIKit
     func stop() {
         link?.invalidate()
         let samples = zip(times, times.dropFirst()).map { pair in Int((pair.1 - pair.0) * 1000) }.sorted()
-        guard !samples.isEmpty else { return }
-        let result = "frames=\\(samples.count) median_ms=\\(samples[samples.count/2]) p95_ms=\\(samples[samples.count*95/100])"
+        let result: String
+        if samples.isEmpty {
+            result = "frames=0 median_ms=0 p95_ms=0"
+        } else {
+            result = "frames=\\(samples.count) median_ms=\\(samples[samples.count/2]) p95_ms=\\(samples[samples.count*95/100])"
+        }
         let url = URL.documentsDirectory.appendingPathComponent("frames.txt")
         try? result.write(to: url, atomically: true, encoding: .utf8)
     }
@@ -314,18 +323,31 @@ for mode in dark light; do
         if [ "$screen" = Обзор ]; then
             container=$(with_timeout 30 xcrun simctl get_app_container "$phone" uz.vectoapp.warehouse data)
             frames="$container/Documents/frames.txt"
-            waited=0
-            while [ "$waited" -lt 30 ]; do
-                if test -s "$frames"; then
-                    break
-                fi
-                sleep 1
-                waited=$((waited + 1))
-            done
-            if ! test -s "$frames"; then
+            wait_for_frames() {
+                waited=0
+                while [ "$waited" -lt 30 ]; do
+                    if test -s "$frames"; then
+                        return 0
+                    fi
+                    sleep 1
+                    waited=$((waited + 1))
+                done
+                test -s "$frames"
+            }
+            if ! wait_for_frames; then
                 echo "frames.txt missing after 30s"
                 ls -la "$container/Documents" || true
-                exit 1
+                echo "relaunching Обзор after missing frames.txt"
+                with_timeout 30 xcrun simctl launch --terminate-running-process "$phone" uz.vectoapp.warehouse "preview-$mode" "$screen"
+                container=$(with_timeout 30 xcrun simctl get_app_container "$phone" uz.vectoapp.warehouse data)
+                frames="$container/Documents/frames.txt"
+                if ! wait_for_frames; then
+                    echo "frames.txt missing after 30s"
+                    ls -la "$container/Documents" || true
+                    with_timeout 20 xcrun simctl spawn "$phone" launchctl list || true
+                    ls -la "$HOME/Library/Logs/DiagnosticReports" || true
+                    exit 1
+                fi
             fi
             echo "$mode dock $(cat "$frames")"
         else
