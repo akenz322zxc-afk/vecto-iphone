@@ -717,87 +717,28 @@ struct MainTabs: View {
 
     private var page: some View {
         NavigationStack {
-            ZStack {
-                Backdrop()
-                VStack(spacing: 0) {
-                    if store.stale {
-                        Button { Task { await store.refresh() } } label: {
-                            Label("Нет свежих данных · повторить", systemImage: "wifi.slash")
-                                .font(.footnote.bold()).padding(.vertical, 8)
-                        }
-                    }
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 14) {
-                            if selected == .overview { overview }
-                            else {
-                                if selected != .recipes && selected != .partners {
-                                    PageHeader(title: pageTitle, subtitle: pageSubtitle,
-                                               actionTitle: pageActionTitle, action: pageAction,
-                                               secondaryTitle: bulkActionTitle, secondaryAction: bulkAction)
-                                }
-                                if selected != .recipes && selected != .partners { registerControls }
-                                fullSectionAction
-                                register
-                            }
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.top, 18)
-                        .padding(.bottom, VectoTheme.dockClearance)
-                    }
-                    .id(selected)
-                    .overlay(alignment: .top) {
-                        LinearGradient(colors: [VectoTheme.canvas.opacity(0.96), VectoTheme.canvas.opacity(0)],
-                                       startPoint: .top, endPoint: .bottom)
-                            .frame(height: 22)
-                            .allowsHitTesting(false)
-                    }
-                    .vectoKeyboardChrome()
-                    .refreshable { await store.refresh() }
-                    .onAppear { refreshSmartFilter() }
-                    .onChange(of: data.waiting.count) { _, _ in refreshSmartFilter() }
-                    .onChange(of: data.pending.count) { _, _ in refreshSmartFilter() }
-                    .onChange(of: data.attention.shipments) { _, _ in refreshSmartFilter() }
-                }
-            }
+            pageRoot
+        }
+    }
+
+    private var pageRoot: some View {
+        pagePresented
             .navigationTitle(selected == .overview ? "Обзор" : "")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbarBackground(VectoTheme.canvas.opacity(0.92), for: .navigationBar)
             .enableInteractivePop()
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button { open(.overview) } label: {
-                        Image("Mark").resizable().frame(width: 32, height: 32).clipShape(RoundedRectangle(cornerRadius: 9))
-                    }.accessibilityLabel("Обзор склада")
-                }
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    GlassCluster(spacing: 8) {
-                        HStack(spacing: 10) {
-                            if store.busy { ProgressView() }
-                            Button { noticeSize = .height(366); notices = true } label: {
-                                Image(systemName: "bell")
-                                    .overlay(alignment: .topTrailing) {
-                                        if !store.stale && (data.attention.total > 0 || (store.unread ?? 0) > 0) {
-                                            Circle().fill(Color.copper).frame(width: 9, height: 9).offset(x: 2, y: -2)
-                                        }
-                                    }
-                            }.accessibilityLabel("Уведомления")
-                            Button("Мой профиль", systemImage: "person.crop.circle.fill") { profile = true }
-                        }
-                    }
-                }
-            }
-            .sheet(isPresented: $actions, onDismiss: {
-                if queuedBulk { queuedBulk = false; bulkPurchase = true }
-                else if queuedSale { queuedSale = false; bulkSale = true }
-                else if queuedProduction { queuedProduction = false; bulkProduction = true }
-                else if let next = queuedCreation { queuedCreation = nil; creation = next }
-            }) { shortcuts }
+            .toolbar { pageToolbar }
+            .onAppear { settlePreviewRoute() }
+    }
+
+    private var pagePresented: some View {
+        pageDialogs
+            .sheet(isPresented: $actions, onDismiss: dismissActionSheet) { shortcuts }
             .sheet(item: $creation) { kind in
                 CreateDocument(kind: kind, data: data, startWithList: false, recipeName: produceRecipe?.name)
                     .vectoSheetChrome()
             }
-            .onAppear { settlePreviewRoute() }
             .sheet(isPresented: $bulkPurchase) {
                 CreateDocument(kind: .purchase, data: data, startWithList: true)
                     .vectoSheetChrome()
@@ -808,7 +749,13 @@ struct MainTabs: View {
             .sheet(isPresented: $bulkProduction) {
                 BulkProductionSheet(data: data).vectoSheetChrome()
             }
-            .sheet(item: $job) { row in ReleaseSheet(task: row, stock: data.stock, data: data).vectoSheetChrome() }
+            .sheet(item: $job) { row in
+                ReleaseSheet(task: row, stock: data.stock, data: data).vectoSheetChrome()
+            }
+    }
+
+    private var pageDialogs: some View {
+        pageCanvas
             .confirmationDialog("Удалить запись?", isPresented: Binding(
                 get: { removing != nil }, set: { if !$0 { removing = nil } }
             ), titleVisibility: .visible, presenting: removing) { item in
@@ -827,8 +774,7 @@ struct MainTabs: View {
                 }
                 Button("Отмена", role: .cancel) {}
             } message: { plan in
-                let row = plan.sale
-                Text("\(row.productName) · \(customer(row))\nСумма \(money(row.price.map { $0 * row.quantity }))\nОстаток \(plan.available.display) → \(plan.remaining.display) \(row.unit ?? "")")
+                Text(shipmentDialogMessage(plan))
             }
             .confirmationDialog("Принять на склад?", isPresented: Binding(
                 get: { order != nil }, set: { if !$0 { order = nil } }
@@ -839,10 +785,128 @@ struct MainTabs: View {
                 }
                 Button("Отмена", role: .cancel) {}
             } message: { row in
-                Text("\(row.materialName) · \(data.supplier(row))\nЗаказ от \(WarehouseDate.label(row.date))\nСумма \(money(row.amount))")
+                Text(receiveDialogMessage(row))
+            }
+    }
+
+    private var pageCanvas: some View {
+        ZStack {
+            Backdrop()
+            VStack(spacing: 0) {
+                staleBanner
+                pageScroll
             }
         }
+    }
 
+    @ViewBuilder private var staleBanner: some View {
+        if store.stale {
+            Button { Task { await store.refresh() } } label: {
+                Label("Нет свежих данных · повторить", systemImage: "wifi.slash")
+                    .font(.footnote.bold()).padding(.vertical, 8)
+            }
+        }
+    }
+
+    private var pageScroll: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 14) {
+                pageScrollBody
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 18)
+            .padding(.bottom, VectoTheme.dockClearance)
+        }
+        .id(selected)
+        .overlay(alignment: .top) {
+            LinearGradient(colors: [VectoTheme.canvas.opacity(0.96), VectoTheme.canvas.opacity(0)],
+                           startPoint: .top, endPoint: .bottom)
+                .frame(height: 22)
+                .allowsHitTesting(false)
+        }
+        .vectoKeyboardChrome()
+        .refreshable { await store.refresh() }
+        .onAppear { refreshSmartFilter() }
+        .onChange(of: data.waiting.count) { _, _ in refreshSmartFilter() }
+        .onChange(of: data.pending.count) { _, _ in refreshSmartFilter() }
+        .onChange(of: data.attention.shipments) { _, _ in refreshSmartFilter() }
+    }
+
+    @ViewBuilder private var pageScrollBody: some View {
+        if selected == .overview {
+            overview
+        } else {
+            if selected != .recipes && selected != .partners {
+                sectionPageHeader
+            }
+            if selected != .recipes && selected != .partners { registerControls }
+            fullSectionAction
+            register
+        }
+    }
+
+    @ViewBuilder private var sectionPageHeader: some View {
+        if let secondaryTitle = bulkActionTitle, let secondaryAction = bulkAction {
+            PageHeader(
+                title: pageTitle,
+                subtitle: pageSubtitle,
+                secondaryTitle: secondaryTitle,
+                secondaryAction: secondaryAction,
+                actionTitle: pageActionTitle,
+                action: pageAction
+            )
+        } else {
+            PageHeader(
+                title: pageTitle,
+                subtitle: pageSubtitle,
+                actionTitle: pageActionTitle,
+                action: pageAction
+            )
+        }
+    }
+
+    @ToolbarContentBuilder private var pageToolbar: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Button { open(.overview) } label: {
+                Image("Mark").resizable().frame(width: 32, height: 32).clipShape(RoundedRectangle(cornerRadius: 9))
+            }.accessibilityLabel("Обзор склада")
+        }
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            pageToolbarTrailing
+        }
+    }
+
+    private var pageToolbarTrailing: some View {
+        GlassCluster(spacing: 8) {
+            HStack(spacing: 10) {
+                if store.busy { ProgressView() }
+                Button { noticeSize = .height(366); notices = true } label: {
+                    Image(systemName: "bell")
+                        .overlay(alignment: .topTrailing) {
+                            if !store.stale && (data.attention.total > 0 || (store.unread ?? 0) > 0) {
+                                Circle().fill(Color.copper).frame(width: 9, height: 9).offset(x: 2, y: -2)
+                            }
+                        }
+                }.accessibilityLabel("Уведомления")
+                Button("Мой профиль", systemImage: "person.crop.circle.fill") { profile = true }
+            }
+        }
+    }
+
+    private func dismissActionSheet() {
+        if queuedBulk { queuedBulk = false; bulkPurchase = true }
+        else if queuedSale { queuedSale = false; bulkSale = true }
+        else if queuedProduction { queuedProduction = false; bulkProduction = true }
+        else if let next = queuedCreation { queuedCreation = nil; creation = next }
+    }
+
+    private func shipmentDialogMessage(_ plan: ShipmentPlan) -> String {
+        let row = plan.sale
+        return "\(row.productName) · \(customer(row))\nСумма \(money(row.price.map { $0 * row.quantity }))\nОстаток \(plan.available.display) → \(plan.remaining.display) \(row.unit ?? "")"
+    }
+
+    private func receiveDialogMessage(_ row: Purchase) -> String {
+        "\(row.materialName) · \(data.supplier(row))\nЗаказ от \(WarehouseDate.label(row.date))\nСумма \(money(row.amount))"
     }
 
     private var sections: some View {
