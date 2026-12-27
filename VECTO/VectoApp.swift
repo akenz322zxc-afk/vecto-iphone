@@ -1,4 +1,13 @@
 import SwiftUI
+import UIKit
+
+struct RemovableDocument: Identifiable {
+    var id: String { kind + recordId }
+    let kind: String
+    let recordId: String
+    let title: String
+    let permission: String
+}
 
 @main
 @MainActor
@@ -305,8 +314,11 @@ private struct WarehouseDock: View {
     var body: some View {
         GlassCluster(spacing: 4) { controls }
         .buttonStyle(.plain)
+        .compositingGroup()
         .frame(maxWidth: 540)
         .padding(.horizontal, 10).padding(.vertical, 5)
+        .animation(reduced ? nil : .snappy(duration: 0.24, extraBounce: 0.04), value: selected)
+        .animation(reduced ? nil : .snappy(duration: 0.24, extraBounce: 0.04), value: menuActive)
     }
 
     private var controls: some View {
@@ -321,7 +333,7 @@ private struct WarehouseDock: View {
                             .frame(width: width, height: 42)
                             .allowsHitTesting(false)
                             .offset(x: x - width / 2)
-                            .animation(reduced || touch != nil ? nil : .spring(duration: 0.28, bounce: 0.08), value: x)
+                            .animation(reduced || touch != nil ? nil : .snappy(duration: 0.24, extraBounce: 0.04), value: x)
                     }
                     HStack(spacing: 0) {
                         ForEach(tabs, id: \.self) { tab in
@@ -351,14 +363,19 @@ private struct WarehouseDock: View {
                 .modifier(ControlGlass(shape: Circle(), tint: VectoTheme.ink, interactive: true))
                 .accessibilityLabel("Быстрые действия")
             }
-            Button(action: more) {
+            Button {
+                VectoHaptic.tap()
+                more()
+            } label: {
                 Image(systemName: "square.grid.3x3.fill").font(.system(size: 18, weight: .medium))
                     .foregroundStyle(menuActive ? Color.white : VectoTheme.ink)
                     .frame(width: 46, height: 46).contentShape(Circle())
                     .background {
                         if menuActive { Circle().fill(VectoTheme.ink) }
                     }
-            }.modifier(ControlGlass(shape: Circle(), interactive: true))
+            }
+            .buttonStyle(PressScaleStyle())
+            .modifier(ControlGlass(shape: Circle(), interactive: true))
                 .accessibilityLabel("Меню")
                 .accessibilityAddTraits(menuActive ? .isSelected : [])
         }
@@ -406,6 +423,9 @@ struct MainTabs: View {
     @State private var queuedBulk = false
     @State private var bulkSale = false
     @State private var queuedSale = false
+    @State private var bulkProduction = false
+    @State private var queuedProduction = false
+    @State private var removing: RemovableDocument?
     @State private var summaryOpen = true
     @State private var produceRecipe: Recipe?
     @AppStorage(Workspace.faceIDKey) private var faceID = false
@@ -499,7 +519,18 @@ struct MainTabs: View {
             .padding(.bottom, -min(12, viewport.safeAreaInsets.bottom * 0.42))
         }
         }
-        .sheet(isPresented: $menu) { sections }
+        .sheet(isPresented: $menu) {
+            sections
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+                .presentationBackground(.ultraThinMaterial)
+                .presentationCornerRadius(28)
+                .transaction { transaction in
+                    if !UIAccessibility.isReduceMotionEnabled {
+                        transaction.animation = .spring(response: 0.34, dampingFraction: 0.86, blendDuration: 0)
+                    }
+                }
+        }
         .sheet(isPresented: $profile) {
             NavigationStack {
                 account.toolbar {
@@ -530,9 +561,17 @@ struct MainTabs: View {
     private var fullSectionAction: some View {
         GlassCluster(spacing: 8) {
             HStack(spacing: 8) {
-                if (selected == .materials || selected == .purchases) && canCreate(.purchase) {
-                    ActionPill(title: "Заказ списком", icon: "cart.badge.plus", filled: false) { bulkPurchase = true }
-                        .disabled(store.busy)
+                if selected == .purchases, data.access.allows("purchases"), !data.waiting.isEmpty {
+                    ActionPill(title: "Принять все", icon: "checkmark", filled: true) {
+                        Task { await store.receiveAll(data.waiting) }
+                    }
+                    .disabled(store.busy || store.stale)
+                }
+                if selected == .production, data.access.allows("materials"), !data.pending.isEmpty {
+                    ActionPill(title: "Выпустить готовые", icon: "flask") {
+                        Task { await releaseReadyJobs() }
+                    }
+                    .disabled(store.busy || store.stale)
                 }
                 if selected == .sales {
                     NavigationLink { CustomerOrders(data: data) } label: {
@@ -545,13 +584,24 @@ struct MainTabs: View {
                     .foregroundStyle(VectoTheme.ink)
                     .vectoGlass(Capsule(), interactive: true)
                     .frame(minHeight: 44)
-                    if canCreate(.sale) {
-                        ActionPill(title: "Продажа списком", icon: "cart.badge.plus") { bulkSale = true }
-                            .disabled(store.busy)
+                    if data.access.allows("sales"), let products = data.products,
+                       data.sales?.contains(where: { !$0.shipped }) == true {
+                        ActionPill(title: "Отгрузить все", icon: "truck.box", filled: true) {
+                            Task { await store.shipAll(data.sales ?? [], products: products) }
+                        }
+                        .disabled(store.busy || store.stale)
                     }
                 }
                 Spacer(minLength: 0)
             }
+        }
+    }
+
+    private func releaseReadyJobs() async {
+        for job in data.pending {
+            guard let plan = try? ReleasePlan(task: job, amount: job.quantity, day: Date(), materials: data.stock) else { continue }
+            await store.issue(plan)
+            if store.stale { break }
         }
     }
 
@@ -572,7 +622,8 @@ struct MainTabs: View {
                             else {
                                 if selected != .recipes && selected != .partners {
                                     PageHeader(title: pageTitle, subtitle: pageSubtitle,
-                                               actionTitle: pageActionTitle, action: pageAction)
+                                               actionTitle: pageActionTitle, action: pageAction,
+                                               secondaryTitle: bulkActionTitle, secondaryAction: bulkAction)
                                 }
                                 if selected != .recipes && selected != .partners { registerControls }
                                 fullSectionAction
@@ -580,10 +631,16 @@ struct MainTabs: View {
                             }
                         }
                         .padding(.horizontal, 16)
-                        .padding(.top, 12)
+                        .padding(.top, 18)
                         .padding(.bottom, VectoTheme.dockClearance)
                     }
                     .id(selected)
+                    .overlay(alignment: .top) {
+                        LinearGradient(colors: [VectoTheme.canvas.opacity(0.96), VectoTheme.canvas.opacity(0)],
+                                       startPoint: .top, endPoint: .bottom)
+                            .frame(height: 22)
+                            .allowsHitTesting(false)
+                    }
                     .vectoKeyboardChrome()
                     .refreshable { await store.refresh() }
                     .onAppear { refreshSmartFilter() }
@@ -594,6 +651,8 @@ struct MainTabs: View {
             }
             .navigationTitle(selected == .overview ? "Обзор" : "")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbarBackground(VectoTheme.canvas.opacity(0.92), for: .navigationBar)
             .enableInteractivePop()
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -621,6 +680,7 @@ struct MainTabs: View {
             .sheet(isPresented: $actions, onDismiss: {
                 if queuedBulk { queuedBulk = false; bulkPurchase = true }
                 else if queuedSale { queuedSale = false; bulkSale = true }
+                else if queuedProduction { queuedProduction = false; bulkProduction = true }
                 else if let next = queuedCreation { queuedCreation = nil; creation = next }
             }) { shortcuts }
             .sheet(item: $creation) { kind in
@@ -635,7 +695,20 @@ struct MainTabs: View {
             .sheet(isPresented: $bulkSale) {
                 BulkSaleSheet(data: data).vectoSheetChrome()
             }
-            .sheet(item: $job) { row in ReleaseSheet(task: row, stock: data.stock).vectoSheetChrome() }
+            .sheet(isPresented: $bulkProduction) {
+                BulkProductionSheet(data: data).vectoSheetChrome()
+            }
+            .sheet(item: $job) { row in ReleaseSheet(task: row, stock: data.stock, data: data).vectoSheetChrome() }
+            .confirmationDialog("Удалить запись?", isPresented: Binding(
+                get: { removing != nil }, set: { if !$0 { removing = nil } }
+            ), titleVisibility: .visible, presenting: removing) { item in
+                Button("Удалить", role: .destructive) {
+                    Task { await store.removeDocument(kind: item.kind, id: item.recordId, permission: item.permission) }
+                }
+                Button("Отмена", role: .cancel) {}
+            } message: { item in
+                Text("«\(item.title)» будет удалена.")
+            }
             .confirmationDialog("Отгрузить продукцию?", isPresented: Binding(
                 get: { shipment != nil }, set: { if !$0 { shipment = nil } }
             ), titleVisibility: .visible, presenting: shipment) { plan in
@@ -679,13 +752,12 @@ struct MainTabs: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .background(Backdrop())
+            .compositingGroup()
             .navigationTitle("Меню")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Готово") { menu = false } } }
             .enableInteractivePop()
         }
-        .presentationDetents([.large])
-        .vectoSheetChrome()
     }
 
     private var menuHeader: some View {
@@ -786,7 +858,10 @@ struct MainTabs: View {
     }
 
     private func menuJump(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        Button {
+            VectoHaptic.tap()
+            action()
+        } label: {
             Label(title, systemImage: icon)
                 .font(.system(size: 14, weight: .medium))
                 .lineLimit(1)
@@ -794,9 +869,10 @@ struct MainTabs: View {
                 .padding(.horizontal, 12)
                 .frame(height: 38)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScaleStyle())
         .foregroundStyle(VectoTheme.ink)
         .vectoGlass(Capsule(), interactive: true)
+        .compositingGroup()
         .fixedSize(horizontal: true, vertical: false)
     }
 
@@ -809,24 +885,30 @@ struct MainTabs: View {
                 .padding(.horizontal, 12)
                 .frame(height: 38)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScaleStyle())
+        .simultaneousGesture(TapGesture().onEnded { VectoHaptic.tap() })
         .foregroundStyle(VectoTheme.ink)
         .vectoGlass(Capsule(), interactive: true)
+        .compositingGroup()
         .fixedSize(horizontal: true, vertical: false)
     }
 
     private func menuJumpRow(_ title: String, _ subtitle: String, _ icon: String, badge: Int?, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        Button {
+            VectoHaptic.tap()
+            action()
+        } label: {
             menuRowLabel(title, subtitle, icon, badge: badge)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScaleStyle())
     }
 
     private func menuLink<Dest: View>(_ title: String, _ subtitle: String, _ icon: String, badge: Int? = nil, @ViewBuilder destination: () -> Dest) -> some View {
         NavigationLink(destination: destination) {
             menuRowLabel(title, subtitle, icon, badge: badge)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScaleStyle())
+        .simultaneousGesture(TapGesture().onEnded { VectoHaptic.tap() })
     }
 
     private func menuRowLabel(_ title: String, _ subtitle: String, _ icon: String, badge: Int?) -> some View {
@@ -853,12 +935,14 @@ struct MainTabs: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(VectoTheme.mute)
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
         .frame(minHeight: 56)
         .overlay(alignment: .bottom) {
             Rectangle().fill(VectoTheme.line).frame(height: 0.5).padding(.leading, 61)
         }
         .contentShape(Rectangle())
+        .compositingGroup()
     }
 
     private func sectionCount(_ tab: SectionTab) -> Int? {
@@ -995,6 +1079,19 @@ struct MainTabs: View {
                         }.panel()
                     }.buttonStyle(.plain).disabled(store.busy)
                 }
+                if canCreate(.production) {
+                    Button {
+                        queuedProduction = true
+                        actions = false
+                    } label: {
+                        HStack(spacing: 12) {
+                            SectionGlyph(symbol: "flask")
+                            Text("Массовое производство").font(.headline)
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.caption)
+                        }.panel()
+                    }.buttonStyle(.plain).disabled(store.busy)
+                }
                 if tabs.contains(.purchases) { tile(.purchases, "Принять поставку", data.waiting.count, .open) }
                 if tabs.contains(.production) && tabs.contains(.materials) {
                     tile(.production, "Выпустить продукцию", data.pending.count, .open)
@@ -1100,43 +1197,53 @@ struct MainTabs: View {
     private var overviewKpis: some View {
         let valuation = InventoryValuation(stock: data.stock, lots: data.stockLots, supplier: nil)
         let transitSum = data.waiting.compactMap(\.amount).reduce(Decimal.zero, +)
-        return LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-            kpi("Позиций на складе", "\(data.stock.count)", data.products.map { "Каталог материалов · продукция \($0.count)" } ?? "Каталог материалов") { open(.materials) }
-            if tabs.contains(.partners) {
-                kpi("Контрагентов", "\(data.partners?.count ?? 0)", "Поставщики и покупатели") { open(.partners) }
-            } else if tabs.contains(.products) {
-                kpi("Продукция", "\(data.products?.count ?? 0)", "Позиций готовой продукции") { open(.products) }
-            }
-            if tabs.contains(.purchases) {
-                kpi("Закупки в пути", "\(data.waiting.count)",
-                    data.waiting.isEmpty ? "Ожидают приёмки" : "Ожидают приёмки · на \(transitSum.display) \(data.currency)") { open(.purchases, .open) }
-            }
-            if tabs.contains(.materials) {
-                kpi("Низкие остатки", "\(data.attention.shortages)",
-                    data.attention.shortages == 0 ? "Все остатки в норме" : "На минимуме или ниже",
-                    warn: data.attention.shortages > 0) { open(.materials, .open) }
-            }
+        return VStack(alignment: .leading, spacing: 10) {
             if let total = valuation.total {
-                kpi("Стоимость склада", "\(total.display) \(data.currency)",
-                    valuation.unpriced > 0 ? "По текущим ценам · Без цены: \(valuation.unpriced)" : "По текущим ценам") { open(.materials) }
+                kpi("Стоимость склада", total.money(data.currency),
+                    valuation.unpriced > 0 ? "По текущим ценам · Без цены: \(valuation.unpriced)" : "По текущим ценам",
+                    hero: true) { open(.materials) }
+            }
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                kpi("На складе", "\(data.stock.count)", data.products.map { "Каталог · продукция \($0.count)" } ?? "Каталог материалов") { open(.materials) }
+                if tabs.contains(.partners) {
+                    kpi("Контрагентов", "\(data.partners?.count ?? 0)", "Поставщики и покупатели") { open(.partners) }
+                } else if tabs.contains(.products) {
+                    kpi("Продукция", "\(data.products?.count ?? 0)", "Готовая продукция") { open(.products) }
+                }
+                if tabs.contains(.purchases) {
+                    kpi("Закупки в пути", "\(data.waiting.count)",
+                        data.waiting.isEmpty ? "Ожидают приёмки" : "На \(transitSum.money(data.currency))") { open(.purchases, .open) }
+                }
+                if tabs.contains(.materials) {
+                    kpi("Низкие остатки", "\(data.attention.shortages)",
+                        data.attention.shortages == 0 ? "Все остатки в норме" : "На минимуме или ниже",
+                        warn: data.attention.shortages > 0) { open(.materials, .open) }
+                }
             }
         }
     }
 
-    private func kpi(_ title: String, _ value: String, _ note: String, warn: Bool = false, action: @escaping () -> Void) -> some View {
+    private func kpi(_ title: String, _ value: String, _ note: String, warn: Bool = false, hero: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
-                    Text(title).font(.system(size: 13.5, weight: .semibold))
+                    Text(title)
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.9)
                     Spacer()
                     Image(systemName: "arrow.up.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
                         .frame(width: 32, height: 32)
                         .overlay(Circle().strokeBorder(.primary.opacity(0.2)))
                 }
-                Text(value).font(.system(size: 22, weight: .semibold).monospacedDigit()).foregroundStyle(warn ? VectoTheme.warning : Color.primary)
+                Text(value).font(.system(size: hero ? 28 : 22, weight: .semibold).monospacedDigit()).foregroundStyle(warn ? VectoTheme.warning : Color.primary)
                     .minimumScaleFactor(0.7).lineLimit(1)
+                Spacer(minLength: 4)
                 Text(note).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(2)
-            }.panel(15, interactive: true)
+                    .frame(maxWidth: .infinity, minHeight: 34, alignment: .topLeading)
+            }
+            .frame(maxWidth: .infinity, minHeight: hero ? 118 : 132, maxHeight: .infinity, alignment: .topLeading)
+            .panel(15, interactive: true)
         }.buttonStyle(.plain)
     }
 
@@ -1146,18 +1253,23 @@ struct MainTabs: View {
             VStack(spacing: 0) {
                 if tabs.contains(.materials) {
                     workRow(.materials, "Нужно закупить", data.attention.shortages, data.attention.shortages > 0 ? VectoTheme.warning : .secondary)
+                    if tabs.contains(.production) || tabs.contains(.purchases) || tabs.contains(.sales) {
+                        groupedDivider
+                    }
                 }
                 if tabs.contains(.production) {
                     workRow(.production, "Незавершённое производство", data.pending.count, .stockOK)
+                    if tabs.contains(.purchases) || tabs.contains(.sales) { groupedDivider }
                 }
                 if tabs.contains(.purchases) {
                     workRow(.purchases, "Ожидает приёмки", data.waiting.count, .copper)
+                    if tabs.contains(.sales) { groupedDivider }
                 }
                 if tabs.contains(.sales) {
                     workRow(.sales, "Ожидает отгрузки", data.sales == nil ? nil : data.attention.shipments, .copper)
                 }
             }
-            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
             .panel(0)
             Text("Быстрые действия").font(.headline)
             GlassCluster(spacing: 8) {
@@ -1194,7 +1306,7 @@ struct MainTabs: View {
                 VectoTable(
                     columns: [
                         VectoTableColumn(id: "name", title: "Материал", flexible: true),
-                        VectoTableColumn(id: "qty", title: "Остаток", alignment: .trailing, width: 118)
+                        VectoTableColumn(id: "qty", title: "Остаток", alignment: .trailing, width: VectoTableMetrics.qty)
                     ],
                     items: Array(low.prefix(6)),
                     onSelect: { _ in open(.materials, .open) }
@@ -1203,7 +1315,7 @@ struct MainTabs: View {
                         TableNameCell(title: row.name, tone: row.quantity <= 0 ? Color.red : VectoTheme.warning)
                         TableValueCell(text: "\(row.quantity.display) \(row.unit)",
                                        tone: row.quantity <= 0 ? Color.red : VectoTheme.warning,
-                                       width: 118)
+                                       width: VectoTableMetrics.qty)
                     }
                 }
             }
@@ -1222,26 +1334,41 @@ struct MainTabs: View {
                 Text("Операций пока нет").foregroundStyle(.secondary).panel()
             } else {
                 VStack(spacing: 0) {
-                    ForEach(recent, id: \.id) { item in
+                    ForEach(Array(recent.enumerated()), id: \.element.id) { index, item in
                         Button { open(item.tab, item.open ? .open : .all) } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(item.kind).font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
-                                    Text(item.name).font(.system(size: 16, weight: .medium))
-                                    Text(WarehouseDate.label(item.date)).font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
+                            HStack(alignment: .center, spacing: 10) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(item.name).font(.system(size: 16, weight: .semibold)).foregroundStyle(VectoTheme.ink)
+                                    Text("\(item.kind) · \(WarehouseDate.label(item.date))")
+                                        .font(.system(size: 13, weight: .medium))
+                                        .foregroundStyle(VectoTheme.muteInk)
                                 }
-                                Spacer()
-                                Text(item.status).font(.system(size: 13, weight: .semibold))
-                                    .foregroundStyle(item.open ? VectoTheme.warning : Color.stockOK)
+                                Spacer(minLength: 8)
+                                statusPill(item.status, open: item.open)
                             }
-                            .padding(.horizontal, 12)
-                            .frame(minHeight: 56)
+                            .padding(.vertical, 12)
+                            .padding(.horizontal, 16)
+                            .contentShape(Rectangle())
                         }.buttonStyle(.plain)
+                        if index < recent.count - 1 {
+                            Rectangle().fill(Color(red: 0.937, green: 0.925, blue: 0.906))
+                                .frame(height: 1)
+                                .padding(.horizontal, 16)
+                        }
                     }
                 }
                 .panel(0)
             }
         }
+    }
+
+    private func statusPill(_ title: String, open: Bool) -> some View {
+        Text(title)
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(open ? Color(red: 0.545, green: 0.271, blue: 0.012) : Color(red: 0.106, green: 0.478, blue: 0.239))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(open ? Color(red: 0.996, green: 0.953, blue: 0.886) : Color(red: 0.922, green: 0.969, blue: 0.933), in: Capsule())
     }
 
     private var recentOperations: [(id: String, kind: String, name: String, date: String, status: String, open: Bool, tab: SectionTab)] {
@@ -1270,18 +1397,18 @@ struct MainTabs: View {
             VectoTable(
                 columns: [
                     VectoTableColumn(id: "name", title: "Материал", flexible: true),
-                    VectoTableColumn(id: "qty", title: "Остаток", alignment: .trailing, width: 118)
+                    VectoTableColumn(id: "qty", title: "Остаток", alignment: .trailing, width: VectoTableMetrics.qty)
                 ],
                 items: preview,
                 onSelect: { _ in open(.materials) }
             ) { row, _ in
                 HStack(spacing: 8) {
                     TableNameCell(title: row.name, tone: row.needsStock(data.minimum) ? VectoTheme.warning : Color.stockOK)
-                    TableValueCell(text: "\(row.quantity.display) \(row.unit)", width: 118)
+                    TableValueCell(text: "\(row.quantity.display) \(row.unit)", width: VectoTableMetrics.qty)
                 }
             }
             if let total = valuation.total {
-                LabeledContent("Стоимость всех позиций", value: "\(total.display) \(data.currency)")
+                LabeledContent("Стоимость всех позиций", value: total.money(data.currency))
                     .font(.subheadline.weight(.semibold))
                     .padding(.horizontal, 4)
             }
@@ -1296,8 +1423,14 @@ struct MainTabs: View {
                 Spacer(minLength: 0)
                 Text(count.map { String($0) } ?? "—").font(.system(size: 16, weight: .semibold).monospacedDigit())
                 Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
-            }.frame(minHeight: 52).contentShape(Rectangle())
+            }.padding(.horizontal, 16).padding(.vertical, 12).contentShape(Rectangle())
         }.buttonStyle(.plain)
+    }
+
+    private var groupedDivider: some View {
+        Rectangle().fill(Color(red: 0.937, green: 0.925, blue: 0.906))
+            .frame(height: 1)
+            .padding(.horizontal, 16)
     }
 
     @ViewBuilder private var analytics: some View {
@@ -1429,7 +1562,7 @@ struct MainTabs: View {
 
     private func money(_ value: Decimal?) -> String {
         guard let value else { return "—" }
-        return [value.display, data.currency].filter { !$0.isEmpty }.joined(separator: " ")
+        return value.money(data.currency)
     }
 
     private func matches(_ value: String) -> Bool {
@@ -1454,7 +1587,7 @@ struct MainTabs: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
                     SearchCapsule(prompt: searchPrompt, text: $query)
-                    ViewModeToggle()
+                    ViewModeToggle(mode: $viewMode)
                 }
                 if inventory {
                     warehouseSummary
@@ -1478,7 +1611,7 @@ struct MainTabs: View {
             : (InventoryValuation(stock: data.stock, lots: data.stockLots, supplier: nil).total ?? 0)
         return HStack(spacing: 8) {
             summaryChip("\(rows.count) поз.", selected: false) {}
-            summaryChip(valuation.display, selected: false) {}
+            summaryChip(valuation.money(data.currency), selected: false) {}
             Button {
                 VectoHaptic.tap()
                 stockScope = stockScope == .attention ? .all : .attention
@@ -1525,6 +1658,27 @@ struct MainTabs: View {
         case .production: return canCreate(.production) ? "Добавить" : nil
         case .sales: return canCreate(.sale) ? "Добавить" : nil
         default: return nil
+        }
+    }
+
+    private var bulkActionTitle: String? {
+        switch selected {
+        case .materials, .purchases: return canCreate(.purchase) ? "Массово" : nil
+        case .production: return canCreate(.production) ? "Массово" : nil
+        case .sales, .products: return canCreate(.sale) ? "Массово" : nil
+        default: return nil
+        }
+    }
+
+    private var bulkAction: (() -> Void)? {
+        guard bulkActionTitle != nil else { return nil }
+        return {
+            switch selected {
+            case .materials, .purchases: bulkPurchase = true
+            case .production: bulkProduction = true
+            case .sales, .products: bulkSale = true
+            default: break
+            }
         }
     }
 
@@ -1607,7 +1761,7 @@ struct MainTabs: View {
                                    open: { editing = $0 })
                     } else {
                         LazyVStack(spacing: 12) {
-                            ForEach(items) { row in materialCard(row, threshold) }
+                            ForEach(items) { row in materialCard(row, threshold, siblings: items) }
                         }
                     }
                 }
@@ -1627,7 +1781,7 @@ struct MainTabs: View {
                     pending: { !$0.received },
                     total: { rows in
                         let sum = rows.compactMap(\.amount).reduce(Decimal.zero, +)
-                        return data.currency.isEmpty ? sum.display : "\(sum.display) \(data.currency)"
+                        return sum.money(data.currency)
                     }
                 ) { rows in
                     if showingTable { purchaseTable(rows, embedded: true) }
@@ -1690,16 +1844,17 @@ struct MainTabs: View {
         ProductionCard(task: row, canRelease: data.access.allows("materials") && !store.busy && !store.stale) { job = row }
     }
 
-    private func materialCard(_ row: Material, _ threshold: Decimal?) -> some View {
+    private func materialCard(_ row: Material, _ threshold: Decimal?, siblings: [Material] = []) -> some View {
         StockRegisterCard(row: row, data: data, product: selected == .products,
-            canEdit: !store.stale && !store.busy && row.revision?.isEmpty == false) {
+            canEdit: !store.stale && !store.busy && row.revision?.isEmpty == false,
+            siblings: siblings) {
             editing = row
         }
     }
 
     private func purchaseQuantity(_ row: Purchase) -> some View {
         let count = "\(row.quantity.display) \(row.unit ?? "")"
-        return Text(row.price.map { count + " × " + $0.display } ?? count).foregroundStyle(.secondary)
+        return Text(row.price.map { count + " × " + $0.unitPriceDisplay } ?? count).foregroundStyle(.secondary)
     }
 
     private func stockVisible(_ row: Material, _ threshold: Decimal?) -> Bool {
@@ -1757,7 +1912,8 @@ struct MainTabs: View {
                     "В пути · \(WarehouseDate.label(row.date))")
                 .font(.system(size: 13, weight: .medium)).foregroundStyle(row.received ? Color.stockOK : VectoTheme.warning)
         }
-        .padding(embedded ? 12 : 0)
+        .padding(embedded ? 16 : 0)
+        .padding(.vertical, embedded ? 4 : 0)
         .modifier(EmbeddedCardChrome(embedded: embedded))
         .cardSwipe(trailing: row.canReceive && !store.busy && !store.stale
                    ? [CardSwipeAction("Принять", icon: "checkmark", run: { order = row })]
@@ -1778,7 +1934,7 @@ struct MainTabs: View {
                     pending: { !$0.shipped },
                     total: { rows in
                         let sum = rows.compactMap { row in row.price.map { $0 * row.quantity } }.reduce(Decimal.zero, +)
-                        return data.currency.isEmpty ? sum.display : "\(sum.display) \(data.currency)"
+                        return sum.money(data.currency)
                     }
                 ) { rows in
                     if showingTable { saleTable(rows, embedded: true) }
@@ -1816,7 +1972,8 @@ struct MainTabs: View {
                 }
             }
         }
-        .padding(embedded ? 12 : 0)
+        .padding(embedded ? 16 : 0)
+        .padding(.vertical, embedded ? 4 : 0)
         .modifier(EmbeddedCardChrome(embedded: embedded))
         .cardSwipe(trailing: saleSwipe(row))
     }
@@ -1832,8 +1989,8 @@ struct MainTabs: View {
         VectoTable(
             columns: [
                 VectoTableColumn(id: "name", title: "Материал", flexible: true),
-                VectoTableColumn(id: "qty", title: "Кол-во", alignment: .trailing),
-                VectoTableColumn(id: "sum", title: data.currency.isEmpty ? "Сумма" : "Сумма, \(data.currency)", alignment: .trailing)
+                VectoTableColumn(id: "qty", title: "Кол-во", alignment: .trailing, width: VectoTableMetrics.qty),
+                VectoTableColumn(id: "sum", title: data.currency.isEmpty ? "Сумма" : "Сумма, \(data.currency)", alignment: .trailing, width: VectoTableMetrics.sum)
             ],
             items: orders,
             chrome: !embedded,
@@ -1848,8 +2005,8 @@ struct MainTabs: View {
                 TableNameCell(title: row.materialName,
                               subtitle: data.supplier(row),
                               tone: row.received ? VectoTheme.ok : VectoTheme.warning)
-                TableValueCell(text: "\(row.quantity.display) \(row.unit ?? "")")
-                TableValueCell(text: row.amount?.display ?? "—")
+                TableValueCell(text: "\(row.quantity.display) \(row.unit ?? "")", width: VectoTableMetrics.qty)
+                TableValueCell(text: row.amount?.moneyDisplay(currency: data.currency) ?? "—", width: VectoTableMetrics.sum)
             }
         }
     }
@@ -1858,8 +2015,8 @@ struct MainTabs: View {
         VectoTable(
             columns: [
                 VectoTableColumn(id: "name", title: "Товар", flexible: true),
-                VectoTableColumn(id: "qty", title: "Кол-во", alignment: .trailing),
-                VectoTableColumn(id: "sum", title: data.currency.isEmpty ? "Сумма" : "Сумма, \(data.currency)", alignment: .trailing)
+                VectoTableColumn(id: "qty", title: "Кол-во", alignment: .trailing, width: VectoTableMetrics.qty),
+                VectoTableColumn(id: "sum", title: data.currency.isEmpty ? "Сумма" : "Сумма, \(data.currency)", alignment: .trailing, width: VectoTableMetrics.sum)
             ],
             items: items,
             chrome: !embedded,
@@ -1874,8 +2031,8 @@ struct MainTabs: View {
                 TableNameCell(title: row.productName,
                               subtitle: customer(row),
                               tone: row.shipped ? VectoTheme.ok : VectoTheme.warning)
-                TableValueCell(text: "\(row.quantity.display) \(row.unit ?? "")")
-                TableValueCell(text: row.price.map { ($0 * row.quantity).display } ?? "—")
+                TableValueCell(text: "\(row.quantity.display) \(row.unit ?? "")", width: VectoTableMetrics.qty)
+                TableValueCell(text: row.price.map { ($0 * row.quantity).moneyDisplay(currency: data.currency) } ?? "—", width: VectoTableMetrics.sum)
             }
         }
     }
@@ -1973,7 +2130,7 @@ private struct CreateDocument: View {
                         }
                         if kind == .purchase {
                             let total = records.reduce(Decimal.zero) { $0 + ($1.payload.quantity * ($1.payload.price ?? 0)).moneyRounded }
-                            LabeledContent("Итого", value: "\(total.display) \(data.currency)").font(.headline.monospacedDigit())
+                            LabeledContent("Итого", value: total.money(data.currency)).font(.headline.monospacedDigit())
                         }
                         Button(store.stale ? "Оставить на iPhone" : "Подтвердить список") {
                             if store.stale { if persist(records) { dismiss() } }
@@ -2018,12 +2175,12 @@ private struct CreateDocument: View {
                             AmountField(title: totalMode ? "Общая сумма, \(data.currency)" : "Цена за \(unit), \(data.currency)", value: $price)
                             if let quote {
                                 Button { applyQuote() } label: {
-                                    LabeledContent(quote.source, value: "\(quote.price.display) \(data.currency) / \(unit)")
+                                    LabeledContent(quote.source, value: quote.price.unitPrice(data.currency, unit: unit))
                                 }
                             }
                             if let value = unitPrice, let count = Decimal.input(quantity), count > 0 {
                                 LabeledContent(totalMode ? "Цена за \(unit)" : "Итого",
-                                    value: "\((totalMode ? value : (count * value).moneyRounded).display) \(data.currency)")
+                                    value: "\((totalMode ? value : (count * value).moneyRounded).money(data.currency))")
                                     .font(.subheadline.weight(.medium).monospacedDigit())
                             }
                         }
@@ -2036,7 +2193,7 @@ private struct CreateDocument: View {
                         Section("Проверка") {
                             LabeledContent(name, value: "\(amount.display) \(unit)")
                             if let value = draft.payload.price {
-                                LabeledContent("Сумма", value: "\((amount * value).moneyRounded.display) \(data.currency)")
+                                LabeledContent("Сумма", value: "\((amount * value).moneyRounded.money(data.currency))")
                                 if value == 0 { Text("Документ с нулевой ценой").foregroundStyle(Color.copper) }
                             }
                             if let ingredients = draft.payload.ingredients {
@@ -2176,7 +2333,7 @@ private struct CreateDocument: View {
         if let cost = item.price {
             let partner = data.partners?.first { $0.id == item.counterpartyId }
             let label = partner.map { "\($0.name) №\($0.id)" } ?? "Без контрагента"
-            line += " · \(label) · \((item.quantity * cost).moneyRounded.display) \(data.currency)"
+            line += " · \(label) · \((item.quantity * cost).moneyRounded.money(data.currency))"
         }
         if let recipe = entry.recipe {
             for index in entry.replacements.keys.sorted() {
@@ -2198,7 +2355,7 @@ private struct CreateDocument: View {
             line = (entry.payload.name ?? entry.payload.materialName ?? entry.payload.productName ?? "") + "\n" + detail(entry)
         } else if kind != .production {
             let total = orders.reduce(Decimal.zero) { $0 + ($1.payload.quantity * ($1.payload.price ?? 0)).moneyRounded }
-            line += "\nВсего \(total.display) \(data.currency)"
+            line += "\nВсего \(total.money(data.currency))"
         }
         if let addition = additionFor(batch) {
             line += "\nЗаказ №\(addition.original.id)\nБыло \(addition.original.quantity.display) → станет \(addition.after.display) \(addition.original.unit ?? "")"
@@ -2308,7 +2465,7 @@ private struct MovementView: View {
         VStack(alignment: .leading, spacing: 8) {
             LabeledContent(label, value: "\(item.count) док.").font(.headline)
             if item.missing == 0 && !data.currency.isEmpty {
-                Text("\(item.value.display) \(data.currency)").font(.title2.bold())
+                Text("\(item.value.money(data.currency))").font(.title2.bold())
             } else {
                 Text("Недостаточно данных для суммы").foregroundStyle(.secondary)
             }
@@ -2521,7 +2678,7 @@ private struct TillHistory: View {
                         pending: { $0.status != "paid" },
                         total: { rows in
                             let sum = rows.reduce(Decimal.zero) { $0 + $1.total }
-                            return currency.isEmpty ? sum.display : "\(sum.display) \(currency)"
+                            return sum.money(currency)
                         }
                     ) { rows in
                         LazyVStack(spacing: 0) {
@@ -2694,7 +2851,7 @@ private struct TillView: View {
                     }
                     if shift == nil || showShift {
                     if let shift {
-                        LabeledContent("Расчётная наличность", value: "\(shift.report.expectedCash.display) \(currency)")
+                        LabeledContent("Расчётная наличность", value: shift.report.expectedCash.money(currency))
                     }
                     AmountField(title: "Наличные в кассе", value: $cash)
                     Button(shift == nil ? "Открыть смену" : "Закрыть смену") { change = true }
@@ -2713,7 +2870,7 @@ private struct TillView: View {
                 }
                 ForEach(recent.prefix(5)) { entry in
                     LabeledContent((entry.isReturn ? "Возврат" : "Чек") + " №" + (entry.number ?? "—"),
-                                   value: "\(entry.total.display) \(currency)")
+                                   value: entry.total.money(currency))
                         .font(.subheadline.monospacedDigit())
                 }
             } header: { Text("Последние чеки") }
@@ -2756,7 +2913,7 @@ private struct TillView: View {
                         LabeledContent("В чеке", value: "\(previous.quantity.display) → \(result.quantity.display) \(item.unit)")
                             .monospacedDigit()
                     }
-                    Button("Добавить · в строке \((result.quantity * result.price).display) \(currency)") {
+                    Button("Добавить · в строке \((result.quantity * result.price).money(currency))") {
                         lines = updatedLines
                         selected = ""
                         quantity = "1"
@@ -2773,7 +2930,7 @@ private struct TillView: View {
                     Text(stock.first { $0.itemId == line.itemId }?.name ?? "Позиция недоступна").font(.headline)
                     HStack {
                         Button { changeLine(line, -1) } label: { Image(systemName: "minus.circle") }
-                        Text("\(line.quantity.display) × \(line.price.display) · \((line.quantity * line.price).display) \(currency)")
+                        Text("\(line.quantity.display) × \(line.price.display) · \((line.quantity * line.price).money(currency))")
                             .font(.subheadline.monospacedDigit())
                         Spacer()
                         Button { changeLine(line, 1) } label: { Image(systemName: "plus.circle") }
@@ -2799,16 +2956,16 @@ private struct TillView: View {
                 if method == "split" {
                     AmountField(title: "Наличные, \(currency)", value: $cashPart)
                     if let card = receipt?.payments.last {
-                        LabeledContent("Карта", value: "\(card.amount.display) \(currency)").monospacedDigit()
+                        LabeledContent("Карта", value: "\(card.amount.money(currency))").monospacedDigit()
                     }
                 }
                 if let receipt {
                 Button { pay = true } label: {
-                    Text("Провести · \(receipt.total.display) \(currency)").frame(maxWidth: .infinity)
+                    Text("Провести · \(receipt.total.money(currency))").frame(maxWidth: .infinity)
                 }.vectoAction().controlSize(.regular).disabled(!payable || !selected.isEmpty || working)
                     .confirmationDialog("Оплата получена?", isPresented: $pay, titleVisibility: .visible) {
                         Button("Провести чек") { Task { await checkout(receipt) } }
-                    } message: { Text("\(receipt.total.display) \(currency) · спишется со склада") }
+                    } message: { Text("\(receipt.total.money(currency)) · спишется со склада") }
                 } else {
                     Text((try? TillReceipt(lines: lines, method: "cash", stock: stock)) == nil
                          ? "Проверьте цены и остатки в чеке."
@@ -2858,7 +3015,7 @@ private struct TillView: View {
                     if let proof, proof.confirms(draft) {
                         try LocalLists.saveTill(nil, owner: owner)
                         saved = nil
-                        status = "Оплата подтверждена · \(proof.total.display) \(currency)"
+                        status = "Оплата подтверждена · \(proof.total.money(currency))"
                         Task { await store.reconcile() }
                     } else {
                         status = "Чек не подтверждён. Сверьте его перед очисткой."
@@ -2931,7 +3088,7 @@ private struct TillView: View {
             try LocalLists.saveTill(nil, owner: owner)
             clearCheck()
             checkoutKey = UUID()
-            status = "Проведено · \(receipt.total.display) \(currency)"
+            status = "Проведено · \(receipt.total.money(currency))"
             await store.reconcile()
         } catch {
             if submitted {

@@ -24,7 +24,7 @@ struct RecipesBoard: View {
             GlassCluster(spacing: 8) {
                 HStack(spacing: 8) {
                     SearchCapsule(prompt: "Найти рецепт или сырьё", text: $query)
-                    ViewModeToggle()
+                    ViewModeToggle(mode: $viewMode)
                 }
             }
             SummaryToggle(expanded: $summaryOpen)
@@ -62,8 +62,8 @@ struct RecipesBoard: View {
         VectoTable(
             columns: [
                 VectoTableColumn(id: "name", title: "Рецепт", flexible: true),
-                VectoTableColumn(id: "out", title: "Выход", alignment: .trailing),
-                VectoTableColumn(id: "cost", title: data.currency.isEmpty ? "Себест." : "Себест., \(data.currency)", alignment: .trailing)
+                VectoTableColumn(id: "out", title: "Выход", alignment: .trailing, width: VectoTableMetrics.qty),
+                VectoTableColumn(id: "cost", title: data.currency.isEmpty ? "Себест." : "Себест., \(data.currency)", alignment: .trailing, width: VectoTableMetrics.sum)
             ],
             items: items,
             onSelect: { inspecting = $0 },
@@ -74,8 +74,8 @@ struct RecipesBoard: View {
         ) { recipe, _ in
             HStack(spacing: 8) {
                 TableNameCell(title: recipe.name, subtitle: "\(recipe.ingredients.count) поз. сырья")
-                TableValueCell(text: "\(recipe.outputQuantity.display) \(recipe.outputUnit)")
-                TableValueCell(text: recipeCost(recipe)?.display ?? "—")
+                TableValueCell(text: "\(recipe.outputQuantity.display) \(recipe.outputUnit)", width: VectoTableMetrics.qty)
+                TableValueCell(text: recipeCost(recipe)?.moneyDisplay(currency: data.currency) ?? "—", width: VectoTableMetrics.sum)
             }
         }
     }
@@ -93,9 +93,14 @@ struct RecipesBoard: View {
     private func kpi(_ title: String, _ value: String, _ note: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(.secondary)
+                .lineLimit(1).minimumScaleFactor(0.9)
             Text(value).font(.system(size: 22, weight: .semibold).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
+            Spacer(minLength: 4)
             Text(note).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(2)
-        }.panel()
+                .frame(maxWidth: .infinity, minHeight: 34, alignment: .topLeading)
+        }
+        .frame(maxWidth: .infinity, minHeight: 132, maxHeight: .infinity, alignment: .topLeading)
+        .panel()
     }
 
     private func recipeCard(_ recipe: Recipe) -> some View {
@@ -115,14 +120,14 @@ struct RecipesBoard: View {
             if cost != nil || price != nil {
                 HStack(spacing: 12) {
                     if let cost {
-                        metric("Себестоимость", "\(cost.display) \(data.currency)")
+                        metric("Себестоимость", cost.money(data.currency))
                     }
                     if let price {
-                        metric("Цена", "\(price.display) \(data.currency)")
+                        metric("Цена", price.money(data.currency))
                     }
                     if let cost, let price, cost > 0 {
                         let margin = ((price - cost) / price * 100)
-                        metric("Маржа", "\(margin.display)%")
+                        metric("Маржа", margin.percentDisplay)
                     }
                 }
             }
@@ -138,8 +143,11 @@ struct RecipesBoard: View {
                             .font(.subheadline.weight(.semibold).monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
-                    .padding(.vertical, 8)
-                    if i < recipe.ingredients.count - 1 { Divider().opacity(0.45) }
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 12)
+                    if i < recipe.ingredients.count - 1 {
+                        Rectangle().fill(Color(red: 0.937, green: 0.925, blue: 0.906)).frame(height: 1)
+                    }
                 }
             }
             .padding(.horizontal, 4)
@@ -196,14 +204,27 @@ private struct RecipeDetailSheet: View {
     let data: Workspace.Snapshot
     var produce: ((Recipe) -> Void)? = nil
     let edit: () -> Void
+    @EnvironmentObject private var store: Workspace
     @Environment(\.dismiss) private var dismiss
+    @State private var batch = ""
+    @State private var buying: [MaterialShortage] = []
+    @State private var confirmDelete = false
+
+    private var amount: Decimal { Decimal.input(batch) ?? recipe.outputQuantity }
+    private var gaps: [MaterialShortage] { recipe.shortages(for: amount, stock: data.stock) }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     PageHeader(title: recipe.name, subtitle: "Выход \(recipe.outputQuantity.display) \(recipe.outputUnit)")
+                    GlassField(title: "Партия, \(recipe.outputUnit)", text: $batch, keyboard: .decimalPad)
                     ingredientTable
+                    ShortageBanner(shortages: gaps, canBuy: data.access.allows("purchases")) { gap in
+                        buying = [gap]
+                    } buyAll: {
+                        buying = gaps
+                    }
                     HStack(spacing: 8) {
                         ActionPill(title: "Изменить", icon: "pencil") {
                             dismiss()
@@ -217,6 +238,10 @@ private struct RecipeDetailSheet: View {
                         }
                         Spacer(minLength: 0)
                     }
+                    if data.access.allows("recipes"), let key = recipe.serverId {
+                        Button("Удалить рецепт", role: .destructive) { confirmDelete = true }
+                            .font(.system(size: 15, weight: .semibold))
+                    }
                 }
                 .padding(16)
             }
@@ -224,6 +249,22 @@ private struct RecipeDetailSheet: View {
             .navigationTitle("Рецепт")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() } } }
+            .onAppear { if batch.isEmpty { batch = recipe.outputQuantity.editText } }
+            .sheet(isPresented: Binding(get: { !buying.isEmpty }, set: { if !$0 { buying = [] } })) {
+                ShortagePurchaseSheet(data: data, shortages: buying)
+                    .environmentObject(store)
+                    .vectoSheetChrome()
+            }
+            .confirmationDialog("Удалить рецепт?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("Удалить", role: .destructive) {
+                    guard let key = recipe.serverId else { return }
+                    Task {
+                        await store.removeDocument(kind: "recipe", id: key, permission: "recipes")
+                        dismiss()
+                    }
+                }
+                Button("Отмена", role: .cancel) {}
+            } message: { Text("«\(recipe.name)» будет удалён.") }
         }
     }
 
@@ -241,15 +282,17 @@ private struct RecipeDetailSheet: View {
                 HStack {
                     Text(part.material).font(.subheadline.weight(.medium)).foregroundStyle(VectoTheme.ink)
                     Spacer()
-                    Text("\(part.quantity.display) \(part.unit)")
+                    let need = (part.quantity * amount / max(recipe.outputQuantity, 1))
+                    Text("\(need.display) \(part.unit)")
                         .font(.subheadline.weight(.medium).monospacedDigit())
                         .foregroundStyle(VectoTheme.mute)
                 }
-                .padding(.horizontal, 12)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
                 .frame(minHeight: 46)
                 .background(index.isMultiple(of: 2) ? Color.clear : VectoTheme.stone)
                 if index < recipe.ingredients.count - 1 {
-                    Rectangle().fill(VectoTheme.line).frame(height: 0.5).padding(.leading, 12)
+                    Rectangle().fill(Color(red: 0.937, green: 0.925, blue: 0.906)).frame(height: 1).padding(.horizontal, 16)
                 }
             }
         }
@@ -298,21 +341,17 @@ private struct RecipeSheet: View {
                     ChainGlassField(title: "Название, если нет в каталоге", text: $name, focus: $focus, equals: .name, submit: .next) { focus = .output }
                     HStack(alignment: .top, spacing: 10) {
                         ChainGlassField(title: "Выход", text: $output, keyboard: .decimalPad, focus: $focus, equals: .output, submit: .done) { focus = nil }
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("Единица").font(.system(size: 12.5, weight: .medium)).foregroundStyle(.secondary)
-                            Picker("Единица", selection: $unit) {
-                                ForEach(units, id: \.self) { Text($0).tag($0) }
+                        MenuField(title: "Единица", value: unit) {
+                            ForEach(units, id: \.self) { item in
+                                Button(item) { unit = item }
                             }
-                            .pickerStyle(.menu)
-                            .frame(maxWidth: .infinity, minHeight: 46)
-                            .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                         }
                     }
                     Text("Состав").font(.headline)
                     ForEach($parts) { $part in
                         VStack(alignment: .leading, spacing: 10) {
                             HStack {
-                                Text("Сырьё").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                                Text("Сырьё").font(.system(size: 13, weight: .semibold)).foregroundStyle(VectoTheme.mute)
                                 Spacer()
                                 if parts.count > 1 {
                                     Button("Убрать", role: .destructive) {
@@ -320,23 +359,28 @@ private struct RecipeSheet: View {
                                     }.font(.caption.weight(.semibold))
                                 }
                             }
-                            Picker("Сырьё", selection: $part.material) {
-                                Text("Выбрать").tag("")
-                                ForEach(materialChoices(part.material), id: \.self) { Text($0).tag($0) }
+                            MenuField(title: "Сырьё", value: part.material) {
+                                Button("Выбрать") { part.material = "" }
+                                ForEach(materialChoices(part.material), id: \.self) { item in
+                                    Button(item) { part.material = item }
+                                }
                             }
-                            .pickerStyle(.menu)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            HStack(alignment: .top, spacing: 10) {
+                            HStack(alignment: .bottom, spacing: 10) {
                                 GlassField(title: "Количество", text: $part.quantity, keyboard: .decimalPad, submit: .done)
                                 VStack(alignment: .leading, spacing: 6) {
-                                    Text("Ед.").font(.system(size: 12.5, weight: .medium)).foregroundStyle(.secondary)
+                                    Text("Ед.").font(.system(size: 13, weight: .medium)).foregroundStyle(VectoTheme.mute)
                                     Text(part.unit)
-                                        .font(.headline.monospacedDigit())
+                                        .font(.system(size: 16, weight: .semibold).monospacedDigit())
+                                        .foregroundStyle(VectoTheme.ink)
                                         .frame(maxWidth: .infinity, minHeight: 46)
-                                        .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                        .background(VectoTheme.fieldFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(VectoTheme.fieldLine, lineWidth: 1))
                                 }.frame(width: 88)
                             }
-                        }.panel()
+                        }
+                        .padding(14)
+                        .background(Color.white, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(VectoTheme.cardLine, lineWidth: 1))
                         .onChange(of: part.material) { _, material in
                             if let row = stock.first(where: { $0.name == material }) {
                                 part.unit = row.unit
@@ -427,18 +471,34 @@ struct PartnersBoard: View {
     @State private var query = ""
     @State private var creating = false
     @State private var summaryOpen = true
+    @State private var kindFilter = "all"
+    @State private var editingPartner: Partner?
     @AppStorage("vecto.viewMode") private var viewMode = VectoViewMode.table.rawValue
 
     var body: some View {
         let rows = data.partners ?? []
-        let items = rows.filter { query.isEmpty || $0.name.localizedStandardContains(query) }
+        let items = rows.filter { partner in
+            let matchesQuery = query.isEmpty || partner.name.localizedStandardContains(query) || (partner.phone ?? "").localizedStandardContains(query)
+            let kind = (partner.kind ?? "").lowercased()
+            let matchesKind = kindFilter == "all"
+                || (kindFilter == "buyer" && ["buyer", "customer", "покупатель", "both", "оба"].contains(kind))
+                || (kindFilter == "supplier" && ["supplier", "поставщик", "both", "оба"].contains(kind))
+            return matchesQuery && matchesKind
+        }
         VStack(alignment: .leading, spacing: 12) {
             PageHeader(title: "Контрагенты", subtitle: "Поставщики и покупатели",
                        actionTitle: data.access.allows("counterparties") ? "Добавить контрагента" : nil) { creating = true }
             GlassCluster(spacing: 8) {
                 HStack(spacing: 8) {
                     SearchCapsule(prompt: "Найти контрагента", text: $query)
-                    ViewModeToggle()
+                    ViewModeToggle(mode: $viewMode)
+                }
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    FilterChip(title: "Все", selected: kindFilter == "all") { kindFilter = "all" }
+                    FilterChip(title: "Покупатели", selected: kindFilter == "buyer") { kindFilter = "buyer" }
+                    FilterChip(title: "Поставщики", selected: kindFilter == "supplier") { kindFilter = "supplier" }
                 }
             }
             SummaryToggle(expanded: $summaryOpen)
@@ -472,28 +532,40 @@ struct PartnersBoard: View {
             }
         }
         .sheet(isPresented: $creating) { PartnerSheet().vectoSheetChrome() }
+        .sheet(item: $editingPartner) { partner in PartnerSheet(partner: partner).vectoSheetChrome() }
     }
 
     private func partnerKpi(_ title: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
-            Text(value).font(.title3.weight(.semibold).monospacedDigit())
-        }.panel()
+            Text(title).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(.secondary)
+                .lineLimit(1).minimumScaleFactor(0.9)
+            Spacer(minLength: 4)
+            Text(value).font(.system(size: 22, weight: .semibold).monospacedDigit())
+        }
+        .frame(maxWidth: .infinity, minHeight: 96, maxHeight: .infinity, alignment: .topLeading)
+        .panel()
     }
 
     private func partnerTable(_ items: [Partner]) -> some View {
         VectoTable(
             columns: [
                 VectoTableColumn(id: "name", title: "Контрагент", flexible: true),
-                VectoTableColumn(id: "kind", title: "Тип", alignment: .trailing, width: 96),
-                VectoTableColumn(id: "balance", title: "Баланс", alignment: .trailing, width: 92)
+                VectoTableColumn(id: "kind", title: "Тип", alignment: .trailing, width: VectoTableMetrics.kind),
+                VectoTableColumn(id: "balance", title: "Баланс", alignment: .trailing, width: VectoTableMetrics.balance)
             ],
             items: items,
+            onSelect: { editingPartner = $0 },
             trailingSwipe: { partner in
-                [CardSwipeAction("Скопировать", icon: "doc.on.doc", run: {
-                    UIPasteboard.general.string = partner.name
-                    VectoHaptic.success()
-                })]
+                [
+                    CardSwipeAction("Изменить", icon: "pencil", run: { editingPartner = partner }),
+                    CardSwipeAction("Скопировать", icon: "doc.on.doc", run: {
+                        UIPasteboard.general.string = partner.name
+                        VectoHaptic.success()
+                    }),
+                    CardSwipeAction("Удалить", icon: "trash", destructive: true, run: {
+                        Task { await store.removeDocument(kind: "partner", id: String(partner.id), permission: "counterparties") }
+                    })
+                ]
             }
         ) { partner, _ in
             HStack(spacing: 8) {
@@ -517,10 +589,13 @@ struct PartnersBoard: View {
                 .font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
             }
         }.panel()
-        .cardSwipe(trailing: [CardSwipeAction("Скопировать", icon: "doc.on.doc", run: {
-            UIPasteboard.general.string = partner.name
-            VectoHaptic.success()
-        })])
+        .onTapGesture { editingPartner = partner }
+        .cardSwipe(trailing: [
+            CardSwipeAction("Изменить", icon: "pencil", run: { editingPartner = partner }),
+            CardSwipeAction("Удалить", icon: "trash", destructive: true, run: {
+                Task { await store.removeDocument(kind: "partner", id: String(partner.id), permission: "counterparties") }
+            })
+        ])
     }
 
     private func partnerKind(_ partner: Partner) -> String {
@@ -541,6 +616,7 @@ struct PartnersBoard: View {
 }
 
 private struct PartnerSheet: View {
+    var partner: Partner? = nil
     @EnvironmentObject private var store: Workspace
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
@@ -572,7 +648,13 @@ private struct PartnerSheet: View {
             }
             .vectoKeyboardChrome()
             .background(Backdrop())
-            .navigationTitle("Новый контрагент")
+            .navigationTitle(partner == nil ? "Новый контрагент" : "Контрагент")
+            .onAppear {
+                guard let partner else { return }
+                name = partner.name
+                kind = ["buyer", "supplier", "both"].contains(partner.kind ?? "") ? (partner.kind ?? "both") : "both"
+                phone = partner.phone ?? ""
+            }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() } }
@@ -584,11 +666,10 @@ private struct PartnerSheet: View {
     }
 
     private func save() async {
-        guard let api = store.sessionAPI else { return }
         working = true
         defer { working = false }
         do {
-            try await api.addPartner(try PartnerDraft(name: name, kind: kind, city: city, address: address, phone: phone))
+            try await store.savePartner(try PartnerDraft(name: name, kind: kind, city: city, address: address, phone: phone), id: partner?.id)
             dismiss()
             store.refreshSoon()
         } catch { problem = (error as? LocalizedError)?.errorDescription ?? "Введите название контрагента" }
@@ -712,13 +793,13 @@ struct ReportsHub: View {
                         VStack(alignment: .leading, spacing: 8) {
                             if let label = group.label { Text(label).font(.headline) }
                             if let subtotal = group.subtotal {
-                                LabeledContent("Итого", value: subtotal.display)
+                                LabeledContent("Итого", value: subtotal.moneyDisplay(currency: table.currency ?? ""))
                                     .font(.footnote.weight(.semibold).monospacedDigit())
                             }
                             ForEach(group.rows.indices, id: \.self) { row in
                                 VStack(alignment: .leading, spacing: 4) {
                                     ForEach(table.columns) { column in
-                                        LabeledContent(column.label, value: group.rows[row][column.id]?.display ?? "—")
+                                        LabeledContent(column.label, value: group.rows[row][column.id]?.display(columnType: column.type, currency: table.currency) ?? "—")
                                             .font(.subheadline.monospacedDigit())
                                     }
                                 }.panel()
@@ -726,7 +807,7 @@ struct ReportsHub: View {
                         }
                     }
                     if let subtotal = table.subtotal {
-                        LabeledContent("Итого", value: table.currency.map { "\(subtotal.display) \($0)" } ?? subtotal.display)
+                        LabeledContent("Итого", value: table.currency.map { subtotal.money($0) } ?? subtotal.moneyDisplay())
                             .font(.subheadline.weight(.semibold).monospacedDigit())
                             .panel()
                     }
@@ -782,8 +863,8 @@ struct ReportsHub: View {
         let report = MovementReport(days: 30, now: data.refreshed, purchases: data.purchases,
                                     sales: data.sales ?? [], jobs: data.production)
         var lines = ["VECTO · сводка склада", data.settings?.companyName ?? "VECTO", ""]
-        lines.append("Принято: \(report.received.count) док. · \(report.received.value.display) \(data.currency)")
-        lines.append("Отгружено: \(report.shipped.count) док. · \(report.shipped.value.display) \(data.currency)")
+        lines.append("Принято: \(report.received.count) док. · \(report.received.value.money(data.currency))")
+        lines.append("Отгружено: \(report.shipped.count) док. · \(report.shipped.value.money(data.currency))")
         for unit in report.production.keys.sorted() {
             lines.append("Выпущено: \((report.production[unit] ?? 0).display) \(unit)")
         }
@@ -829,11 +910,11 @@ struct MovementSummary: View {
                 Text("30 дней").tag(30)
             }.pickerStyle(.segmented)
             if data.access.allows("purchases") {
-                LabeledContent("Принято", value: "\(report.received.count) док. · \(report.received.value.display) \(data.currency)")
+                LabeledContent("Принято", value: "\(report.received.count) док. · \(report.received.value.money(data.currency))")
                     .monospacedDigit()
             }
             if data.access.allows("sales") {
-                LabeledContent("Отгружено", value: "\(report.shipped.count) док. · \(report.shipped.value.display) \(data.currency)")
+                LabeledContent("Отгружено", value: "\(report.shipped.count) док. · \(report.shipped.value.money(data.currency))")
                     .monospacedDigit()
             }
             if data.access.allows("production") {

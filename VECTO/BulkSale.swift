@@ -56,7 +56,7 @@ struct BulkSaleSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() }.disabled(saving) } }
             .safeAreaInset(edge: .bottom) { checkoutBar }
-            .confirmationDialog("Создать продажу на \(total.display) \(data.currency)?", isPresented: $confirm, titleVisibility: .visible) {
+            .confirmationDialog("Создать продажу на \(total.money(data.currency))?", isPresented: $confirm, titleVisibility: .visible) {
                 Button("Создать") { Task { await submit() } }
                 Button("Отмена", role: .cancel) {}
             }
@@ -99,7 +99,7 @@ struct BulkSaleSheet: View {
                     .foregroundStyle(selected ? Color.copper : Color.secondary)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(row.name).font(.headline).foregroundStyle(.primary)
-                    Text("\(row.quantity.display) \(row.unit) · \((row.price ?? 0).display) \(data.currency)")
+                    Text("\(row.quantity.display) \(row.unit) · \((row.price ?? 0).money(data.currency))")
                         .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -113,7 +113,7 @@ struct BulkSaleSheet: View {
             ForEach($lines) { $line in
                 cartLine($line)
             }
-            LabeledContent("Итого", value: "\(total.display) \(data.currency)")
+            LabeledContent("Итого", value: total.money(data.currency))
                 .font(.headline.monospacedDigit()).panel()
         }
     }

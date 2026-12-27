@@ -56,7 +56,7 @@ struct ProductionTable: View {
         VectoTable(
             columns: [
                 VectoTableColumn(id: "name", title: "Изделие", flexible: true),
-                VectoTableColumn(id: "plan", title: "План / Факт", alignment: .trailing)
+                VectoTableColumn(id: "plan", title: "План / Факт", alignment: .trailing, width: 118)
             ],
             items: items,
             chrome: !embedded,
@@ -81,7 +81,7 @@ struct ProductionTable: View {
             TableNameCell(title: row.name,
                           subtitle: pending ? "В работе" : "Готово",
                           tone: pending ? VectoTheme.warning : VectoTheme.ok)
-            TableValueCell(text: "\(plan.display) / \(fact.display) \(row.unit)")
+            TableValueCell(text: "\(plan.display) / \(fact.display) \(row.unit)", width: 118)
         }
     }
 }
@@ -89,6 +89,8 @@ struct ProductionTable: View {
 struct ReleaseSheet: View {
     let task: Production
     let stock: [Material]
+    var data: Workspace.Snapshot? = nil
+    @State private var buying: [MaterialShortage] = []
     @State private var partial = false
     @State private var quantity = ""
     @State private var day = Date().addingTimeInterval(86400)
@@ -119,6 +121,15 @@ struct ReleaseSheet: View {
                         DatePicker("Продолжить", selection: $day, displayedComponents: .date)
                             .environment(\.timeZone, TimeZone(identifier: "Asia/Tashkent") ?? .current)
                             .environment(\.locale, Locale(identifier: "ru_RU"))
+                    }
+                }
+                let amount = partial ? (Decimal.input(quantity) ?? 0) : task.quantity
+                let gaps = ReleasePlan.shortages(task: task, amount: max(amount, 0), materials: stock)
+                if !gaps.isEmpty, let data {
+                    ShortageBanner(shortages: gaps, canBuy: data.access.allows("purchases")) { gap in
+                        buying = [gap]
+                    } buyAll: {
+                        buying = gaps
                     }
                 }
                 switch preview {
@@ -163,6 +174,13 @@ struct ReleaseSheet: View {
             .navigationTitle("Выпуск").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() } }
+            }
+            .sheet(isPresented: Binding(get: { !buying.isEmpty }, set: { if !$0 { buying = [] } })) {
+                if let data {
+                    ShortagePurchaseSheet(data: data, shortages: buying)
+                        .environmentObject(store)
+                        .vectoSheetChrome()
+                }
             }
             .confirmationDialog("Подтвердить выпуск?", isPresented: Binding(
                 get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }

@@ -399,6 +399,34 @@ extension WarehouseAPI {
         let encoded = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
         return try await request("reports/\(encoded)?period=\(period)&format=json&detail=1")
     }
+    func deleteRecipe(_ id: String) async throws { try await delete("recipes/\(id)") }
+    func deletePartner(_ id: Int64) async throws { try await delete("counterparties/\(id)") }
+    func updatePartner(_ id: Int64, draft: PartnerDraft) async throws {
+        struct Body: Encodable {
+            let name: String
+            let kind: String
+            let city: String?
+            let address: String?
+            let phones: [String]?
+        }
+        try await acknowledge("counterparties/\(id)", body: JSONEncoder().encode(
+            Body(name: draft.name, kind: draft.kind, city: draft.city, address: draft.address, phones: draft.phones)
+        ), method: "PUT")
+    }
+    func addPayment(partner: Int64, amount: Decimal, note: String?, paidOut: Bool, key: UUID) async throws {
+        struct Body: Encodable {
+            let amount: Decimal
+            let note: String?
+            let direction: String?
+        }
+        try await acknowledge("counterparties/\(partner)/payments", body: JSONEncoder().encode(
+            Body(amount: amount, note: note, direction: paidOut ? "paid" : nil)
+        ), operation: key)
+    }
+    func deletePurchase(_ id: Int64) async throws { try await delete("supply-purchases/\(id)") }
+    func deleteSale(_ id: Int64) async throws { try await delete("product-sales/\(id)") }
+    func deleteProduction(_ id: String) async throws { try await delete("production/\(id)") }
+
     func saveRecipe(_ draft: RecipeDraft, existing: Recipe?) async throws {
         struct Body: Encodable {
             let id: Int64?

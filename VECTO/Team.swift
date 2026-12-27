@@ -343,9 +343,16 @@ enum ReportValue: Decodable, Equatable {
     }
 
     var display: String {
+        display(columnType: nil, currency: nil)
+    }
+
+    func display(columnType: String?, currency: String?) -> String {
         switch self {
         case .text(let value): return value
-        case .number(let value): return value.display
+        case .number(let value):
+            if columnType == "money" { return value.money(currency ?? "") }
+            if columnType == "percent" { return value.percentDisplay }
+            return value.display
         case .empty: return "—"
         }
     }
