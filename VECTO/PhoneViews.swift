@@ -407,7 +407,7 @@ struct BulkPurchaseEditor: View {
                         Text(row.name).font(.subheadline.weight(.medium))
                         Spacer(minLength: 4)
                         Text("\(row.quantity.display) \(row.unit)").font(.footnote.monospacedDigit())
-                            .foregroundStyle(row.needsStock(data.minimum) ? Color.copper : Color.secondary)
+                            .foregroundStyle(row.needsStock(data.minimum) ? VectoTheme.warning : Color.secondary)
                             .accessibilityLabel("В наличии \(row.quantity.display) \(row.unit)")
                     }.frame(minHeight: 36).contentShape(Rectangle())
                 }.buttonStyle(.plain).disabled(index == nil && lines.count >= limit)
@@ -593,8 +593,8 @@ struct StockRegisterCard: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(row.name).font(.headline)
                     HStack(spacing: 5) {
-                        Circle().fill(low ? Color.copper : Color.stockOK).frame(width: 6, height: 6)
-                        Text(status).font(.caption).foregroundStyle(low ? Color.copper : Color.stockOK)
+                        Circle().fill(low ? VectoTheme.warning : Color.stockOK).frame(width: 6, height: 6)
+                        Text(status).font(.caption).foregroundStyle(low ? VectoTheme.warning : Color.stockOK)
                     }
                 }
                 Spacer(minLength: 2)

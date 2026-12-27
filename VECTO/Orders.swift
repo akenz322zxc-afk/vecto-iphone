@@ -197,12 +197,12 @@ struct CustomerOrders: View {
         ) { order, _ in
             HStack(spacing: 8) {
                 TableNameCell(title: order.number, subtitle: buyer(order),
-                              tone: order.overdue == true ? VectoTheme.danger : Color.copper)
+                              tone: order.overdue == true ? VectoTheme.danger : VectoTheme.warning)
                 TableValueCell(text: order.total.display, width: 72)
                 TableValueCell(text: order.due.display, tone: order.due > 0 ? VectoTheme.warning : Color.stockOK, width: 64)
                 TableValueCell(text: order.overdue == true ? "Просрочен" : order.stage,
                                mono: false,
-                               tone: order.overdue == true ? VectoTheme.danger : Color.copper,
+                               tone: order.overdue == true ? VectoTheme.danger : VectoTheme.warning,
                                width: 78)
             }
         }
@@ -221,7 +221,7 @@ struct CustomerOrders: View {
 
     private func stage(_ order: CustomerOrder) -> some View {
         StatusBadge(text: order.overdue == true ? "Просрочен" : order.stage,
-                    tone: order.overdue == true ? VectoTheme.danger : (order.status == "shipped" || order.status == "closed" ? Color.stockOK : Color.copper))
+                    tone: order.overdue == true ? VectoTheme.danger : (order.status == "shipped" || order.status == "closed" ? Color.stockOK : VectoTheme.warning))
     }
 
     private func amount(_ order: CustomerOrder) -> some View {

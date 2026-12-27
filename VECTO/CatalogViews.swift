@@ -264,26 +264,26 @@ private struct RecipeDetailSheet: View {
     private var ingredientTable: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("Сырьё").font(.system(size: 11, weight: .semibold)).textCase(.uppercase).foregroundStyle(.secondary)
+                Text("Сырьё").font(.system(size: 11, weight: .medium, design: .monospaced)).textCase(.uppercase).tracking(0.5).foregroundStyle(VectoTheme.mute)
                 Spacer()
-                Text("Кол-во").font(.system(size: 11, weight: .semibold)).textCase(.uppercase).foregroundStyle(.secondary)
+                Text("Кол-во").font(.system(size: 11, weight: .medium, design: .monospaced)).textCase(.uppercase).tracking(0.5).foregroundStyle(VectoTheme.mute)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
             ForEach(recipe.ingredients.indices, id: \.self) { index in
                 let part = recipe.ingredients[index]
                 HStack {
-                    Text(part.material).font(.subheadline.weight(.semibold))
+                    Text(part.material).font(.subheadline.weight(.medium)).foregroundStyle(VectoTheme.ink)
                     Spacer()
                     Text("\(part.quantity.display) \(part.unit)")
                         .font(.subheadline.weight(.medium).monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(VectoTheme.mute)
                 }
                 .padding(.horizontal, 12)
                 .frame(minHeight: 46)
-                .background(index.isMultiple(of: 2) ? Color.clear : Color.primary.opacity(0.035))
+                .background(index.isMultiple(of: 2) ? Color.clear : VectoTheme.stone)
                 if index < recipe.ingredients.count - 1 {
-                    Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 0.5).padding(.leading, 12)
+                    Rectangle().fill(VectoTheme.line).frame(height: 0.5).padding(.leading, 12)
                 }
             }
         }

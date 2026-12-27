@@ -29,10 +29,10 @@ struct ViewModeToggle: View {
         } label: {
             Image(systemName: icon)
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(selected ? Color.primary : Color.secondary)
-                .frame(width: 34, height: 30)
+                .foregroundStyle(selected ? Color.white : VectoTheme.mute)
+                .frame(width: 44, height: 36)
                 .background {
-                    if selected { Capsule().fill(Color.primary.opacity(0.10)) }
+                    if selected { Capsule().fill(VectoTheme.ink) }
                 }
         }
         .buttonStyle(.plain)
@@ -85,10 +85,10 @@ struct VectoTable<Item: Identifiable, RowContent: View>: View {
         HStack(spacing: 8) {
             ForEach(columns) { column in
                 Text(column.title)
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(size: 11, weight: .medium, design: .monospaced))
                     .textCase(.uppercase)
-                    .tracking(0.4)
-                    .foregroundStyle(.secondary)
+                    .tracking(0.5)
+                    .foregroundStyle(VectoTheme.mute)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
                     .frame(maxWidth: column.flexible || column.width == nil ? .infinity : nil, alignment: column.alignment)
@@ -98,7 +98,7 @@ struct VectoTable<Item: Identifiable, RowContent: View>: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .overlay(alignment: .bottom) {
-            Rectangle().fill(Color.primary.opacity(0.10)).frame(height: 0.5)
+            Rectangle().fill(VectoTheme.line).frame(height: 0.5)
         }
     }
 
@@ -106,7 +106,7 @@ struct VectoTable<Item: Identifiable, RowContent: View>: View {
         let content = row(item, index)
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
-            .background(index.isMultiple(of: 2) ? Color.clear : Color.primary.opacity(0.035))
+            .background(index.isMultiple(of: 2) ? Color.clear : VectoTheme.stone)
             .contentShape(Rectangle())
             .onTapGesture { onSelect?(item) }
         VStack(spacing: 0) {
@@ -115,7 +115,7 @@ struct VectoTable<Item: Identifiable, RowContent: View>: View {
                 trailing: trailingSwipe?(item) ?? []
             )
             if index < items.count - 1 {
-                Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 0.5)
+                Rectangle().fill(VectoTheme.line).frame(height: 0.5)
                     .padding(.leading, 12)
             }
         }
@@ -132,14 +132,15 @@ struct TableNameCell: View {
             if let tone { StatusDot(tone: tone) }
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(VectoTheme.ink)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
                 if let subtitle, !subtitle.isEmpty {
                     Text(subtitle)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 11, weight: .medium, design: .monospaced))
+                        .tracking(0.5)
+                        .foregroundStyle(VectoTheme.muteSoft)
                         .lineLimit(1)
                 }
             }
@@ -157,7 +158,7 @@ struct TableValueCell: View {
 
     var body: some View {
         Text(text)
-            .font(mono ? .subheadline.weight(.medium).monospacedDigit() : .subheadline.weight(.medium))
+            .font(mono ? .subheadline.weight(.medium).monospacedDigit() : .subheadline.weight(.regular))
             .foregroundStyle(tone)
             .lineLimit(1)
             .minimumScaleFactor(0.7)

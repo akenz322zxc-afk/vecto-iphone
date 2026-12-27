@@ -106,7 +106,7 @@ replacements = [
     ("@State private var selected = SectionTab.overview", '@State private var selected = SectionTab(rawValue: ProcessInfo.processInfo.arguments.last ?? "") ?? .overview'),
     ("@State private var creation: NewRecord?", '@State private var creation: NewRecord? = NewRecord(rawValue: ProcessInfo.processInfo.arguments.last ?? "")'),
     ("@State private var actions = false", '@State private var actions = ProcessInfo.processInfo.arguments.last == "Действия"'),
-    (".environmentObject(store)", '.environmentObject(store).preferredColorScheme(ProcessInfo.processInfo.arguments.contains("preview-light") ? .light : .dark)'),
+    (".environmentObject(store)", '.environmentObject(store).preferredColorScheme(.light)'),
     ("@State private var job: Production?", '@State private var job: Production? = ["Выпуск","Частично"].contains(ProcessInfo.processInfo.arguments.last ?? "") ? Workspace.Snapshot.sample.pending.first : nil'),
     ("@State private var restored = false", "@State private var restored = true"),
     ('private var name = ""', 'private var name = ProcessInfo.processInfo.arguments.last == "Задание" ? "Хлеб белый" : ""'),
@@ -431,7 +431,7 @@ capture_screen() {
 with_timeout 1200 xcodebuild -quiet -project VECTO.xcodeproj -scheme VECTO -configuration Debug -destination "platform=iOS Simulator,id=$phone" -destination-timeout 180 -derivedDataPath "$work/build" CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=YES build
 with_timeout 300 xcrun simctl bootstatus "$phone" -b
 with_timeout 120 xcrun simctl install "$phone" "$work/build/Build/Products/Debug-iphonesimulator/VECTO.app"
-for mode in dark light; do
+for mode in light; do
     with_timeout 30 xcrun simctl ui "$phone" appearance "$mode"
     for screen in Обзор Аналитика Компактный Меню Склад Правка Карточка Уведомления Профиль Действия Закупки Производство Продукция Рецепты Продажи Контрагенты Заказы Новый-заказ Касса Закупка Задание Выпуск Частично Продажа Приёмка Чат Задачи Календарь Отчёты Настройки Сотрудники Напоминание Движение История Вход; do
         with_timeout 30 xcrun simctl launch --terminate-running-process "$phone" uz.vectoapp.warehouse "preview-$mode" "$screen"

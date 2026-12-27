@@ -4,7 +4,6 @@ import SwiftUI
 @MainActor
 struct VectoApp: App {
     @StateObject private var store = Workspace()
-    @AppStorage("vecto.theme") private var appearance = 0
     @AppStorage(Workspace.faceIDKey) private var faceID = false
     @State private var attemptedUnlock = false
     @State private var backgroundedAt: Date?
@@ -37,9 +36,9 @@ struct VectoApp: App {
                 }
             }
             .environmentObject(store)
-            .preferredColorScheme(appearance == 1 ? .light : appearance == 2 ? .dark : nil)
+            .preferredColorScheme(.light)
             .persistentSystemOverlays(.visible)
-            .tint(Color.copper)
+            .tint(VectoTheme.ink)
             .alert("VECTO", isPresented: Binding(get: { store.alert != nil && store.data != nil }, set: { if !$0 { store.alert = nil } })) {
                 Button("Понятно", role: .cancel) {}
             } message: { Text(store.alert ?? "") }
@@ -98,29 +97,21 @@ struct LaunchSplash: View {
 }
 
 extension Color {
-    static let stockOK = Color(uiColor: UIColor { trait in
-        trait.userInterfaceStyle == .dark
-            ? UIColor(red: 0.44, green: 0.86, blue: 0.69, alpha: 1)
-            : UIColor(red: 0.04, green: 0.38, blue: 0.25, alpha: 1)
-    })
-    static let actionInk = VectoTheme.honeyInk
-    static let copper = Color(uiColor: UIColor { trait in
-        trait.userInterfaceStyle == .dark
-            ? UIColor(red: 0.965, green: 0.698, blue: 0.420, alpha: 1)
-            : UIColor(red: 0.72, green: 0.42, blue: 0.16, alpha: 1)
-    })
+    static let stockOK = VectoTheme.ok
+    static let actionInk = Color.white
+    static let copper = VectoTheme.ink
 }
 
 extension View {
     @ViewBuilder func vectoAction() -> some View {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
-            self.buttonStyle(.glassProminent).foregroundStyle(Color.actionInk)
+            self.buttonStyle(.glassProminent).tint(VectoTheme.ink).foregroundStyle(Color.actionInk)
         } else {
-            self.buttonStyle(.borderedProminent)
+            self.buttonStyle(.borderedProminent).tint(VectoTheme.ink)
         }
         #else
-        self.buttonStyle(.borderedProminent)
+        self.buttonStyle(.borderedProminent).tint(VectoTheme.ink)
         #endif
     }
 }
@@ -153,7 +144,10 @@ struct SignInView: View {
                             Text("Склад, касса и команда").font(.subheadline).foregroundStyle(.secondary)
                         }
                     }.padding(.top, 36)
-                    Text(store.locked ? "С возвращением" : "Вход на склад").font(.largeTitle.bold())
+                    Text(store.locked ? "С возвращением" : "Вход на склад")
+                        .font(.system(size: 34, weight: .semibold))
+                        .tracking(-0.6)
+                        .foregroundStyle(VectoTheme.ink)
                     if let message = store.loginError, !message.isEmpty {
                         HStack(alignment: .top, spacing: 10) {
                             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(VectoTheme.danger)
@@ -317,7 +311,7 @@ private struct WarehouseDock: View {
                 let x = min(max(width / 2, touch ?? (CGFloat(index ?? 0) + 0.5) * width), frame.size.width - width / 2)
                 ZStack(alignment: .leading) {
                     if index != nil || touch != nil {
-                        Capsule().fill(Color.copper.opacity(touch == nil ? 0.14 : 0.23))
+                        Capsule().fill(VectoTheme.ink.opacity(touch == nil ? 1 : 0.86))
                             .frame(width: width, height: 46)
                             .allowsHitTesting(false)
                             .offset(x: x - width / 2)
@@ -345,10 +339,10 @@ private struct WarehouseDock: View {
             if offersActions {
                 Button(action: create) {
                     Image(systemName: "plus").font(.system(size: 21, weight: .semibold))
-                        .foregroundStyle(Color(red: 0.16, green: 0.09, blue: 0.04))
+                        .foregroundStyle(.white)
                         .frame(width: 48, height: 48).contentShape(Circle())
                 }
-                .modifier(ControlGlass(shape: Circle(), tint: Color(red: 1, green: 0.64, blue: 0.32), interactive: true))
+                .modifier(ControlGlass(shape: Circle(), tint: VectoTheme.ink, interactive: true))
                 .accessibilityLabel("Быстрые действия")
             }
             Button(action: more) {
@@ -369,8 +363,8 @@ private struct WarehouseDock: View {
                     .overlay(alignment: .topTrailing) {
                         if count > 0 {
                             Text(count > 99 ? "99+" : String(count)).font(.system(size: 9, weight: .bold))
-                                .foregroundStyle(.black).padding(.horizontal, 3).frame(minWidth: 15, minHeight: 15)
-                                .background(tab == .production ? Color(red: 1, green: 0.56, blue: 0.52) : .orange, in: Capsule())
+                                .foregroundStyle(.white).padding(.horizontal, 3).frame(minWidth: 15, minHeight: 15)
+                                .background(tab == .production ? VectoTheme.danger : VectoTheme.warning, in: Capsule())
                                 .fixedSize().offset(x: 10, y: -6)
                         }
                     }
@@ -378,7 +372,7 @@ private struct WarehouseDock: View {
                     Text(tab == .production ? "Выпуск" : tab.rawValue)
                         .font(.system(size: 10, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.85)
                 }
-            }.foregroundStyle(tab == selected ? Color.copper : Color.primary)
+            }.foregroundStyle(tab == selected ? Color.white : VectoTheme.ink)
                 .frame(width: width, height: 46).contentShape(Rectangle())
         }.accessibilityLabel(tab.rawValue).accessibilityValue(count > 0 ? String(count) : "")
             .accessibilityAddTraits(tab == selected ? .isSelected : [])
@@ -399,7 +393,6 @@ struct MainTabs: View {
     @State private var queuedSale = false
     @State private var summaryOpen = true
     @State private var produceRecipe: Recipe?
-    @AppStorage("vecto.theme") private var appearance = 0
     @AppStorage(Workspace.faceIDKey) private var faceID = false
     @AppStorage("vecto.board") private var layout = 0
     @AppStorage("vecto.viewMode") private var viewMode = VectoViewMode.table.rawValue
@@ -722,11 +715,6 @@ struct MainTabs: View {
                     Text("Аналитика").tag(1)
                     Text("Компактный").tag(2)
                 }
-                Picker("Оформление", selection: $appearance) {
-                    Text("Как на iPhone").tag(0)
-                    Text("Светлое").tag(1)
-                    Text("Тёмное").tag(2)
-                }
                 Toggle("Face ID", isOn: $faceID)
                 Text(faceID ? "Склад закрывается после 5 минут в фоне. Face ID не спрашивается при каждом открытии." : "Сеанс открывается сразу. Face ID можно включить здесь.")
                     .font(.footnote).foregroundStyle(.secondary)
@@ -876,11 +864,12 @@ struct MainTabs: View {
     private var overviewHeader: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Обзор склада")
-                .font(.largeTitle.bold())
+                .font(.system(size: 34, weight: .semibold))
                 .tracking(-0.6)
+                .foregroundStyle(VectoTheme.ink)
             Text("Текущая стоимость, остатки и дела склада")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(VectoTheme.mute)
             HStack(spacing: 8) {
                 companyStatusPill
                 Spacer(minLength: 8)
@@ -1429,7 +1418,7 @@ struct MainTabs: View {
             }.font(.subheadline.monospacedDigit())
             Text(row.received ? "Принято · \(row.receivedDate.map(WarehouseDate.label) ?? "дата не указана")" :
                     "В пути · \(WarehouseDate.label(row.date))")
-                .font(.caption.weight(.medium)).foregroundStyle(row.received ? Color.stockOK : Color.copper)
+                .font(.caption.weight(.medium)).foregroundStyle(row.received ? Color.stockOK : VectoTheme.warning)
         }.panel()
         .cardSwipe(trailing: row.canReceive && !store.busy && !store.stale
                    ? [CardSwipeAction("Принять", icon: "checkmark", run: { order = row })]
@@ -1467,7 +1456,7 @@ struct MainTabs: View {
                 .font(.headline.monospacedDigit())
             Text(row.shipped ? "Отгружено · \(row.shippedDate.map(WarehouseDate.label) ?? "дата не указана")" :
                     "К отгрузке · \(WarehouseDate.label(row.date))")
-                .font(.subheadline).foregroundStyle(row.shipped ? Color.stockOK : Color.copper)
+                .font(.subheadline).foregroundStyle(row.shipped ? Color.stockOK : VectoTheme.warning)
             if !row.shipped, let products = data.products {
                 if let plan = try? ShipmentPlan(sale: row, products: products) {
                     Button { shipment = plan } label: {
@@ -1507,12 +1496,12 @@ struct MainTabs: View {
             HStack(spacing: 8) {
                 TableNameCell(title: row.materialName,
                               subtitle: "\(data.supplier(row)) · \(WarehouseDate.label(row.date))",
-                              tone: row.received ? Color.stockOK : Color.copper)
+                              tone: row.received ? Color.stockOK : VectoTheme.warning)
                 TableValueCell(text: row.quantity.display, width: 72)
                 TableValueCell(text: money(row.amount), width: 78)
                 TableValueCell(text: row.received ? "Принято" : "В пути",
                                mono: false,
-                               tone: row.received ? Color.stockOK : Color.copper,
+                               tone: row.received ? Color.stockOK : VectoTheme.warning,
                                width: 70)
             }
         }
@@ -1537,12 +1526,12 @@ struct MainTabs: View {
             HStack(spacing: 8) {
                 TableNameCell(title: row.productName,
                               subtitle: "\(customer(row)) · \(WarehouseDate.label(row.shippedDate ?? row.date))",
-                              tone: row.shipped ? Color.stockOK : Color.copper)
+                              tone: row.shipped ? Color.stockOK : VectoTheme.warning)
                 TableValueCell(text: row.quantity.display, width: 68)
                 TableValueCell(text: money(row.price.map { $0 * row.quantity }), width: 78)
                 TableValueCell(text: row.shipped ? "Отгружено" : "К отгрузке",
                                mono: false,
-                               tone: row.shipped ? Color.stockOK : Color.copper,
+                               tone: row.shipped ? Color.stockOK : VectoTheme.warning,
                                width: 78)
             }
         }

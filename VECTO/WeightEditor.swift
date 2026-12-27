@@ -17,12 +17,12 @@ struct WeightPill: View {
                 if editable {
                     Image(systemName: "pencil")
                         .font(.caption2.weight(.bold))
-                        .foregroundStyle(Color.copper)
+                        .foregroundStyle(VectoTheme.ink)
                 }
             }
             .padding(.horizontal, compact ? 8 : 12)
-            .frame(minHeight: compact ? 32 : 36)
-            .vectoGlass(Capsule(), tint: Color.copper.opacity(0.18), interactive: true)
+            .frame(minHeight: compact ? 36 : 44)
+            .vectoGlass(Capsule(), interactive: true)
         }
         .buttonStyle(.plain)
         .disabled(!editable)

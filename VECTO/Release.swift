@@ -12,7 +12,7 @@ struct ProductionCard: View {
                 Text(task.name).font(.headline).padding(.top, 6)
                 Spacer()
                 Text(task.status == "completed" ? "Готово" : task.status == "pending" ? "В работе" : "Другое")
-                    .font(.caption.bold()).foregroundStyle(task.status == "completed" ? Color.stockOK : Color.copper)
+                    .font(.caption.bold()).foregroundStyle(task.status == "completed" ? Color.stockOK : VectoTheme.warning)
                     .padding(.horizontal, 10).padding(.vertical, 6).background(.primary.opacity(0.06), in: Capsule())
                     .fixedSize(horizontal: true, vertical: false)
             }
@@ -80,11 +80,11 @@ struct ProductionTable: View {
         return HStack(spacing: 8) {
             TableNameCell(title: row.name,
                           subtitle: WarehouseDate.label(row.completedDate ?? row.date),
-                          tone: pending ? Color.copper : Color.stockOK)
+                          tone: pending ? VectoTheme.warning : Color.stockOK)
             TableValueCell(text: "\(plan.display) / \(fact.display)", width: 92)
             TableValueCell(text: pending ? "В работе" : "Готово",
                            mono: false,
-                           tone: pending ? Color.copper : Color.stockOK,
+                           tone: pending ? VectoTheme.warning : Color.stockOK,
                            width: 78)
         }
     }
