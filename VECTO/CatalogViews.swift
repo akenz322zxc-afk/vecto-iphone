@@ -827,9 +827,34 @@ struct MovementSummary: View {
     }
 }
 
+struct FaceIDTimeoutPicker: View {
+    @Binding var seconds: Int
+    var enabled = true
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Блокировка через")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(enabled ? VectoTheme.ink : VectoTheme.mute)
+            SegmentedTrack(
+                options: FaceIDLockTimeout.allCases.map { ($0.rawValue, $0.title) },
+                value: Binding(
+                    get: { FaceIDLockTimeout.resolved(seconds).rawValue },
+                    set: { seconds = FaceIDLockTimeout.resolved($0).rawValue }
+                )
+            )
+        }
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.42)
+        .accessibilityElement(children: .contain)
+    }
+}
+
 struct WarehouseSettings: View {
     let data: Workspace.Snapshot
     @EnvironmentObject private var store: Workspace
+    @AppStorage(Workspace.faceIDKey) private var faceID = false
+    @AppStorage(Workspace.faceIDTimeoutKey) private var faceIDTimeout = FaceIDLockTimeout.fiveMinutes.rawValue
     @State private var company = ""
     @State private var currency = ""
     @State private var threshold = ""
@@ -857,6 +882,13 @@ struct WarehouseSettings: View {
                 if data.access.role != "admin" {
                     Text("Изменять настройки склада может администратор.").font(.footnote).foregroundStyle(.secondary)
                 }
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Безопасность").font(.headline)
+                    Toggle("Face ID", isOn: $faceID)
+                    FaceIDTimeoutPicker(seconds: $faceIDTimeout, enabled: faceID)
+                    Text(faceID ? "\(FaceIDLockTimeout.resolved(faceIDTimeout).lockFootnote) Face ID не спрашивается при каждом открытии." : "Сеанс открывается сразу. Face ID можно включить здесь.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }.panel()
             }.padding(16)
         }
         .vectoKeyboardChrome()

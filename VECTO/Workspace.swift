@@ -66,7 +66,8 @@ final class Workspace: ObservableObject {
     private var loading = false
     private var authenticating = false
     static let faceIDKey = "vecto.faceid"
-    static let lockTimeout: TimeInterval = 5 * 60
+    static let faceIDTimeoutKey = FaceIDLockTimeout.storageKey
+    static var lockTimeout: TimeInterval { FaceIDLockTimeout.seconds() }
 
     var faceIDEnabled: Bool { UserDefaults.standard.bool(forKey: Self.faceIDKey) }
     var hasSavedSession: Bool { SessionKey.read() != nil }
