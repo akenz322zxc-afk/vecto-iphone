@@ -250,7 +250,7 @@ struct StockEditor: View {
             .safeAreaInset(edge: .bottom, spacing: 8) {
                 Button { confirm = true } label: {
                     Label(saving ? "Сохраняем…" : "Сохранить", systemImage: "checkmark").frame(maxWidth: .infinity, minHeight: 30)
-                }.vectoAction().controlSize(.large).padding(.horizontal, 18).padding(.bottom, 8)
+                }.vectoAction().controlSize(.regular).padding(.horizontal, 18).padding(.bottom, 8)
                     .disabled(!valid || saving || store.busy || store.stale || stopped)
             }
             .alert("Сохранить изменения?", isPresented: $confirm) {
@@ -407,7 +407,7 @@ struct BulkPurchaseEditor: View {
                         Text(row.name).font(.subheadline.weight(.medium))
                         Spacer(minLength: 4)
                         Text("\(row.quantity.display) \(row.unit)").font(.footnote.monospacedDigit())
-                            .foregroundStyle(row.needsStock(data.minimum) ? Color.copper : Color.secondary)
+                            .foregroundStyle(row.needsStock(data.minimum) ? VectoTheme.warning : Color.secondary)
                             .accessibilityLabel("В наличии \(row.quantity.display) \(row.unit)")
                     }.frame(minHeight: 36).contentShape(Rectangle())
                 }.buttonStyle(.plain).disabled(index == nil && lines.count >= limit)
@@ -593,8 +593,8 @@ struct StockRegisterCard: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(row.name).font(.headline)
                     HStack(spacing: 5) {
-                        Circle().fill(low ? Color.copper : Color.stockOK).frame(width: 6, height: 6)
-                        Text(status).font(.caption).foregroundStyle(low ? Color.copper : Color.stockOK)
+                        Circle().fill(low ? VectoTheme.warning : Color.stockOK).frame(width: 6, height: 6)
+                        Text(status).font(.caption).foregroundStyle(low ? VectoTheme.warning : Color.stockOK)
                     }
                 }
                 Spacer(minLength: 2)
@@ -675,5 +675,58 @@ struct StockRegisterCard: View {
             Text(amount).font(.subheadline.weight(.semibold).monospacedDigit())
                 .fixedSize(horizontal: false, vertical: true)
         }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+    }
+}
+
+struct StockTable: View {
+    let items: [Material]
+    let data: Workspace.Snapshot
+    let product: Bool
+    let canEdit: (Material) -> Bool
+    let open: (Material) -> Void
+    @State private var weighing: Material?
+
+    var body: some View {
+        VectoTable(
+            columns: [
+                VectoTableColumn(id: "name", title: product ? "Продукция" : "Материал", flexible: true),
+                VectoTableColumn(id: "qty", title: "Остаток", alignment: .trailing, width: 92),
+                VectoTableColumn(id: "price", title: "Цена", alignment: .trailing, width: 64),
+                VectoTableColumn(id: "sum", title: "Сумма", alignment: .trailing, width: 72)
+            ],
+            items: items,
+            onSelect: open,
+            leadingSwipe: { row in
+                canEdit(row) ? [CardSwipeAction("Остаток", icon: "pencil", run: {
+                    VectoHaptic.tap()
+                    weighing = row
+                })] : []
+            },
+            trailingSwipe: { row in
+                canEdit(row) ? [CardSwipeAction("Правка", icon: "slider.horizontal.3", run: { open(row) })] : []
+            }
+        ) { row, _ in
+            stockRow(row)
+        }
+        .sheet(item: $weighing) { row in
+            QuickWeightEditor(row: row, product: product, data: data)
+        }
+    }
+
+    private func stockRow(_ row: Material) -> some View {
+        let threshold = product ? nil : data.minimum
+        let low = row.needsStock(threshold)
+        let price = product ? row.price : (row.basePrice ?? row.price)
+        let sum = price.map { row.quantity * $0 }
+        return HStack(spacing: 8) {
+            TableNameCell(title: row.name, tone: row.quantity <= 0 ? Color.red : (low ? VectoTheme.warning : Color.stockOK))
+            WeightPill(quantity: row.quantity, unit: row.unit, editable: canEdit(row), compact: true) {
+                VectoHaptic.tap()
+                weighing = row
+            }
+            .frame(width: 92, alignment: .trailing)
+            TableValueCell(text: price?.display ?? "—", width: 64)
+            TableValueCell(text: sum?.display ?? "—", width: 72)
+        }
     }
 }

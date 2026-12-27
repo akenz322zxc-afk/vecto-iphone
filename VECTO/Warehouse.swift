@@ -83,7 +83,7 @@ struct SettingsSummary: Decodable {
     }
 }
 
-struct Partner: Decodable {
+struct Partner: Decodable, Identifiable {
     let id: Int64
     let name: String
 

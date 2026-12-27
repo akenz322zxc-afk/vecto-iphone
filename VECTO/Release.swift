@@ -12,7 +12,7 @@ struct ProductionCard: View {
                 Text(task.name).font(.headline).padding(.top, 6)
                 Spacer()
                 Text(task.status == "completed" ? "Готово" : task.status == "pending" ? "В работе" : "Другое")
-                    .font(.caption.bold()).foregroundStyle(task.status == "completed" ? Color.stockOK : Color.copper)
+                    .font(.caption.bold()).foregroundStyle(task.status == "completed" ? Color.stockOK : VectoTheme.warning)
                     .padding(.horizontal, 10).padding(.vertical, 6).background(.primary.opacity(0.06), in: Capsule())
                     .fixedSize(horizontal: true, vertical: false)
             }
@@ -40,10 +40,53 @@ struct ProductionCard: View {
                 Spacer()
                 if task.status == "pending" && canRelease {
                     Button(action: release) { Label("Выпустить", systemImage: "checkmark") }
-                        .vectoAction().buttonBorderShape(.capsule).controlSize(.large)
+                        .vectoAction().buttonBorderShape(.capsule).controlSize(.regular)
                 }
             }
         }.panel()
+    }
+}
+
+struct ProductionTable: View {
+    let items: [Production]
+    let canRelease: Bool
+    let release: (Production) -> Void
+
+    var body: some View {
+        VectoTable(
+            columns: [
+                VectoTableColumn(id: "name", title: "Изделие / Дата", flexible: true),
+                VectoTableColumn(id: "plan", title: "План / Факт", alignment: .trailing, width: 92),
+                VectoTableColumn(id: "status", title: "Статус", alignment: .trailing, width: 78)
+            ],
+            items: items,
+            onSelect: { row in
+                if row.status == "pending" && canRelease { release(row) }
+            },
+            trailingSwipe: { row in
+                row.status == "pending" && canRelease
+                    ? [CardSwipeAction("Выпустить", icon: "checkmark", run: { release(row) })]
+                    : []
+            }
+        ) { row, _ in
+            productionRow(row)
+        }
+    }
+
+    private func productionRow(_ row: Production) -> some View {
+        let plan = row.planQuantity ?? row.quantity
+        let fact = row.status == "completed" ? (row.planQuantity ?? row.quantity) : max(0, plan - row.quantity)
+        let pending = row.status == "pending"
+        return HStack(spacing: 8) {
+            TableNameCell(title: row.name,
+                          subtitle: WarehouseDate.label(row.completedDate ?? row.date),
+                          tone: pending ? VectoTheme.warning : Color.stockOK)
+            TableValueCell(text: "\(plan.display) / \(fact.display)", width: 92)
+            TableValueCell(text: pending ? "В работе" : "Готово",
+                           mono: false,
+                           tone: pending ? VectoTheme.warning : Color.stockOK,
+                           width: 78)
+        }
     }
 }
 
@@ -115,7 +158,7 @@ struct ReleaseSheet: View {
                     }
                     Button { confirmation = plan } label: {
                         Text("Выпустить \(plan.amount.display) \(task.unit)").frame(maxWidth: .infinity)
-                    }.vectoAction().buttonBorderShape(.capsule).controlSize(.large).disabled(store.busy)
+                    }.vectoAction().buttonBorderShape(.capsule).controlSize(.regular).disabled(store.busy)
                 }
             }
             .scrollContentBackground(.hidden).background(Backdrop())

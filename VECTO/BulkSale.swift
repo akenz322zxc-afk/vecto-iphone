@@ -163,8 +163,7 @@ struct BulkSaleSheet: View {
             }
             .padding(.horizontal, 8)
             .frame(minHeight: 46)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(GlassRim(cornerRadius: 14))
+            .vectoGlass(RoundedRectangle(cornerRadius: 14, style: .continuous), interactive: true)
         }
     }
 

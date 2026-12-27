@@ -8,8 +8,10 @@ struct RecipesBoard: View {
     @EnvironmentObject private var store: Workspace
     @State private var query = ""
     @State private var editing: Recipe?
+    @State private var inspecting: Recipe?
     @State private var creating = false
     @State private var summaryOpen = true
+    @AppStorage("vecto.viewMode") private var viewMode = VectoViewMode.table.rawValue
 
     var body: some View {
         let rows = data.recipes ?? []
@@ -19,7 +21,12 @@ struct RecipesBoard: View {
         VStack(alignment: .leading, spacing: 12) {
             PageHeader(title: "Рецепты", subtitle: "Состав продукции и выход готовых изделий",
                        actionTitle: data.access.allows("recipes") ? "Новый рецепт" : nil) { creating = true }
-            SearchCapsule(prompt: "Найти рецепт или сырьё", text: $query)
+            GlassCluster(spacing: 8) {
+                HStack(spacing: 8) {
+                    SearchCapsule(prompt: "Найти рецепт или сырьё", text: $query)
+                    ViewModeToggle()
+                }
+            }
             SummaryToggle(expanded: $summaryOpen)
             if summaryOpen {
                 recipeKpis(rows)
@@ -31,6 +38,8 @@ struct RecipesBoard: View {
                 EmptyGlass(icon: "book", title: query.isEmpty ? "Рецептов нет" : "Ничего не найдено",
                            text: "Добавьте первый рецепт: выход и состав сырья.",
                            actionTitle: data.access.allows("recipes") ? "Новый рецепт" : nil) { creating = true }
+            } else if (VectoViewMode(rawValue: viewMode) ?? .table) == .table {
+                recipeTable(items)
             } else {
                 ForEach(items) { recipe in
                     recipeCard(recipe)
@@ -39,6 +48,36 @@ struct RecipesBoard: View {
         }
         .sheet(isPresented: $creating) { RecipeSheet(recipe: nil, stock: data.stock, products: data.products ?? []).vectoSheetChrome() }
         .sheet(item: $editing) { recipe in RecipeSheet(recipe: recipe, stock: data.stock, products: data.products ?? []).vectoSheetChrome() }
+        .sheet(item: $inspecting) { recipe in
+            RecipeDetailSheet(recipe: recipe, data: data, produce: produce) {
+                inspecting = nil
+                editing = recipe
+            }.vectoSheetChrome()
+        }
+    }
+
+    private func recipeTable(_ items: [Recipe]) -> some View {
+        VectoTable(
+            columns: [
+                VectoTableColumn(id: "name", title: "Рецепт", flexible: true),
+                VectoTableColumn(id: "out", title: "Выход", alignment: .trailing, width: 70),
+                VectoTableColumn(id: "ings", title: "Сырьё", alignment: .trailing, width: 52),
+                VectoTableColumn(id: "cost", title: "Себест.", alignment: .trailing, width: 70)
+            ],
+            items: items,
+            onSelect: { inspecting = $0 },
+            leadingSwipe: data.access.allows("production")
+                ? { recipe in [CardSwipeAction("Выпуск", icon: "flask", run: { produce?(recipe) })] }
+                : nil,
+            trailingSwipe: { recipe in [CardSwipeAction("Изменить", icon: "pencil", run: { editing = recipe })] }
+        ) { recipe, _ in
+            HStack(spacing: 8) {
+                TableNameCell(title: recipe.name)
+                TableValueCell(text: "\(recipe.outputQuantity.display) \(recipe.outputUnit)", width: 70)
+                TableValueCell(text: String(recipe.ingredients.count), width: 52)
+                TableValueCell(text: recipeCost(recipe)?.display ?? "—", width: 70)
+            }
+        }
     }
 
     private func recipeKpis(_ rows: [Recipe]) -> some View {
@@ -105,30 +144,11 @@ struct RecipesBoard: View {
             }
             .padding(.horizontal, 4)
             HStack(spacing: 8) {
-                Button {
-                    VectoHaptic.tap()
-                    editing = recipe
-                } label: {
-                    Label("Изменить", systemImage: "pencil")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity, minHeight: 42)
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(Color.copper)
-                .background(Color.copper.opacity(0.12), in: Capsule())
+                ActionPill(title: "Изменить", icon: "pencil") { editing = recipe }
                 if data.access.allows("production") {
-                    Button {
-                        VectoHaptic.confirm()
-                        produce?(recipe)
-                    } label: {
-                        Label("Выпуск", systemImage: "flask")
-                            .font(.subheadline.weight(.semibold))
-                            .frame(maxWidth: .infinity, minHeight: 42)
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(VectoTheme.honeyInk)
-                    .background(VectoTheme.honey, in: Capsule())
+                    ActionPill(title: "Выпуск", icon: "flask", filled: true) { produce?(recipe) }
                 }
+                Spacer(minLength: 0)
             }
         }.panel()
         .cardSwipe(
@@ -168,6 +188,72 @@ struct RecipesBoard: View {
         if a == "мл" && b == "л" { return quantity / 1000 }
         if a == "л" && b == "мл" { return quantity * 1000 }
         return nil
+    }
+}
+
+private struct RecipeDetailSheet: View {
+    let recipe: Recipe
+    let data: Workspace.Snapshot
+    var produce: ((Recipe) -> Void)? = nil
+    let edit: () -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    PageHeader(title: recipe.name, subtitle: "Выход \(recipe.outputQuantity.display) \(recipe.outputUnit)")
+                    ingredientTable
+                    HStack(spacing: 8) {
+                        ActionPill(title: "Изменить", icon: "pencil") {
+                            dismiss()
+                            edit()
+                        }
+                        if data.access.allows("production") {
+                            ActionPill(title: "Выпуск", icon: "flask", filled: true) {
+                                dismiss()
+                                produce?(recipe)
+                            }
+                        }
+                        Spacer(minLength: 0)
+                    }
+                }
+                .padding(16)
+            }
+            .background(Backdrop())
+            .navigationTitle("Рецепт")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() } } }
+        }
+    }
+
+    private var ingredientTable: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("Сырьё").font(.system(size: 11, weight: .medium, design: .monospaced)).textCase(.uppercase).tracking(0.5).foregroundStyle(VectoTheme.mute)
+                Spacer()
+                Text("Кол-во").font(.system(size: 11, weight: .medium, design: .monospaced)).textCase(.uppercase).tracking(0.5).foregroundStyle(VectoTheme.mute)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            ForEach(recipe.ingredients.indices, id: \.self) { index in
+                let part = recipe.ingredients[index]
+                HStack {
+                    Text(part.material).font(.subheadline.weight(.medium)).foregroundStyle(VectoTheme.ink)
+                    Spacer()
+                    Text("\(part.quantity.display) \(part.unit)")
+                        .font(.subheadline.weight(.medium).monospacedDigit())
+                        .foregroundStyle(VectoTheme.mute)
+                }
+                .padding(.horizontal, 12)
+                .frame(minHeight: 46)
+                .background(index.isMultiple(of: 2) ? Color.clear : VectoTheme.stone)
+                if index < recipe.ingredients.count - 1 {
+                    Rectangle().fill(VectoTheme.line).frame(height: 0.5).padding(.leading, 12)
+                }
+            }
+        }
+        .panel(0)
     }
 }
 
@@ -257,16 +343,9 @@ private struct RecipeSheet: View {
                             }
                         }
                     }
-                    Button {
+                    ActionPill(title: "Добавить сырьё", icon: "plus") {
                         parts.append(PartLine())
-                    } label: {
-                        Label("Добавить сырьё", systemImage: "plus")
-                            .font(.subheadline.weight(.semibold))
-                            .frame(maxWidth: .infinity, minHeight: 44)
                     }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(Color.copper)
-                    .background(Color.copper.opacity(0.12), in: Capsule())
                     if !problem.isEmpty { Text(problem).foregroundStyle(VectoTheme.danger) }
                 }.padding(20)
             }
@@ -347,6 +426,7 @@ struct PartnersBoard: View {
     @State private var query = ""
     @State private var creating = false
     @State private var summaryOpen = true
+    @AppStorage("vecto.viewMode") private var viewMode = VectoViewMode.table.rawValue
 
     var body: some View {
         let rows = data.partners ?? []
@@ -354,7 +434,12 @@ struct PartnersBoard: View {
         VStack(alignment: .leading, spacing: 12) {
             PageHeader(title: "Контрагенты", subtitle: "Поставщики и покупатели",
                        actionTitle: data.access.allows("counterparties") ? "Добавить контрагента" : nil) { creating = true }
-            SearchCapsule(prompt: "Найти контрагента", text: $query)
+            GlassCluster(spacing: 8) {
+                HStack(spacing: 8) {
+                    SearchCapsule(prompt: "Найти контрагента", text: $query)
+                    ViewModeToggle()
+                }
+            }
             SummaryToggle(expanded: $summaryOpen)
             if summaryOpen {
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
@@ -368,26 +453,11 @@ struct PartnersBoard: View {
                 Text("Не удалось загрузить контрагентов. Потяните вниз для обновления.").panel()
             } else if items.isEmpty {
                 EmptyGlass(icon: "person.2", title: "Контрагентов нет", text: "Добавьте поставщика или покупателя.")
+            } else if (VectoViewMode(rawValue: viewMode) ?? .table) == .table {
+                partnerTable(items)
             } else {
                 ForEach(items, id: \.id) { partner in
-                    HStack(spacing: 12) {
-                        AvatarMark(name: partner.name, size: 42)
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(partner.name).font(.headline).fixedSize(horizontal: false, vertical: true)
-                            HStack(spacing: 14) {
-                                if data.access.allows("purchases") {
-                                    Label("В пути \(String(data.index.inTransit[String(partner.id), default: 0]))", systemImage: "truck.box")
-                                }
-                                if data.sales != nil {
-                                    Label("К отгрузке \(String(data.index.toShip[String(partner.id), default: 0]))", systemImage: "arrow.up.right")
-                                }
-                            }.font(.caption).foregroundStyle(.secondary)
-                        }
-                    }.panel()
-                    .cardSwipe(trailing: [CardSwipeAction("Скопировать", icon: "doc.on.doc", run: {
-                        UIPasteboard.general.string = partner.name
-                        VectoHaptic.success()
-                    })])
+                    partnerCard(partner)
                 }
             }
         }
@@ -399,6 +469,66 @@ struct PartnersBoard: View {
             Text(title).font(.caption).foregroundStyle(.secondary)
             Text(value).font(.title3.weight(.semibold).monospacedDigit())
         }.panel()
+    }
+
+    private func partnerTable(_ items: [Partner]) -> some View {
+        VectoTable(
+            columns: [
+                VectoTableColumn(id: "name", title: "Контрагент", flexible: true),
+                VectoTableColumn(id: "kind", title: "Тип", alignment: .trailing, width: 86),
+                VectoTableColumn(id: "balance", title: "Баланс", alignment: .trailing, width: 92)
+            ],
+            items: items,
+            trailingSwipe: { partner in
+                [CardSwipeAction("Скопировать", icon: "doc.on.doc", run: {
+                    UIPasteboard.general.string = partner.name
+                    VectoHaptic.success()
+                })]
+            }
+        ) { partner, _ in
+            HStack(spacing: 8) {
+                TableNameCell(title: partner.name)
+                TableValueCell(text: partnerKind(partner), mono: false, width: 86)
+                TableValueCell(text: partnerBalance(partner), width: 92)
+            }
+        }
+    }
+
+    private func partnerCard(_ partner: Partner) -> some View {
+        HStack(spacing: 12) {
+            AvatarMark(name: partner.name, size: 42)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(partner.name).font(.headline).fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 14) {
+                    if data.access.allows("purchases") {
+                        Label("В пути \(String(data.index.inTransit[String(partner.id), default: 0]))", systemImage: "truck.box")
+                    }
+                    if data.sales != nil {
+                        Label("К отгрузке \(String(data.index.toShip[String(partner.id), default: 0]))", systemImage: "arrow.up.right")
+                    }
+                }.font(.caption).foregroundStyle(.secondary)
+            }
+        }.panel()
+        .cardSwipe(trailing: [CardSwipeAction("Скопировать", icon: "doc.on.doc", run: {
+            UIPasteboard.general.string = partner.name
+            VectoHaptic.success()
+        })])
+    }
+
+    private func partnerKind(_ partner: Partner) -> String {
+        let transit = data.index.inTransit[String(partner.id), default: 0]
+        let ship = data.index.toShip[String(partner.id), default: 0]
+        if transit > 0 && ship > 0 { return "Оба" }
+        if transit > 0 { return "Поставщик" }
+        if ship > 0 { return "Покупатель" }
+        return "Контрагент"
+    }
+
+    private func partnerBalance(_ partner: Partner) -> String {
+        let transit = data.index.inTransit[String(partner.id), default: 0]
+        let ship = data.index.toShip[String(partner.id), default: 0]
+        if transit == 0 && ship == 0 { return "—" }
+        return "\(transit) / \(ship)"
     }
 }
 

@@ -2,14 +2,27 @@ import SwiftUI
 import UIKit
 
 enum VectoTheme {
-    static let honey = Color(red: 0.965, green: 0.698, blue: 0.420)
-    static let honeyInk = Color(red: 0.133, green: 0.086, blue: 0.039)
-    static let night = Color(red: 0.122, green: 0.102, blue: 0.086)
-    static let cream = Color(red: 0.957, green: 0.933, blue: 0.906)
-    static let warning = Color(red: 1.0, green: 0.824, blue: 0.478)
-    static let danger = Color(red: 1.0, green: 0.541, blue: 0.502)
+    static let ink = Color(red: 0.043, green: 0.043, blue: 0.047)
+    static let canvas = Color.white
+    static let canvasSoft = Color(red: 0.992, green: 0.988, blue: 0.988)
+    static let stone = Color(red: 0.961, green: 0.953, blue: 0.945)
+    static let stoneDeep = Color(red: 0.922, green: 0.910, blue: 0.894)
+    static let pearl = Color(red: 0.961, green: 0.973, blue: 1.0)
+    static let line = Color(red: 0.878, green: 0.875, blue: 0.867)
+    static let lineStrong = Color(red: 0.843, green: 0.824, blue: 0.800)
+    static let mute = Color(red: 0.467, green: 0.443, blue: 0.412)
+    static let muteSoft = Color(red: 0.647, green: 0.624, blue: 0.592)
+    static let honey = ink
+    static let honeyInk = Color.white
+    static let night = ink
+    static let porcelain = canvasSoft
+    static let cream = canvasSoft
+    static let warning = Color(red: 0.851, green: 0.467, blue: 0.024)
+    static let danger = Color(red: 0.882, green: 0.114, blue: 0.282)
+    static let ok = Color(red: 0.086, green: 0.639, blue: 0.290)
+    static let info = Color(red: 0.169, green: 0.498, blue: 1.0)
     static let cardRadius: CGFloat = 22
-    static let hairline: CGFloat = 0.85
+    static let hairline: CGFloat = 0.5
 }
 
 enum VectoHaptic {
@@ -24,29 +37,61 @@ enum VectoHaptic {
     }
 }
 
+struct Backdrop: View {
+    var body: some View {
+        ZStack {
+            VectoTheme.canvas
+            RadialGradient(
+                colors: [VectoTheme.pearl.opacity(0.95), .clear],
+                center: UnitPoint(x: 0.92, y: 0.02),
+                startRadius: 0,
+                endRadius: 360
+            )
+            RadialGradient(
+                colors: [VectoTheme.stone.opacity(0.90), .clear],
+                center: UnitPoint(x: 0.06, y: 0.94),
+                startRadius: 0,
+                endRadius: 340
+            )
+            RadialGradient(
+                colors: [VectoTheme.stoneDeep.opacity(0.42), .clear],
+                center: UnitPoint(x: 0.78, y: 1.02),
+                startRadius: 0,
+                endRadius: 240
+            )
+        }
+        .ignoresSafeArea()
+    }
+}
+
+struct GlassCluster<Content: View>: View {
+    var spacing: CGFloat = 8
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: spacing) { content() }
+        } else {
+            content()
+        }
+        #else
+        content()
+        #endif
+    }
+}
+
 struct GlassRim: View {
     var cornerRadius: CGFloat = VectoTheme.cardRadius
     var capsule = false
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        let night = scheme == .dark
-        let gradient = LinearGradient(
-            colors: [
-                Color.white.opacity(night ? 0.42 : 0.92),
-                Color.white.opacity(night ? 0.12 : 0.38),
-                Color.copper.opacity(night ? 0.22 : 0.18),
-                Color.primary.opacity(night ? 0.08 : 0.06)
-            ],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
         Group {
             if capsule {
-                Capsule().strokeBorder(gradient, lineWidth: VectoTheme.hairline)
+                Capsule().strokeBorder(VectoTheme.line, lineWidth: VectoTheme.hairline)
             } else {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(gradient, lineWidth: VectoTheme.hairline)
+                    .strokeBorder(VectoTheme.line, lineWidth: VectoTheme.hairline)
             }
         }
         .allowsHitTesting(false)
@@ -57,27 +102,105 @@ struct GlassFill: View {
     var cornerRadius: CGFloat = VectoTheme.cardRadius
     var capsule = false
     var tint: Color? = nil
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var opaque
 
     var body: some View {
-        let night = scheme == .dark
-        let shapeFill: AnyShapeStyle = opaque
-            ? AnyShapeStyle(night ? Color(red: 0.16, green: 0.15, blue: 0.14) : Color.white)
+        let fill: AnyShapeStyle = opaque
+            ? AnyShapeStyle(Color.white)
             : AnyShapeStyle(.ultraThinMaterial)
         Group {
             if capsule {
-                Capsule().fill(shapeFill)
-                    .overlay(Capsule().fill((tint ?? Color.copper).opacity(opaque ? 0.08 : (night ? 0.10 : 0.06))))
-                    .overlay(Capsule().fill((night ? VectoTheme.night : Color.white).opacity(opaque ? 0 : (night ? 0.22 : 0.28))))
+                Capsule().fill(fill)
+                    .overlay {
+                        if let tint { Capsule().fill(tint.opacity(opaque ? 0.16 : 0.10)) }
+                    }
             } else {
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).fill(shapeFill)
-                    .overlay(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .fill((tint ?? Color.copper).opacity(opaque ? 0.08 : (night ? 0.10 : 0.06))))
-                    .overlay(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .fill((night ? VectoTheme.night : Color.white).opacity(opaque ? 0 : (night ? 0.22 : 0.28))))
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).fill(fill)
+                    .overlay {
+                        if let tint {
+                            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                                .fill(tint.opacity(opaque ? 0.16 : 0.10))
+                        }
+                    }
             }
         }
+    }
+}
+
+struct ControlGlass<S: InsettableShape>: ViewModifier {
+    let shape: S
+    var tint: Color? = nil
+    var interactive = false
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.accessibilityReduceMotion) private var reduced
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if opaque {
+            content
+                .background(Color.white, in: shape)
+                .overlay(shape.strokeBorder(VectoTheme.line, lineWidth: 0.5).allowsHitTesting(false))
+        } else {
+            liquid(content)
+        }
+    }
+
+    @ViewBuilder private func liquid(_ content: Content) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            let glass = tint.map { Glass.regular.tint($0) } ?? Glass.regular
+            if interactive && !reduced {
+                content.glassEffect(glass.interactive(), in: shape)
+            } else {
+                content.glassEffect(glass, in: shape)
+            }
+        } else {
+            fallback(content)
+        }
+        #else
+        fallback(content)
+        #endif
+    }
+
+    @ViewBuilder private func fallback(_ content: Content) -> some View {
+        content
+            .background {
+                shape.fill(.ultraThinMaterial)
+                if let tint { shape.fill(tint) }
+            }
+            .overlay(
+                shape.strokeBorder(VectoTheme.line, lineWidth: 0.5)
+                    .allowsHitTesting(false)
+            )
+    }
+}
+
+private struct DataSurface: ViewModifier {
+    var padding: CGFloat
+    var interactive: Bool
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: VectoTheme.cardRadius, style: .continuous)
+        content
+            .padding(padding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .modifier(ControlGlass(shape: shape, interactive: interactive))
+            .overlay {
+                if opaque {
+                    shape.strokeBorder(VectoTheme.line, lineWidth: 0.5)
+                        .allowsHitTesting(false)
+                }
+            }
+    }
+}
+
+extension View {
+    func panel(_ padding: CGFloat = 15, interactive: Bool = false) -> some View {
+        modifier(DataSurface(padding: padding, interactive: interactive))
+    }
+
+    func vectoGlass<S: InsettableShape>(_ shape: S, tint: Color? = nil, interactive: Bool = false) -> some View {
+        modifier(ControlGlass(shape: shape, tint: tint, interactive: interactive))
     }
 }
 
@@ -88,41 +211,30 @@ struct PageHeader: View {
     var action: (() -> Void)? = nil
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title)
-                    .font(.system(size: 26, weight: .semibold))
-                    .tracking(-0.4)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let subtitle, !subtitle.isEmpty {
-                    Text(subtitle)
-                        .font(.system(size: 14))
-                        .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title)
+                        .font(.system(size: 34, weight: .semibold))
+                        .tracking(-0.6)
+                        .foregroundStyle(VectoTheme.ink)
                         .fixedSize(horizontal: false, vertical: true)
+                    if let subtitle, !subtitle.isEmpty {
+                        Text(subtitle)
+                            .font(.subheadline)
+                            .foregroundStyle(VectoTheme.mute)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
-            }
-            if let actionTitle, let action {
-                Button {
-                    VectoHaptic.tap()
-                    action()
-                } label: {
-                    Label(actionTitle, systemImage: "plus")
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(VectoTheme.honeyInk)
-                        .padding(.horizontal, 22)
-                        .frame(minHeight: 50)
-                        .background(VectoTheme.honey, in: Capsule())
-                }.buttonStyle(.plain)
+                Spacer(minLength: 8)
+                if let actionTitle, let action {
+                    ActionPill(title: actionTitle, icon: "plus", filled: true, action: action)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .background { GlassFill(cornerRadius: 22) }
-        .overlay(GlassRim(cornerRadius: 22))
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .shadow(color: .black.opacity(0.08), radius: 14, y: 6)
         .padding(.top, 2)
-        .padding(.bottom, 4)
+        .padding(.bottom, 2)
     }
 }
 
@@ -138,21 +250,63 @@ struct EmptyGlass: View {
             Image(systemName: icon).font(.system(size: 24))
                 .foregroundStyle(.secondary)
                 .frame(width: 56, height: 56)
-                .background(.ultraThinMaterial, in: Circle())
-                .overlay(Circle().strokeBorder(Color.white.opacity(0.28), lineWidth: VectoTheme.hairline))
-            Text(title).font(.system(size: 15, weight: .semibold))
-            Text(text).font(.system(size: 13)).foregroundStyle(.secondary)
+                .vectoGlass(Circle())
+            Text(title).font(.system(size: 15, weight: .semibold)).tracking(-0.3)
+            Text(text).font(.system(size: 13)).foregroundStyle(VectoTheme.mute)
                 .multilineTextAlignment(.center).frame(maxWidth: 280)
             if let actionTitle, let action {
-                Button(actionTitle, action: action)
-                    .font(.subheadline.weight(.medium))
-                    .padding(.horizontal, 16).frame(minHeight: 40)
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .overlay(GlassRim(capsule: true))
+                ActionPill(title: actionTitle, action: action)
             }
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 28)
+    }
+}
+
+struct ActionPill: View {
+    let title: String
+    var icon: String? = nil
+    var filled = false
+    let action: () -> Void
+
+    var body: some View {
+        Button {
+            VectoHaptic.tap()
+            action()
+        } label: {
+            HStack(spacing: 6) {
+                if let icon {
+                    Image(systemName: icon)
+                        .font(.system(size: 13, weight: .medium))
+                }
+                Text(title)
+                    .font(.system(size: 13.5, weight: .medium))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(filled ? Color.white : VectoTheme.ink)
+            .padding(.horizontal, 15)
+            .frame(height: 36)
+            .background {
+                if filled { Capsule().fill(VectoTheme.ink) }
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .modifier(ActionPillChrome(filled: filled))
+        .frame(minHeight: 44)
+        .fixedSize(horizontal: true, vertical: false)
+    }
+}
+
+private struct ActionPillChrome: ViewModifier {
+    let filled: Bool
+
+    func body(content: Content) -> some View {
+        if filled {
+            content
+        } else {
+            content.vectoGlass(Capsule(), interactive: true)
+        }
     }
 }
 
@@ -167,15 +321,15 @@ struct HoneyButton: View {
             VectoHaptic.confirm()
             action()
         } label: {
-            HStack(spacing: 8) {
-                if busy { ProgressView().tint(VectoTheme.honeyInk) }
-                else if let icon { Image(systemName: icon) }
-                Text(title).font(.system(size: 15, weight: .semibold))
+            HStack(spacing: 7) {
+                if busy { ProgressView().tint(.white) }
+                else if let icon { Image(systemName: icon).font(.system(size: 14, weight: .medium)) }
+                Text(title).font(.system(size: 15, weight: .medium))
             }
-            .foregroundStyle(VectoTheme.honeyInk)
+            .foregroundStyle(.white)
             .padding(.horizontal, 18)
-            .frame(maxWidth: .infinity, minHeight: 48)
-            .background(VectoTheme.honey, in: Capsule())
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(VectoTheme.ink, in: Capsule())
         }.buttonStyle(.plain).disabled(busy)
     }
 }
@@ -192,19 +346,23 @@ struct SegmentedTrack<Value: Hashable>: View {
                     value = option.0
                 } label: {
                     Text(option.1)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(value == option.0 ? Color.black.opacity(0.86) : Color.secondary)
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(value == option.0 ? Color.white : VectoTheme.mute)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
-                        .frame(maxWidth: .infinity, minHeight: 36)
-                        .background(value == option.0 ? Color.white.opacity(0.95) : Color.clear, in: Capsule())
+                        .frame(maxWidth: .infinity, minHeight: 32)
+                        .background {
+                            if value == option.0 {
+                                Capsule().fill(VectoTheme.ink)
+                            }
+                        }
+                        .contentShape(Capsule())
                 }.buttonStyle(.plain)
             }
         }
-        .padding(4)
-        .background { GlassFill(capsule: true) }
-        .overlay(GlassRim(capsule: true))
-        .clipShape(Capsule())
+        .padding(3)
+        .frame(minHeight: 38)
+        .vectoGlass(Capsule(), interactive: true)
     }
 }
 
@@ -219,31 +377,40 @@ struct FilterChip: View {
             action()
         } label: {
             Text(title)
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: 12.5, weight: .medium))
                 .padding(.horizontal, 12)
-                .frame(minHeight: 34)
-                .foregroundStyle(selected ? VectoTheme.honeyInk : Color.primary)
+                .frame(minHeight: 32)
+                .foregroundStyle(selected ? Color.white : VectoTheme.ink)
                 .background {
-                    if selected { Capsule().fill(VectoTheme.honey) }
-                    else { GlassFill(capsule: true) }
+                    if selected { Capsule().fill(VectoTheme.ink) }
                 }
-                .overlay(GlassRim(capsule: true).opacity(selected ? 0 : 1))
-        }.buttonStyle(.plain)
+        }
+        .buttonStyle(.plain)
+        .vectoGlass(Capsule(), interactive: true)
     }
 }
 
 struct StatusBadge: View {
     let text: String
-    var tone: Color = VectoTheme.honey
+    var tone: Color = VectoTheme.ink
 
     var body: some View {
         Text(text)
-            .font(.system(size: 12, weight: .semibold))
+            .font(.system(size: 11, weight: .medium, design: .monospaced))
+            .textCase(.uppercase)
+            .tracking(0.5)
             .foregroundStyle(tone)
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
-            .background(tone.opacity(0.14), in: Capsule())
+            .background(tone.opacity(0.12), in: Capsule())
             .fixedSize(horizontal: true, vertical: false)
+    }
+}
+
+struct StatusDot: View {
+    var tone: Color
+    var body: some View {
+        Circle().fill(tone).frame(width: 7, height: 7)
     }
 }
 
@@ -258,15 +425,14 @@ struct GlassField: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.system(size: 12.5, weight: .medium)).foregroundStyle(.secondary)
+            Text(title).font(.system(size: 12.5, weight: .medium)).foregroundStyle(VectoTheme.mute)
             TextField(hint ?? title, text: $text, axis: axis)
                 .keyboardType(keyboard)
                 .submitLabel(submit)
                 .onSubmit { onSubmit?() }
                 .padding(.horizontal, 12)
                 .frame(minHeight: 46)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(GlassRim(cornerRadius: 14))
+                .vectoGlass(RoundedRectangle(cornerRadius: 14, style: .continuous), interactive: true)
         }
     }
 }
@@ -290,9 +456,7 @@ struct SearchCapsule: View {
         }
         .padding(.horizontal, 14)
         .frame(minHeight: 46)
-        .background { GlassFill(capsule: true) }
-        .overlay(GlassRim(capsule: true))
-        .clipShape(Capsule())
+        .vectoGlass(Capsule(), interactive: true)
     }
 }
 
@@ -311,8 +475,8 @@ struct SummaryToggle: View {
                 Image(systemName: expanded ? "chevron.up" : "chevron.down")
                     .font(.caption.weight(.semibold))
             }
-            .foregroundStyle(Color.copper)
-            .frame(minHeight: 40)
+            .foregroundStyle(VectoTheme.ink)
+            .frame(minHeight: 44)
         }.buttonStyle(.plain)
     }
 }
@@ -330,11 +494,6 @@ struct StickySaveBar: View {
             .padding(.top, 8)
             .padding(.bottom, 10)
             .background(.ultraThinMaterial)
-            .overlay(alignment: .top) {
-                LinearGradient(colors: [Color.white.opacity(0.35), Color.clear], startPoint: .top, endPoint: .bottom)
-                    .frame(height: 10)
-                    .allowsHitTesting(false)
-            }
     }
 }
 
@@ -345,9 +504,9 @@ struct AvatarMark: View {
     var body: some View {
         Text(initials)
             .font(.system(size: size * 0.36, weight: .bold))
-            .foregroundStyle(VectoTheme.honeyInk)
+            .foregroundStyle(.white)
             .frame(width: size, height: size)
-            .background(VectoTheme.honey.opacity(0.9), in: Circle())
+            .background(VectoTheme.ink, in: Circle())
     }
 
     private var initials: String {
@@ -362,7 +521,7 @@ struct LoadingGlass: View {
     var body: some View {
         HStack(spacing: 10) {
             ProgressView()
-            Text(text).font(.subheadline).foregroundStyle(.secondary)
+            Text(text).font(.subheadline).foregroundStyle(VectoTheme.mute)
         }
         .frame(maxWidth: .infinity, minHeight: 72)
         .panel()
