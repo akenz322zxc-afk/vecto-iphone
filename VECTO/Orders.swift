@@ -331,7 +331,7 @@ struct CustomerOrders: View {
             actions.append(CardSwipeAction("Оплата", icon: "banknote", run: {
                 selected = order.id
                 payment = NSDecimalNumber(decimal: order.due).stringValue
-                ask(order, .pay, "Принять \(order.due.money(data.currency)?", order.due)
+                ask(order, .pay, "Принять \(order.due.money(data.currency))?", order.due)
             }))
         }
         if order.permits(.cancel) {

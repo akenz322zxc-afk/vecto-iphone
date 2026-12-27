@@ -287,6 +287,7 @@ enum SectionTab: String, Hashable {
         case .partners: return "person.2"
         }
     }
+    var filledIcon: String { icon + ".fill" }
 }
 
 private enum Filter: String, CaseIterable {
@@ -295,6 +296,48 @@ private enum Filter: String, CaseIterable {
 
 private enum StockScope: String, CaseIterable {
     case all, inStock, low, empty, attention
+}
+
+private enum DockInk {
+    static let active = Color(red: 17 / 255, green: 17 / 255, blue: 17 / 255) // #111111
+    static let idle = Color(red: 74 / 255, green: 69 / 255, blue: 63 / 255) // #4A453F
+    static let pill = Color.black.opacity(0.085)
+}
+
+private struct DockCapsuleGlass: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+
+    func body(content: Content) -> some View {
+        if opaque {
+            content
+                .background(Color.white, in: Capsule())
+                .overlay(Capsule().strokeBorder(VectoTheme.line, lineWidth: 0.5).allowsHitTesting(false))
+        } else {
+            liquid(content)
+        }
+    }
+
+    @ViewBuilder private func liquid(_ content: Content) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.regular, in: .capsule)
+        } else {
+            fallback(content)
+        }
+        #else
+        fallback(content)
+        #endif
+    }
+
+    private func fallback(_ content: Content) -> some View {
+        content
+            .background {
+                Capsule().fill(.ultraThinMaterial)
+                Capsule().fill(Color.white.opacity(0.78))
+            }
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.92), lineWidth: 0.6).allowsHitTesting(false))
+            .overlay(Capsule().strokeBorder(Color.black.opacity(0.06), lineWidth: 0.5).allowsHitTesting(false))
+    }
 }
 
 private struct WarehouseDock: View {
@@ -307,33 +350,36 @@ private struct WarehouseDock: View {
     let choose: (SectionTab) -> Void
     let create: () -> Void
     let more: () -> Void
+    @Namespace private var tabSelection
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dynamicTypeSize) private var type
     @GestureState private var touch: CGFloat?
 
+    private let dockHeight: CGFloat = 58
+    private var slide: Animation { .spring(response: 0.32, dampingFraction: 0.82) }
+
     var body: some View {
-        GlassCluster(spacing: 4) { controls }
+        GlassCluster(spacing: 10) { controls }
         .buttonStyle(.plain)
         .compositingGroup()
         .frame(maxWidth: 540)
-        .padding(.horizontal, 10).padding(.vertical, 5)
-        .animation(reduced ? nil : .snappy(duration: 0.24, extraBounce: 0.04), value: selected)
-        .animation(reduced ? nil : .snappy(duration: 0.24, extraBounce: 0.04), value: menuActive)
+        .padding(.horizontal, 16).padding(.vertical, 6)
+        .animation(reduced ? nil : slide, value: selected)
+        .animation(reduced ? nil : slide, value: menuActive)
     }
 
     private var controls: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 10) {
             GeometryReader { frame in
-                let width = frame.size.width / CGFloat(tabs.count)
+                let width = frame.size.width / CGFloat(max(tabs.count, 1))
                 let index = tabs.firstIndex(of: selected)
                 let x = min(max(width / 2, touch ?? (CGFloat(index ?? 0) + 0.5) * width), frame.size.width - width / 2)
                 ZStack(alignment: .leading) {
-                    if (index != nil || touch != nil) && !menuActive {
-                        Capsule().fill(VectoTheme.ink.opacity(touch == nil ? 1 : 0.86))
-                            .frame(width: width, height: 42)
+                    if touch != nil && !menuActive {
+                        selectionPill
+                            .frame(width: max(width - 6, 0), height: dockHeight - 8)
                             .allowsHitTesting(false)
-                            .offset(x: x - width / 2)
-                            .animation(reduced || touch != nil ? nil : .snappy(duration: 0.24, extraBounce: 0.04), value: x)
+                            .offset(x: x - width / 2 + 3)
                     }
                     HStack(spacing: 0) {
                         ForEach(tabs, id: \.self) { tab in
@@ -352,40 +398,90 @@ private struct WarehouseDock: View {
                         let target = min(tabs.count - 1, max(0, Int(event.location.x / width)))
                         if tabs[target] != selected { choose(tabs[target]) }
                     })
-            }.frame(height: 42).padding(4)
-                .modifier(ControlGlass(shape: Capsule(), interactive: true))
+            }
+            .frame(height: dockHeight)
+            .padding(.horizontal, 4)
+            .modifier(DockCapsuleGlass())
+
+            actionPill
+        }
+    }
+
+    private var selectionPill: some View {
+        Capsule()
+            .fill(DockInk.pill)
+            .overlay {
+                Capsule().strokeBorder(
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.70), Color.white.opacity(0.16)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ),
+                    lineWidth: 0.6
+                )
+            }
+            .overlay(alignment: .top) {
+                Capsule()
+                    .fill(Color.white.opacity(0.38))
+                    .frame(height: 1)
+                    .padding(.horizontal, 12)
+                    .padding(.top, 1.5)
+            }
+    }
+
+    private var actionPill: some View {
+        HStack(spacing: 0) {
             if offersActions {
-                Button(action: create) {
-                    Image(systemName: "plus").font(.system(size: 17, weight: .medium))
-                        .foregroundStyle(.white)
-                        .frame(width: 46, height: 46).contentShape(Circle())
+                Button {
+                    VectoHaptic.tap()
+                    create()
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(DockInk.active)
+                        .frame(width: 46, height: 48)
+                        .contentShape(Rectangle())
                 }
-                .modifier(ControlGlass(shape: Circle(), tint: VectoTheme.ink, interactive: true))
+                .buttonStyle(PressScaleStyle(scale: 0.92))
                 .accessibilityLabel("Быстрые действия")
+
+                Rectangle()
+                    .fill(Color.black.opacity(0.10))
+                    .frame(width: 1, height: 22)
+                    .allowsHitTesting(false)
             }
             Button {
                 VectoHaptic.tap()
                 more()
             } label: {
-                Image(systemName: "square.grid.3x3.fill").font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(menuActive ? Color.white : VectoTheme.ink)
-                    .frame(width: 46, height: 46).contentShape(Circle())
+                Image(systemName: menuActive ? "square.grid.3x3.fill" : "square.grid.3x3")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(DockInk.active)
+                    .frame(width: 46, height: 48)
                     .background {
-                        if menuActive { Circle().fill(VectoTheme.ink) }
+                        if menuActive {
+                            selectionPill
+                                .padding(.horizontal, 4)
+                                .padding(.vertical, 5)
+                        }
                     }
+                    .contentShape(Rectangle())
             }
-            .buttonStyle(PressScaleStyle())
-            .modifier(ControlGlass(shape: Circle(), interactive: true))
-                .accessibilityLabel("Меню")
-                .accessibilityAddTraits(menuActive ? .isSelected : [])
+            .buttonStyle(PressScaleStyle(scale: 0.92))
+            .accessibilityLabel("Меню")
+            .accessibilityAddTraits(menuActive ? .isSelected : [])
         }
+        .frame(height: dockHeight)
+        .modifier(DockCapsuleGlass())
     }
 
     private func item(_ tab: SectionTab, width: CGFloat) -> some View {
         let count = tab == .purchases ? purchases : tab == .production ? jobs : 0
+        let active = tab == selected && !menuActive
         return Button { if touch == nil { choose(tab) } } label: {
-            VStack(spacing: 3) {
-                Image(systemName: tab.icon).font(.system(size: 18.5, weight: .medium))
+            VStack(spacing: 2) {
+                Image(systemName: active ? tab.filledIcon : tab.icon)
+                    .font(.system(size: 18, weight: active ? .semibold : .medium))
                     .frame(height: 20)
                     .overlay(alignment: .topTrailing) {
                         if count > 0 {
@@ -394,20 +490,34 @@ private struct WarehouseDock: View {
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 4)
                                 .frame(minWidth: 16, minHeight: 16)
-                                .background(VectoTheme.ink, in: Capsule())
+                                .background(DockInk.active, in: Capsule())
                                 .overlay(Capsule().strokeBorder(Color.white.opacity(0.9), lineWidth: 1))
                                 .fixedSize()
                                 .offset(x: 11, y: -7)
                         }
                     }
-                if width >= 53 && !type.isAccessibilitySize {
+                if width >= 50 && !type.isAccessibilitySize {
                     Text(tab == .production ? "Выпуск" : tab.rawValue)
-                        .font(.system(size: 11, weight: .medium)).lineLimit(1).minimumScaleFactor(0.85)
+                        .font(.system(size: 10, weight: .medium))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
-            }.foregroundStyle(tab == selected && !menuActive ? Color.white : VectoTheme.ink)
-                .frame(width: width, height: 42).contentShape(Rectangle())
-        }.accessibilityLabel(tab.rawValue).accessibilityValue(count > 0 ? String(count) : "")
-            .accessibilityAddTraits(tab == selected ? .isSelected : [])
+            }
+            .foregroundStyle(active ? DockInk.active : DockInk.idle)
+            .frame(width: width, height: dockHeight)
+            .background {
+                if active && touch == nil {
+                    selectionPill
+                        .padding(.horizontal, 3)
+                        .padding(.vertical, 4)
+                        .matchedGeometryEffect(id: "dockTab", in: tabSelection)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel(tab.rawValue)
+        .accessibilityValue(count > 0 ? String(count) : "")
+        .accessibilityAddTraits(tab == selected ? .isSelected : [])
     }
 }
 
