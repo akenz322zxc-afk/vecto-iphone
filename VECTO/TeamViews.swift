@@ -90,9 +90,7 @@ struct ChatView: View {
                     }.disabled(sending || uncertain || clean.isEmpty || clean.count > 2000)
                 }.padding(.horizontal, 14).padding(.vertical, 12)
             }
-            .background { GlassFill(cornerRadius: 30) }
-            .overlay(GlassRim(cornerRadius: 30))
-            .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
+            .vectoGlass(RoundedRectangle(cornerRadius: 30, style: .continuous))
             .padding(.horizontal, 12)
             if !error.isEmpty {
                 VStack(spacing: 6) {
@@ -338,9 +336,7 @@ struct TasksView: View {
                     }
                 }
                 .padding(14)
-                .background { GlassFill(cornerRadius: 30) }
-                .overlay(GlassRim(cornerRadius: 30))
-                .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
+                .vectoGlass(RoundedRectangle(cornerRadius: 30, style: .continuous))
             }.padding(16)
         }
         .scrollDismissesKeyboard(.interactively)
@@ -397,9 +393,7 @@ struct TasksView: View {
             }
         }
         .padding(.horizontal, 10).padding(.vertical, 8)
-        .background { GlassFill(cornerRadius: 16) }
-        .overlay(GlassRim(cornerRadius: 16))
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .vectoGlass(RoundedRectangle(cornerRadius: 16, style: .continuous), interactive: true)
         .cardSwipe(
             leading: [CardSwipeAction(task.done ? "Вернуть" : "Готово", icon: task.done ? "arrow.uturn.backward" : "checkmark", run: {
                 Task { await toggle(task) }
@@ -633,9 +627,7 @@ struct CalendarBoard: View {
             }
         }
         .padding(12)
-        .background { GlassFill(cornerRadius: 30) }
-        .overlay(GlassRim(cornerRadius: 30))
-        .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
+        .vectoGlass(RoundedRectangle(cornerRadius: 30, style: .continuous))
     }
 
     private var dayPanel: some View {
@@ -661,9 +653,7 @@ struct CalendarBoard: View {
             }
         }
         .padding(12)
-        .background { GlassFill(cornerRadius: 30) }
-        .overlay(GlassRim(cornerRadius: 30))
-        .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
+        .vectoGlass(RoundedRectangle(cornerRadius: 30, style: .continuous))
     }
 
     private var dayItems: [DayEntry] {

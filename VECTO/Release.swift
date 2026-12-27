@@ -47,6 +47,49 @@ struct ProductionCard: View {
     }
 }
 
+struct ProductionTable: View {
+    let items: [Production]
+    let canRelease: Bool
+    let release: (Production) -> Void
+
+    var body: some View {
+        VectoTable(
+            columns: [
+                VectoTableColumn(id: "name", title: "Изделие / Дата", flexible: true),
+                VectoTableColumn(id: "plan", title: "План / Факт", alignment: .trailing, width: 92),
+                VectoTableColumn(id: "status", title: "Статус", alignment: .trailing, width: 78)
+            ],
+            items: items,
+            onSelect: { row in
+                if row.status == "pending" && canRelease { release(row) }
+            },
+            trailingSwipe: { row in
+                row.status == "pending" && canRelease
+                    ? [CardSwipeAction("Выпустить", icon: "checkmark", run: { release(row) })]
+                    : []
+            }
+        ) { row, _ in
+            productionRow(row)
+        }
+    }
+
+    private func productionRow(_ row: Production) -> some View {
+        let plan = row.planQuantity ?? row.quantity
+        let fact = row.status == "completed" ? (row.planQuantity ?? row.quantity) : max(0, plan - row.quantity)
+        let pending = row.status == "pending"
+        return HStack(spacing: 8) {
+            TableNameCell(title: row.name,
+                          subtitle: WarehouseDate.label(row.completedDate ?? row.date),
+                          tone: pending ? Color.copper : Color.stockOK)
+            TableValueCell(text: "\(plan.display) / \(fact.display)", width: 92)
+            TableValueCell(text: pending ? "В работе" : "Готово",
+                           mono: false,
+                           tone: pending ? Color.copper : Color.stockOK,
+                           width: 78)
+        }
+    }
+}
+
 struct ReleaseSheet: View {
     let task: Production
     let stock: [Material]

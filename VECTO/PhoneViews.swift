@@ -677,3 +677,56 @@ struct StockRegisterCard: View {
         }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
     }
 }
+
+struct StockTable: View {
+    let items: [Material]
+    let data: Workspace.Snapshot
+    let product: Bool
+    let canEdit: (Material) -> Bool
+    let open: (Material) -> Void
+    @State private var weighing: Material?
+
+    var body: some View {
+        VectoTable(
+            columns: [
+                VectoTableColumn(id: "name", title: product ? "Продукция" : "Материал", flexible: true),
+                VectoTableColumn(id: "qty", title: "Остаток", alignment: .trailing, width: 92),
+                VectoTableColumn(id: "price", title: "Цена", alignment: .trailing, width: 64),
+                VectoTableColumn(id: "sum", title: "Сумма", alignment: .trailing, width: 72)
+            ],
+            items: items,
+            onSelect: open,
+            leadingSwipe: { row in
+                canEdit(row) ? [CardSwipeAction("Остаток", icon: "pencil", run: {
+                    VectoHaptic.tap()
+                    weighing = row
+                })] : []
+            },
+            trailingSwipe: { row in
+                canEdit(row) ? [CardSwipeAction("Правка", icon: "slider.horizontal.3", run: { open(row) })] : []
+            }
+        ) { row, _ in
+            stockRow(row)
+        }
+        .sheet(item: $weighing) { row in
+            QuickWeightEditor(row: row, product: product, data: data)
+        }
+    }
+
+    private func stockRow(_ row: Material) -> some View {
+        let threshold = product ? nil : data.minimum
+        let low = row.needsStock(threshold)
+        let price = product ? row.price : (row.basePrice ?? row.price)
+        let sum = price.map { row.quantity * $0 }
+        return HStack(spacing: 8) {
+            TableNameCell(title: row.name, tone: row.quantity <= 0 ? Color.red : (low ? VectoTheme.warning : Color.stockOK))
+            WeightPill(quantity: row.quantity, unit: row.unit, editable: canEdit(row), compact: true) {
+                VectoHaptic.tap()
+                weighing = row
+            }
+            .frame(width: 92, alignment: .trailing)
+            TableValueCell(text: price?.display ?? "—", width: 64)
+            TableValueCell(text: sum?.display ?? "—", width: 72)
+        }
+    }
+}

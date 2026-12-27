@@ -111,91 +111,6 @@ extension Color {
     })
 }
 
-struct Backdrop: View {
-    @Environment(\.colorScheme) private var scheme
-    var body: some View {
-        let night = scheme == .dark
-        ZStack {
-            (night ? VectoTheme.night : VectoTheme.cream)
-            RadialGradient(colors: [.copper.opacity(night ? 0.22 : 0.17), .clear],
-                           center: .topTrailing, startRadius: 0, endRadius: 420)
-            RadialGradient(colors: [Color(red: 0.90, green: 0.53, blue: 0.27).opacity(night ? 0.32 : 0.36), .clear],
-                           center: UnitPoint(x: 0.84, y: 1.06), startRadius: 0, endRadius: 260)
-            RadialGradient(colors: [Color(red: 0.35, green: 0.52, blue: 0.54).opacity(night ? 0.18 : 0.24), .clear],
-                           center: .bottomLeading, startRadius: 0, endRadius: 250)
-        }.ignoresSafeArea()
-    }
-}
-
-// Keep data rows legible and reserve live refraction for controls.
-private struct DataSurface: ViewModifier {
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceTransparency) private var opaque
-    func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
-        let night = scheme == .dark
-        content.padding(15).frame(maxWidth: .infinity, alignment: .leading)
-            .background {
-                if opaque {
-                    shape.fill(night ? Color(red: 0.16, green: 0.15, blue: 0.14) : Color.white)
-                } else {
-                    GlassFill(cornerRadius: 22)
-                }
-            }
-            .overlay(GlassRim(cornerRadius: 22))
-            .overlay(alignment: .top) {
-                shape.strokeBorder(
-                    LinearGradient(colors: [Color.white.opacity(night ? 0.28 : 0.72), Color.clear],
-                                   startPoint: .top, endPoint: .center),
-                    lineWidth: 0.7
-                )
-                .allowsHitTesting(false)
-            }
-            .clipShape(shape)
-            .shadow(color: .black.opacity(night ? 0.28 : 0.08), radius: 16, y: 8)
-    }
-}
-
-private struct ControlGlass<S: InsettableShape>: ViewModifier {
-    let shape: S
-    var tint: Color? = nil
-    var interactive = false
-    @Environment(\.accessibilityReduceTransparency) private var opaque
-    @Environment(\.accessibilityReduceMotion) private var reduced
-
-    @ViewBuilder func body(content: Content) -> some View {
-        if opaque {
-            content.background(tint ?? Color(uiColor: .secondarySystemBackground), in: shape)
-        } else if #available(iOS 26.0, *) {
-            let glass = tint.map { Glass.regular.tint($0) } ?? Glass.regular
-            if interactive && !reduced {
-                content.glassEffect(glass.interactive(), in: shape)
-            } else {
-                content.glassEffect(glass, in: shape)
-            }
-        } else if let tint {
-            content.background {
-                shape.fill(.ultraThinMaterial)
-                shape.fill(tint)
-            }
-            .overlay(shape.strokeBorder(
-                LinearGradient(colors: [Color.white.opacity(0.55), Color.copper.opacity(0.18), Color.primary.opacity(0.06)],
-                               startPoint: .topLeading, endPoint: .bottomTrailing),
-                lineWidth: 0.85
-            ).allowsHitTesting(false))
-            .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
-        } else {
-            content.background(.ultraThinMaterial, in: shape)
-                .overlay(shape.strokeBorder(
-                    LinearGradient(colors: [Color.white.opacity(0.62), Color.white.opacity(0.16), Color.copper.opacity(0.16)],
-                                   startPoint: .topLeading, endPoint: .bottomTrailing),
-                    lineWidth: 0.85
-                ).allowsHitTesting(false))
-                .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
-        }
-    }
-}
-
 extension View {
     @ViewBuilder func vectoAction() -> some View {
         #if compiler(>=6.2)
@@ -207,10 +122,6 @@ extension View {
         #else
         self.buttonStyle(.borderedProminent)
         #endif
-    }
-
-    func panel() -> some View {
-        modifier(DataSurface())
     }
 }
 
@@ -295,8 +206,7 @@ struct SignInView: View {
                                     }
                                     .padding(.horizontal, 12)
                                     .frame(minHeight: 46)
-                                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                                    .overlay(GlassRim(cornerRadius: 14))
+                                    .vectoGlass(RoundedRectangle(cornerRadius: 14, style: .continuous), interactive: true)
                                 }
                             } else {
                                 Text("Введите код из приложения-аутентификатора")
@@ -393,13 +303,7 @@ private struct WarehouseDock: View {
     @GestureState private var touch: CGFloat?
 
     var body: some View {
-        Group {
-            if #available(iOS 26.0, *) {
-                GlassEffectContainer(spacing: 4) { controls }
-            } else {
-                controls
-            }
-        }
+        GlassCluster(spacing: 4) { controls }
         .buttonStyle(.plain)
         .frame(maxWidth: 540)
         .padding(.horizontal, 10).padding(.vertical, 5)
@@ -498,6 +402,7 @@ struct MainTabs: View {
     @AppStorage("vecto.theme") private var appearance = 0
     @AppStorage(Workspace.faceIDKey) private var faceID = false
     @AppStorage("vecto.board") private var layout = 0
+    @AppStorage("vecto.viewMode") private var viewMode = VectoViewMode.table.rawValue
     @Environment(\.dynamicTypeSize) private var type
     @Environment(\.verticalSizeClass) private var heightClass
     @State private var actions = false
@@ -590,7 +495,7 @@ struct MainTabs: View {
                             .padding(.horizontal, 8).frame(maxWidth: .infinity, minHeight: 44)
                             .contentShape(Rectangle())
                     }.buttonStyle(.plain).foregroundStyle(Color.copper)
-                        .modifier(ControlGlass(shape: RoundedRectangle(cornerRadius: 13), tint: Color.copper.opacity(0.13)))
+                        .modifier(ControlGlass(shape: RoundedRectangle(cornerRadius: 13, style: .continuous), tint: Color.copper.opacity(0.13), interactive: true))
                         .disabled(store.busy)
                 }
                 if selected == .sales {
@@ -598,14 +503,14 @@ struct MainTabs: View {
                         Label("Заказы", systemImage: "doc.text").font(.subheadline.weight(.semibold))
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }.buttonStyle(.plain).foregroundStyle(Color.copper)
-                        .background(Color.copper.opacity(0.12), in: RoundedRectangle(cornerRadius: 13))
+                        .vectoGlass(RoundedRectangle(cornerRadius: 13, style: .continuous), tint: Color.copper.opacity(0.13), interactive: true)
                     if canCreate(.sale) {
                         Button { bulkSale = true } label: {
                             Label("Продажа списком", systemImage: "cart.badge.plus")
                                 .font(.subheadline.weight(.semibold))
                                 .frame(maxWidth: .infinity, minHeight: 44)
                         }.buttonStyle(.plain).foregroundStyle(Color.copper)
-                            .background(Color.copper.opacity(0.12), in: RoundedRectangle(cornerRadius: 13))
+                            .vectoGlass(RoundedRectangle(cornerRadius: 13, style: .continuous), tint: Color.copper.opacity(0.13), interactive: true)
                             .disabled(store.busy)
                     }
                 }
@@ -624,14 +529,12 @@ struct MainTabs: View {
                                 .font(.footnote.bold()).padding(.vertical, 8)
                         }
                     }
-                    if selected != .overview && heightClass != .compact && !type.isAccessibilitySize {
+                    if selected != .overview && selected != .recipes && selected != .partners && heightClass != .compact && !type.isAccessibilitySize {
                         registerControls.padding(.horizontal, 16).padding(.vertical, 8)
-                            .background(.ultraThinMaterial)
-                            .overlay(alignment: .bottom) { Divider().opacity(0.35) }
                     }
                     ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 10) {
-                            if selected != .overview && (heightClass == .compact || type.isAccessibilitySize) { registerControls }
+                        LazyVStack(alignment: .leading, spacing: 12) {
+                            if selected != .overview && selected != .recipes && selected != .partners && (heightClass == .compact || type.isAccessibilitySize) { registerControls }
                             if selected == .overview { overview }
                             else {
                                 if selected != .recipes && selected != .partners {
@@ -657,16 +560,20 @@ struct MainTabs: View {
                     }.accessibilityLabel("Обзор склада")
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
-                    if store.busy { ProgressView() }
-                    Button { noticeSize = .height(366); notices = true } label: {
-                        Image(systemName: "bell")
-                            .overlay(alignment: .topTrailing) {
-                                if !store.stale && (data.attention.total > 0 || (store.unread ?? 0) > 0) {
-                                    Circle().fill(Color.copper).frame(width: 9, height: 9).offset(x: 2, y: -2)
-                                }
-                            }
-                    }.accessibilityLabel("Уведомления")
-                    Button("Мой профиль", systemImage: "person.crop.circle.fill") { profile = true }
+                    GlassCluster(spacing: 8) {
+                        HStack(spacing: 10) {
+                            if store.busy { ProgressView() }
+                            Button { noticeSize = .height(366); notices = true } label: {
+                                Image(systemName: "bell")
+                                    .overlay(alignment: .topTrailing) {
+                                        if !store.stale && (data.attention.total > 0 || (store.unread ?? 0) > 0) {
+                                            Circle().fill(Color.copper).frame(width: 9, height: 9).offset(x: 2, y: -2)
+                                        }
+                                    }
+                            }.accessibilityLabel("Уведомления")
+                            Button("Мой профиль", systemImage: "person.crop.circle.fill") { profile = true }
+                        }
+                    }
                 }
             }
             .sheet(isPresented: $actions, onDismiss: {
@@ -926,23 +833,7 @@ struct MainTabs: View {
     }
 
     @ViewBuilder private var overview: some View {
-        PageHeader(title: "Обзор склада", subtitle: "Текущая стоимость, остатки и дела склада")
-        Button { open(.materials) } label: {
-            Label("Открыть склад", systemImage: "building.2")
-                .font(.system(size: 16, weight: .medium))
-                .padding(.horizontal, 22).frame(minHeight: 50)
-                .background(.primary.opacity(0.1), in: Capsule())
-                .overlay(Capsule().strokeBorder(.primary.opacity(0.18)))
-        }.buttonStyle(.plain)
-        HStack {
-            Text(data.settings?.companyName ?? "VECTO").font(.headline)
-            Spacer(minLength: 6)
-            HStack(spacing: 5) {
-                Image(systemName: store.stale ? "wifi.slash" : "checkmark.circle.fill")
-                    .foregroundStyle(store.stale ? Color.copper : Color.stockOK)
-                Text(data.refreshed, style: .time).monospacedDigit()
-            }.font(.caption.weight(.medium)).foregroundStyle(.secondary)
-        }
+        overviewHeader
         SummaryToggle(expanded: $summaryOpen)
         if summaryOpen {
             if layout == 1 && tabs.contains(.materials) {
@@ -976,15 +867,64 @@ struct MainTabs: View {
             }
         }
         if layout != 2 && !data.pending.isEmpty {
-            HStack {
-                Text("Производство").font(.title3.bold())
-                Spacer()
-                Button("Все задания") { open(.production) }.font(.subheadline.weight(.medium))
-            }.padding(.top, 4)
-            ForEach(data.pending.prefix(2)) { row in productionCard(row) }
+            overviewPending
         }
         if layout != 2 && tabs.contains(.products) { tile(.products, "Готовая продукция", data.products?.count, .all) }
         if tabs.count == 1 { Text("Нет доступных разделов. Уточните доступ у администратора.").panel() }
+    }
+
+    private var overviewHeader: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Обзор склада")
+                .font(.largeTitle.bold())
+                .tracking(-0.6)
+            Text("Текущая стоимость, остатки и дела склада")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                companyStatusPill
+                Spacer(minLength: 8)
+                Button { open(.materials) } label: {
+                    Label("Склад", systemImage: "building.2")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 34)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Color.copper)
+                .vectoGlass(Capsule(), interactive: true)
+            }
+        }
+    }
+
+    private var companyStatusPill: some View {
+        HStack(spacing: 6) {
+            Text(data.settings?.companyName ?? "VECTO")
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+            Image(systemName: store.stale ? "wifi.slash" : "checkmark.circle.fill")
+                .foregroundStyle(store.stale ? Color.copper : Color.stockOK)
+            Text(data.refreshed, style: .time)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+        }
+        .font(.caption.weight(.medium))
+        .padding(.horizontal, 12)
+        .frame(minHeight: 34)
+        .vectoGlass(Capsule())
+    }
+
+    private var overviewPending: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Производство").font(.headline)
+                Spacer()
+                Button("Все задания") { open(.production) }.font(.subheadline.weight(.medium))
+            }
+            ProductionTable(items: Array(data.pending.prefix(4)),
+                            canRelease: data.access.allows("materials") && !store.busy && !store.stale,
+                            release: { job = $0 })
+        }
     }
 
     private var overviewKpis: some View {
@@ -1026,81 +966,116 @@ struct MainTabs: View {
                 Text(value).font(.system(size: 20, weight: .semibold).monospacedDigit()).foregroundStyle(warn ? VectoTheme.warning : Color.primary)
                     .minimumScaleFactor(0.7).lineLimit(1)
                 Text(note).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(2)
-            }.panel()
+            }.panel(15, interactive: true)
         }.buttonStyle(.plain)
     }
 
     private var attentionBoard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Требует внимания").font(.system(size: 17, weight: .semibold))
+            Text("Требует внимания").font(.headline)
+            VStack(spacing: 0) {
+                if tabs.contains(.materials) {
+                    workRow(.materials, "Нужно закупить", data.attention.shortages, data.attention.shortages > 0 ? VectoTheme.warning : .secondary)
+                }
+                if tabs.contains(.production) {
+                    workRow(.production, "Незавершённое производство", data.pending.count, .stockOK)
+                }
+                if tabs.contains(.purchases) {
+                    workRow(.purchases, "Ожидает приёмки", data.waiting.count, .copper)
+                }
+                if tabs.contains(.sales) {
+                    workRow(.sales, "Ожидает отгрузки", data.sales == nil ? nil : data.attention.shipments, .copper)
+                }
+            }
+            .padding(.horizontal, 12)
+            .panel(0)
+            Text("Быстрые действия").font(.headline)
+            GlassCluster(spacing: 8) {
+                HStack(spacing: 8) {
+                    if canCreate(.production) { quick("Производство") { creation = .production } }
+                    if canCreate(.purchase) { quick("Закупка") { creation = .purchase } }
+                    if canCreate(.sale) { quick("Продажа") { creation = .sale } }
+                }
+            }
             if tabs.contains(.materials) {
-                workRow(.materials, "Нужно закупить", data.attention.shortages, data.attention.shortages > 0 ? VectoTheme.warning : .secondary)
+                overviewLowStock
             }
-            if tabs.contains(.production) {
-                workRow(.production, "Незавершённое производство", data.pending.count, .stockOK)
-            }
-            if tabs.contains(.purchases) {
-                workRow(.purchases, "Ожидает приёмки", data.waiting.count, .copper)
-            }
-            if tabs.contains(.sales) {
-                workRow(.sales, "Ожидает отгрузки", data.sales == nil ? nil : data.attention.shipments, .copper)
-            }
-            Text("Быстрые действия").font(.system(size: 17, weight: .semibold)).padding(.top, 4)
-            HStack(spacing: 8) {
-                if canCreate(.production) { quick("Производство") { creation = .production } }
-                if canCreate(.purchase) { quick("Закупка") { creation = .purchase } }
-                if canCreate(.sale) { quick("Продажа") { creation = .sale } }
-            }
-            if tabs.contains(.materials) {
-                let low = data.stock.filter { $0.needsStock(data.minimum) }
-                Text("Низкие остатки").font(.system(size: 17, weight: .semibold)).padding(.top, 4)
-                if low.isEmpty {
-                    Label("Все остатки в норме", systemImage: "checkmark.circle").foregroundStyle(Color.stockOK)
-                } else {
-                    ForEach(low.prefix(4)) { row in
-                        Button { open(.materials, .open) } label: {
-                            HStack {
-                                Text(row.name).font(.subheadline.weight(.semibold))
-                                Spacer()
-                                Text("\(row.quantity.display) \(row.unit)").font(.caption.monospacedDigit())
-                                    .foregroundStyle(row.quantity <= 0 ? Color.red : VectoTheme.warning)
-                            }.frame(minHeight: 44)
-                        }.buttonStyle(.plain)
-                    }
+        }
+    }
+
+    private var overviewLowStock: some View {
+        let low = data.stock.filter { $0.needsStock(data.minimum) }
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Низкие остатки").font(.headline)
+                Spacer()
+                if !low.isEmpty {
                     Button("Открыть склад") { open(.materials, .open) }.font(.subheadline.weight(.medium))
                 }
             }
-        }.panel()
+            if low.isEmpty {
+                Label("Все остатки в норме", systemImage: "checkmark.circle")
+                    .foregroundStyle(Color.stockOK)
+                    .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    .panel(0)
+            } else {
+                VectoTable(
+                    columns: [
+                        VectoTableColumn(id: "name", title: "Материал", flexible: true),
+                        VectoTableColumn(id: "qty", title: "Остаток", alignment: .trailing, width: 108)
+                    ],
+                    items: Array(low.prefix(6)),
+                    onSelect: { _ in open(.materials, .open) }
+                ) { row, _ in
+                    HStack(spacing: 8) {
+                        TableNameCell(title: row.name, tone: row.quantity <= 0 ? Color.red : VectoTheme.warning)
+                        TableValueCell(text: "\(row.quantity.display) \(row.unit)",
+                                       tone: row.quantity <= 0 ? Color.red : VectoTheme.warning,
+                                       width: 108)
+                    }
+                }
+            }
+        }
     }
 
     private func quick(_ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Label(title, systemImage: "plus").font(.system(size: 13.5, weight: .medium))
                 .frame(maxWidth: .infinity, minHeight: 40)
-                .background(.primary.opacity(0.1), in: Capsule())
-        }.buttonStyle(.plain)
+        }
+        .buttonStyle(.plain)
+        .vectoGlass(Capsule(), interactive: true)
     }
 
     private var operationsBoard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Недавние операции").font(.system(size: 17, weight: .semibold))
-            let recent = recentOperations
-            if recent.isEmpty { Text("Операций пока нет").foregroundStyle(.secondary) }
-            ForEach(recent, id: \.id) { item in
-                Button { open(item.tab, item.open ? .open : .all) } label: {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(item.kind).font(.caption).foregroundStyle(.secondary)
-                            Text(item.name).font(.subheadline.weight(.semibold))
-                            Text(WarehouseDate.label(item.date)).font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Text(item.status).font(.caption.weight(.semibold))
-                            .foregroundStyle(item.open ? VectoTheme.warning : Color.stockOK)
-                    }.frame(minHeight: 56)
-                }.buttonStyle(.plain)
+        let recent = recentOperations
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("Недавние операции").font(.headline)
+            if recent.isEmpty {
+                Text("Операций пока нет").foregroundStyle(.secondary).panel()
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(recent, id: \.id) { item in
+                        Button { open(item.tab, item.open ? .open : .all) } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(item.kind).font(.caption).foregroundStyle(.secondary)
+                                    Text(item.name).font(.subheadline.weight(.semibold))
+                                    Text(WarehouseDate.label(item.date)).font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Text(item.status).font(.caption.weight(.semibold))
+                                    .foregroundStyle(item.open ? VectoTheme.warning : Color.stockOK)
+                            }
+                            .padding(.horizontal, 12)
+                            .frame(minHeight: 56)
+                        }.buttonStyle(.plain)
+                    }
+                }
+                .panel(0)
             }
-        }.panel()
+        }
     }
 
     private var recentOperations: [(id: String, kind: String, name: String, date: String, status: String, open: Bool, tab: SectionTab)] {
@@ -1118,25 +1093,33 @@ struct MainTabs: View {
     }
 
     private var stockBoard: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let preview = Array(data.stock.prefix(8))
+        let valuation = InventoryValuation(stock: data.stock, lots: data.stockLots, supplier: nil)
+        return VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Остатки на складе").font(.system(size: 17, weight: .semibold))
+                Text("Остатки на складе").font(.headline)
                 Spacer()
                 Button("Все позиции") { open(.materials) }.font(.subheadline)
             }
-            ForEach(data.stock.prefix(6)) { row in
-                HStack {
-                    Text(row.name).font(.subheadline.weight(.semibold))
-                    Spacer()
-                    Text("\(row.quantity.display) \(row.unit)").font(.caption.monospacedDigit())
-                }.frame(minHeight: 36)
+            VectoTable(
+                columns: [
+                    VectoTableColumn(id: "name", title: "Материал", flexible: true),
+                    VectoTableColumn(id: "qty", title: "Остаток", alignment: .trailing, width: 108)
+                ],
+                items: preview,
+                onSelect: { _ in open(.materials) }
+            ) { row, _ in
+                HStack(spacing: 8) {
+                    TableNameCell(title: row.name, tone: row.needsStock(data.minimum) ? VectoTheme.warning : Color.stockOK)
+                    TableValueCell(text: "\(row.quantity.display) \(row.unit)", width: 108)
+                }
             }
-            let valuation = InventoryValuation(stock: data.stock, lots: data.stockLots, supplier: nil)
             if let total = valuation.total {
-                Divider()
-                LabeledContent("Стоимость всех позиций", value: "\(total.display) \(data.currency)").font(.subheadline.weight(.semibold))
+                LabeledContent("Стоимость всех позиций", value: "\(total.display) \(data.currency)")
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 4)
             }
-        }.panel()
+        }
     }
 
     private func workRow(_ tab: SectionTab, _ label: String, _ count: Int?, _ hue: Color) -> some View {
@@ -1265,46 +1248,7 @@ struct MainTabs: View {
         } else if selected == .partners {
             PartnersBoard(data: data)
         } else if selected == .sales {
-            if let rows = data.sales {
-                let items = rows.filter { row in
-                    (filter == .all || row.shipped == (filter == .finished)) &&
-                    (matches(row.productName) || matches(customer(row)))
-                }
-                resultCount(items.count)
-                ForEach(items) { row in
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack(spacing: 12) {
-                            SectionGlyph(symbol: "arrow.up.right", hue: row.shipped ? .stockOK : .copper)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(row.productName).font(.headline)
-                                Text(customer(row)).font(.subheadline).foregroundStyle(.secondary)
-                            }
-                        }
-                        Divider()
-                        LabeledContent("\(row.quantity.display) \(row.unit ?? "")", value: money(row.price.map { $0 * row.quantity }))
-                            .font(.headline.monospacedDigit())
-                        Text(row.shipped ? "Отгружено · \(row.shippedDate.map(WarehouseDate.label) ?? "дата не указана")" :
-                                "К отгрузке · \(WarehouseDate.label(row.date))")
-                            .font(.subheadline).foregroundStyle(row.shipped ? Color.stockOK : Color.copper)
-                        if !row.shipped, let products = data.products {
-                            if let plan = try? ShipmentPlan(sale: row, products: products) {
-                                Button { shipment = plan } label: {
-                                    Label("Отгрузить", systemImage: "truck.box").frame(maxWidth: .infinity)
-                                }.vectoAction().controlSize(.large).disabled(store.busy)
-                            } else {
-                                Text("Проверьте остаток продукции, единицу и цену.").font(.footnote)
-                            }
-                        }
-                    }.panel()
-                    .cardSwipe(trailing: (!row.shipped && data.products != nil && (try? ShipmentPlan(sale: row, products: data.products ?? [])) != nil)
-                               ? [CardSwipeAction("Отгрузить", icon: "truck.box", run: {
-                                    if let products = data.products, let plan = try? ShipmentPlan(sale: row, products: products) {
-                                        shipment = plan
-                                    }
-                               })]
-                               : [])
-                }
-            } else { failedPage }
+            salesRegister
         }
     }
 
@@ -1329,35 +1273,35 @@ struct MainTabs: View {
     private var inventory: Bool { selected == .materials || selected == .products }
 
     private var registerControls: some View {
-        VStack(spacing: 9) {
-        HStack {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-            TextField(selected == .purchases ? "Материал или поставщик" : "Найти в разделе", text: $query)
-                .autocorrectionDisabled()
-                .submitLabel(.search)
-                .onSubmit { Keyboard.dismiss() }
-            if !query.isEmpty {
-                Button("Очистить", systemImage: "xmark.circle.fill") { query = "" }.labelStyle(.iconOnly)
+        GlassCluster(spacing: 8) {
+            VStack(spacing: 9) {
+                SearchCapsule(prompt: selected == .purchases ? "Материал или поставщик" : "Найти в разделе", text: $query)
+                HStack(spacing: 8) {
+                    if selected != .partners && selected != .recipes {
+                        SegmentedTrack(options: filterOptions, value: $filter)
+                    }
+                    ViewModeToggle()
+                }
             }
-        }.padding(.horizontal, 14).frame(minHeight: 46)
-            .modifier(ControlGlass(shape: Capsule()))
-        if selected != .partners && selected != .recipes {
-        Picker("Статус", selection: $filter) {
-            Text("Все").tag(Filter.all)
-            if inventory {
-                Text(selected == .materials && data.minimum != nil ? "Мало или нет" : "Нет в наличии").tag(Filter.open)
-                Text("В наличии").tag(Filter.finished)
-            } else if selected == .sales {
-                Text("К отгрузке").tag(Filter.open)
-                Text("Отгружено").tag(Filter.finished)
-            } else {
-                Text(selected == .purchases ? "В пути" : "В работе").tag(Filter.open)
-                Text(selected == .purchases ? "Принято" : "Готово").tag(Filter.finished)
-            }
-        }.pickerStyle(.segmented)
-        }
         }
     }
+
+    private var filterOptions: [(Filter, String)] {
+        var options: [(Filter, String)] = [(.all, "Все")]
+        if inventory {
+            options.append((.open, selected == .materials && data.minimum != nil ? "Мало или нет" : "Нет в наличии"))
+            options.append((.finished, "В наличии"))
+        } else if selected == .sales {
+            options.append((.open, "К отгрузке"))
+            options.append((.finished, "Отгружено"))
+        } else {
+            options.append((.open, selected == .purchases ? "В пути" : "В работе"))
+            options.append((.finished, selected == .purchases ? "Принято" : "Готово"))
+        }
+        return options
+    }
+
+    private var showingTable: Bool { (VectoViewMode(rawValue: viewMode) ?? .table) == .table }
 
     @ViewBuilder private var register: some View {
         if selected == .sales {
@@ -1376,7 +1320,15 @@ struct MainTabs: View {
                 let items = rows.filter { matches($0.name) && (filter == .all ||
                     (filter == .open ? $0.needsStock(threshold) : $0.quantity > 0)) }
                 resultCount(items.count)
-                ForEach(items) { row in materialCard(row, threshold) }
+                if !items.isEmpty {
+                    if showingTable {
+                        StockTable(items: items, data: data, product: selected == .products,
+                                   canEdit: { row in !store.stale && !store.busy && row.revision?.isEmpty == false },
+                                   open: { editing = $0 })
+                    } else {
+                        ForEach(items) { row in materialCard(row, threshold) }
+                    }
+                }
             } else {
                 Text("Не удалось загрузить продукцию. Потяните вниз для обновления.").panel()
             }
@@ -1386,7 +1338,13 @@ struct MainTabs: View {
                     (matches(row.materialName) || matches(data.supplier(row)))
             }
             resultCount(orders.count)
-            ForEach(orders) { row in purchaseCard(row) }
+            if !orders.isEmpty {
+                if showingTable {
+                    purchaseTable(orders)
+                } else {
+                    ForEach(orders) { row in purchaseCard(row) }
+                }
+            }
         case .production:
             let overdue = data.pending.filter { WarehouseDate.eventDay($0.date) < WarehouseDate.key(Date()) }.count
             if overdue > 0 {
@@ -1398,7 +1356,15 @@ struct MainTabs: View {
             let items = query.isEmpty && filter == .all ? data.production : data.production.filter { matches($0.name) && (filter == .all ||
                 $0.status == (filter == .open ? "pending" : "completed")) }
             resultCount(items.count)
-            ForEach(items) { row in productionCard(row) }
+            if !items.isEmpty {
+                if showingTable {
+                    ProductionTable(items: items,
+                                    canRelease: data.access.allows("materials") && !store.busy && !store.stale,
+                                    release: { job = $0 })
+                } else {
+                    ForEach(items) { row in productionCard(row) }
+                }
+            }
         case .recipes, .sales, .partners: otherPages
         case .overview: EmptyView()
         }
@@ -1468,6 +1434,118 @@ struct MainTabs: View {
         .cardSwipe(trailing: row.canReceive && !store.busy && !store.stale
                    ? [CardSwipeAction("Принять", icon: "checkmark", run: { order = row })]
                    : [])
+    }
+
+    @ViewBuilder private var salesRegister: some View {
+        if let rows = data.sales {
+            let items = rows.filter { row in
+                (filter == .all || row.shipped == (filter == .finished)) &&
+                (matches(row.productName) || matches(customer(row)))
+            }
+            resultCount(items.count)
+            if !items.isEmpty {
+                if showingTable {
+                    saleTable(items)
+                } else {
+                    ForEach(items) { row in saleCard(row) }
+                }
+            }
+        } else { failedPage }
+    }
+
+    private func saleCard(_ row: Sale) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                SectionGlyph(symbol: "arrow.up.right", hue: row.shipped ? .stockOK : .copper)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(row.productName).font(.headline)
+                    Text(customer(row)).font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+            Divider()
+            LabeledContent("\(row.quantity.display) \(row.unit ?? "")", value: money(row.price.map { $0 * row.quantity }))
+                .font(.headline.monospacedDigit())
+            Text(row.shipped ? "Отгружено · \(row.shippedDate.map(WarehouseDate.label) ?? "дата не указана")" :
+                    "К отгрузке · \(WarehouseDate.label(row.date))")
+                .font(.subheadline).foregroundStyle(row.shipped ? Color.stockOK : Color.copper)
+            if !row.shipped, let products = data.products {
+                if let plan = try? ShipmentPlan(sale: row, products: products) {
+                    Button { shipment = plan } label: {
+                        Label("Отгрузить", systemImage: "truck.box").frame(maxWidth: .infinity)
+                    }.vectoAction().controlSize(.large).disabled(store.busy)
+                } else {
+                    Text("Проверьте остаток продукции, единицу и цену.").font(.footnote)
+                }
+            }
+        }.panel()
+        .cardSwipe(trailing: saleSwipe(row))
+    }
+
+    private func saleSwipe(_ row: Sale) -> [CardSwipeAction] {
+        guard !row.shipped, let products = data.products, (try? ShipmentPlan(sale: row, products: products)) != nil else { return [] }
+        return [CardSwipeAction("Отгрузить", icon: "truck.box", run: {
+            if let plan = try? ShipmentPlan(sale: row, products: products) { shipment = plan }
+        })]
+    }
+
+    private func purchaseTable(_ orders: [Purchase]) -> some View {
+        VectoTable(
+            columns: [
+                VectoTableColumn(id: "name", title: "Материал / Дата", flexible: true),
+                VectoTableColumn(id: "qty", title: "Кол-во", alignment: .trailing, width: 72),
+                VectoTableColumn(id: "sum", title: "Сумма", alignment: .trailing, width: 78),
+                VectoTableColumn(id: "status", title: "Статус", alignment: .trailing, width: 70)
+            ],
+            items: orders,
+            onSelect: { row in if row.canReceive && !store.busy && !store.stale { order = row } },
+            trailingSwipe: { row in
+                row.canReceive && !store.busy && !store.stale
+                    ? [CardSwipeAction("Принять", icon: "checkmark", run: { order = row })]
+                    : []
+            }
+        ) { row, _ in
+            HStack(spacing: 8) {
+                TableNameCell(title: row.materialName,
+                              subtitle: "\(data.supplier(row)) · \(WarehouseDate.label(row.date))",
+                              tone: row.received ? Color.stockOK : Color.copper)
+                TableValueCell(text: row.quantity.display, width: 72)
+                TableValueCell(text: money(row.amount), width: 78)
+                TableValueCell(text: row.received ? "Принято" : "В пути",
+                               mono: false,
+                               tone: row.received ? Color.stockOK : Color.copper,
+                               width: 70)
+            }
+        }
+    }
+
+    private func saleTable(_ items: [Sale]) -> some View {
+        VectoTable(
+            columns: [
+                VectoTableColumn(id: "name", title: "Товар / Дата", flexible: true),
+                VectoTableColumn(id: "qty", title: "Кол-во", alignment: .trailing, width: 68),
+                VectoTableColumn(id: "sum", title: "Сумма", alignment: .trailing, width: 78),
+                VectoTableColumn(id: "status", title: "Статус", alignment: .trailing, width: 78)
+            ],
+            items: items,
+            onSelect: { row in
+                if !row.shipped, let products = data.products, let plan = try? ShipmentPlan(sale: row, products: products) {
+                    shipment = plan
+                }
+            },
+            trailingSwipe: { saleSwipe($0) }
+        ) { row, _ in
+            HStack(spacing: 8) {
+                TableNameCell(title: row.productName,
+                              subtitle: "\(customer(row)) · \(WarehouseDate.label(row.shippedDate ?? row.date))",
+                              tone: row.shipped ? Color.stockOK : Color.copper)
+                TableValueCell(text: row.quantity.display, width: 68)
+                TableValueCell(text: money(row.price.map { $0 * row.quantity }), width: 78)
+                TableValueCell(text: row.shipped ? "Отгружено" : "К отгрузке",
+                               mono: false,
+                               tone: row.shipped ? Color.stockOK : Color.copper,
+                               width: 78)
+            }
+        }
     }
 }
 

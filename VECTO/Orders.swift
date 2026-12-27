@@ -18,6 +18,7 @@ struct CustomerOrders: View {
     @State private var confirmation: Change?
     @State private var working = false
     @State private var message = ""
+    @AppStorage("vecto.viewMode") private var viewMode = VectoViewMode.table.rawValue
 
     private struct Change: Identifiable {
         let id = UUID()
@@ -49,7 +50,12 @@ struct CustomerOrders: View {
                         composing = true
                     }
                 }
-                SearchCapsule(prompt: "Покупатель, номер или товар", text: $query)
+                GlassCluster(spacing: 8) {
+                    HStack(spacing: 8) {
+                        SearchCapsule(prompt: "Покупатель, номер или товар", text: $query)
+                        ViewModeToggle()
+                    }
+                }
                 if !readError.isEmpty || store.stale {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(store.stale ? "Нет связи со складом. Данные могут быть устаревшими." : readError)
@@ -68,15 +74,27 @@ struct CustomerOrders: View {
                 else if visible.isEmpty && readError.isEmpty {
                     EmptyGlass(icon: "doc.text", title: "Заказов нет", text: query.isEmpty ? "Создайте первый заказ покупателя." : "Ничего не найдено.")
                 }
-                ForEach(visible) { order in
-                    VStack(alignment: .leading, spacing: 10) {
-                        Button {
-                            selected = selected == order.id ? nil : order.id
-                            payment = ""
-                        } label: { summary(order) }.buttonStyle(.plain)
-                        if selected == order.id { details(order) }
-                    }.panel()
-                    .cardSwipe(trailing: orderSwipe(order))
+                if !visible.isEmpty {
+                    if (VectoViewMode(rawValue: viewMode) ?? .table) == .table {
+                        orderTable
+                        if let selected, let order = visible.first(where: { $0.id == selected }) {
+                            VStack(alignment: .leading, spacing: 10) {
+                                summary(order)
+                                details(order)
+                            }.panel()
+                        }
+                    } else {
+                        ForEach(visible) { order in
+                            VStack(alignment: .leading, spacing: 10) {
+                                Button {
+                                    selected = selected == order.id ? nil : order.id
+                                    payment = ""
+                                } label: { summary(order) }.buttonStyle(.plain)
+                                if selected == order.id { details(order) }
+                            }.panel()
+                            .cardSwipe(trailing: orderSwipe(order))
+                        }
+                    }
                 }
             }.padding(16)
         }
@@ -160,6 +178,34 @@ struct CustomerOrders: View {
         working = false
         await reload()
         await store.reconcile()
+    }
+
+    private var orderTable: some View {
+        VectoTable(
+            columns: [
+                VectoTableColumn(id: "name", title: "№ / Клиент", flexible: true),
+                VectoTableColumn(id: "sum", title: "Сумма", alignment: .trailing, width: 72),
+                VectoTableColumn(id: "due", title: "Долг", alignment: .trailing, width: 64),
+                VectoTableColumn(id: "status", title: "Статус", alignment: .trailing, width: 78)
+            ],
+            items: visible,
+            onSelect: { order in
+                selected = selected == order.id ? nil : order.id
+                payment = ""
+            },
+            trailingSwipe: { orderSwipe($0) }
+        ) { order, _ in
+            HStack(spacing: 8) {
+                TableNameCell(title: order.number, subtitle: buyer(order),
+                              tone: order.overdue == true ? VectoTheme.danger : Color.copper)
+                TableValueCell(text: order.total.display, width: 72)
+                TableValueCell(text: order.due.display, tone: order.due > 0 ? VectoTheme.warning : Color.stockOK, width: 64)
+                TableValueCell(text: order.overdue == true ? "Просрочен" : order.stage,
+                               mono: false,
+                               tone: order.overdue == true ? VectoTheme.danger : Color.copper,
+                               width: 78)
+            }
+        }
     }
 
     private func summary(_ order: CustomerOrder) -> some View {

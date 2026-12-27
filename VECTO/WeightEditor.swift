@@ -4,28 +4,25 @@ struct WeightPill: View {
     let quantity: Decimal
     let unit: String
     var editable = true
+    var compact = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 6) {
-                Text("\(quantity.display) \(unit)")
+            HStack(spacing: compact ? 3 : 6) {
+                Text(compact ? quantity.display : "\(quantity.display) \(unit)")
                     .font(.subheadline.weight(.semibold).monospacedDigit())
                     .lineLimit(1)
-                    .minimumScaleFactor(0.75)
+                    .minimumScaleFactor(0.7)
                 if editable {
                     Image(systemName: "pencil")
                         .font(.caption2.weight(.bold))
                         .foregroundStyle(Color.copper)
                 }
             }
-            .padding(.horizontal, 12)
-            .frame(minHeight: 36)
-            .background {
-                GlassFill(capsule: true, tint: Color.copper)
-            }
-            .overlay(GlassRim(capsule: true))
-            .clipShape(Capsule())
+            .padding(.horizontal, compact ? 8 : 12)
+            .frame(minHeight: compact ? 32 : 36)
+            .vectoGlass(Capsule(), tint: Color.copper.opacity(0.18), interactive: true)
         }
         .buttonStyle(.plain)
         .disabled(!editable)
@@ -87,8 +84,7 @@ struct QuickWeightEditor: View {
                             .focused($focused)
                             .submitLabel(.done)
                             .padding(14)
-                            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                            .overlay(GlassRim(cornerRadius: 16))
+                            .vectoGlass(RoundedRectangle(cornerRadius: 16, style: .continuous), interactive: true)
                     }
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
                         ForEach(QuickWeightDraft.steps(for: row.unit), id: \.self) { step in
