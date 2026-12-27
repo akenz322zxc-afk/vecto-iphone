@@ -79,14 +79,14 @@ struct CustomerOrders: View {
                         Text(store.stale ? "Нет связи со складом. Данные могут быть устаревшими." : readError)
                         Button("Повторить") { Task { await store.reconcile(); await reload() } }
                             .font(.subheadline.weight(.semibold)).foregroundStyle(Color.copper)
-                    }.panel()
+                    }.solidCard(padding: 15)
                 }
                 if storageError {
-                    Text("Не удалось прочитать неподтверждённый заказ. Проверьте доступ к данным на iPhone.").panel()
+                    Text("Не удалось прочитать неподтверждённый заказ. Проверьте доступ к данным на iPhone.").solidCard(padding: 15)
                 } else if let pending {
-                    recovery(pending).panel()
+                    recovery(pending).solidCard(padding: 15)
                 } else if canCreate && store.draftKey == nil {
-                    Button("Проверить соединение со складом") { Task { await store.reconcile() } }.panel()
+                    Button("Проверить соединение со складом") { Task { await store.reconcile() } }.solidCard(padding: 15)
                 }
                 if rows.isEmpty && loading { LoadingGlass(text: "Загружаем заказы") }
                 else if visible.isEmpty && readError.isEmpty {

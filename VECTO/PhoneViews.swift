@@ -64,7 +64,7 @@ struct InventorySummary: View {
                 Divider().frame(height: 32)
                 Button(action: shortage) { stat("Нет запаса", String(stock.empty), stock.empty > 0 ? .red : .secondary) }
             }
-        }.buttonStyle(.plain).panel()
+        }.buttonStyle(.plain).solidCard(padding: 15)
     }
     private func stockRing(_ ratio: Double) -> some View {
         let percent = Int((ratio * 100).rounded())
@@ -547,7 +547,7 @@ struct StockRegisterCard: View {
         )
         .sensoryFeedback(.success, trigger: saved) { _, newValue in newValue }
         .sheet(isPresented: $weighing) {
-            InlineStockEditor(current: row, items: siblings.isEmpty ? [row] : siblings, product: product, data: data)
+            InlineStockEditor(current: row, items: siblings.isEmpty ? (product ? (data.products ?? [row]) : data.stock) : siblings, product: product, data: data)
         }
         .task(id: saved) {
             guard saved else { return }

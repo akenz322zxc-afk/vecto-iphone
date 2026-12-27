@@ -479,17 +479,22 @@ enum SyncPolicy {
 }
 
 enum WarehouseDate {
+    private static var formatterCache: [String: DateFormatter] = [:]
+
     static func formatter(_ pattern: String) -> DateFormatter {
+        if let cached = formatterCache[pattern] { return cached }
         let value = DateFormatter()
         value.locale = Locale(identifier: "ru_RU")
         value.calendar = Calendar(identifier: .gregorian)
         value.timeZone = TimeZone(identifier: "Asia/Tashkent")
         value.dateFormat = pattern
+        formatterCache[pattern] = value
         return value
     }
     private static let dayKey = formatter("yyyy-MM-dd")
     private static let dateLabel = formatter("d MMM yyyy")
     private static let timeLabel = formatter("d MMM · HH:mm")
+    private static let clockLabel = formatter("HH:mm")
     private static let basic = ISO8601DateFormatter()
     private static let fractional: ISO8601DateFormatter = {
         let f = ISO8601DateFormatter()
@@ -498,7 +503,7 @@ enum WarehouseDate {
     }()
     static func key(_ date: Date) -> String { dayKey.string(from: date) }
 
-    static func clock(_ date: Date) -> String { formatter("HH:mm").string(from: date) }
+    static func clock(_ date: Date) -> String { clockLabel.string(from: date) }
 
     static func instant(_ source: String) -> Date? {
         guard source.count > 10 else { return nil }
@@ -605,6 +610,11 @@ extension Decimal {
     private static let unitPriceFormatter = displayFormatter(min: 2, max: 2, decimalSeparator: ".")
     private static let unitPriceFineFormatter = displayFormatter(min: 0, max: 3, decimalSeparator: ".")
     private static let percentFormatter = displayFormatter(min: 0, max: 1)
+    private static let unsignedInput = try! NSRegularExpression(pattern: #"^[0-9]{1,15}(\.[0-9]{1,6})?$"#)
+
+    private static func matches(_ text: String, _ regex: NSRegularExpression) -> Bool {
+        regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
+    }
 
     private func formatted(_ formatter: NumberFormatter) -> String {
         let value = NSDecimalNumber(decimal: self)
@@ -687,7 +697,7 @@ extension Decimal {
             .replacingOccurrences(of: " ", with: "")
             .replacingOccurrences(of: "\u{00a0}", with: "")
             .replacingOccurrences(of: ",", with: ".")
-        guard normalized.range(of: #"^[0-9]{1,15}(\.[0-9]{1,6})?$"#, options: .regularExpression) != nil else { return nil }
+        guard Self.matches(normalized, Self.unsignedInput) else { return nil }
         guard let value = Decimal(string: normalized, locale: Locale(identifier: "en_US_POSIX")), !value.isNaN, value >= 0 else { return nil }
         return value
     }
@@ -1724,6 +1734,12 @@ struct QuickWeightDraft {
         return StockCorrection(row: original, product: product, quantity: target.fieldText, amount: "")
     }
 
+    private static let signedInputPattern = try! NSRegularExpression(pattern: #"^-?[0-9]{1,15}(\.[0-9]{1,6})?$"#)
+
+    private static func matches(_ text: String, _ regex: NSRegularExpression) -> Bool {
+        regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
+    }
+
     static let quickAdjustments: [Decimal] = [-10, -1, 1, 10]
 
     static func steps(for unit: String) -> [Decimal] {
@@ -1744,7 +1760,7 @@ struct QuickWeightDraft {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: ",", with: ".")
             .replacingOccurrences(of: "−", with: "-")
-        guard trimmed.range(of: #"^-?[0-9]{1,15}(\.[0-9]{1,6})?$"#, options: .regularExpression) != nil else { return nil }
+        guard Self.matches(trimmed, Self.signedInputPattern) else { return nil }
         return Decimal(string: trimmed, locale: Locale(identifier: "en_US_POSIX"))
     }
 }

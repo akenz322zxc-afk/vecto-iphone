@@ -208,7 +208,7 @@ struct EmbeddedCardChrome: ViewModifier {
     let embedded: Bool
     func body(content: Content) -> some View {
         if embedded { content }
-        else { content.panel() }
+        else { content.padding(15).solidCard() }
     }
 }
 
@@ -221,20 +221,23 @@ struct SolidCardChrome: ViewModifier {
         content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.white)
+            .background(Color.white, in: shape)
             .clipShape(shape)
             .overlay(
-                shape.strokeBorder(VectoTheme.cardLine, lineWidth: 1)
+                shape.strokeBorder(Color.black.opacity(0.06), lineWidth: 1)
                     .allowsHitTesting(false)
             )
-            .shadow(color: Color.black.opacity(0.04), radius: 10, y: 3)
     }
 }
 
 struct DockPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .opacity(configuration.isPressed ? 0.55 : 1)
+            .opacity(configuration.isPressed ? 0.72 : 1)
+            .background {
+                Capsule()
+                    .fill(Color.black.opacity(configuration.isPressed ? 0.06 : 0))
+            }
     }
 }
 
@@ -416,7 +419,9 @@ private struct ActionPillChrome: ViewModifier {
         if filled || !enabled {
             content
         } else {
-            content.vectoGlass(Capsule(), interactive: true)
+            content
+                .background(VectoTheme.stone, in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.black.opacity(0.06), lineWidth: 1))
         }
     }
 }
@@ -474,7 +479,8 @@ struct SegmentedTrack<Value: Hashable>: View {
         }
         .padding(3)
         .frame(minHeight: 40)
-        .vectoGlass(Capsule(), interactive: true)
+        .background(VectoTheme.stone, in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.black.opacity(0.06), lineWidth: 1))
         .animation(.snappy(duration: 0.24), value: value)
     }
 }
@@ -499,7 +505,8 @@ struct FilterChip: View {
                 }
         }
         .buttonStyle(.plain)
-        .vectoGlass(Capsule(), interactive: true)
+        .background(VectoTheme.stone, in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.black.opacity(0.06), lineWidth: 1))
     }
 }
 
@@ -608,7 +615,8 @@ struct SearchCapsule: View {
         }
         .padding(.horizontal, 14)
         .frame(height: 40)
-        .vectoGlass(Capsule(), interactive: true)
+        .background(VectoTheme.stone, in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.black.opacity(0.06), lineWidth: 1))
     }
 }
 
@@ -758,6 +766,6 @@ struct LoadingGlass: View {
             Text(text).font(.subheadline).foregroundStyle(VectoTheme.mute)
         }
         .frame(maxWidth: .infinity, minHeight: 72)
-        .panel()
+        .solidCard(padding: 15)
     }
 }
