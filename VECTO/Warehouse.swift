@@ -59,6 +59,47 @@ struct Access: Decodable {
     }
 }
 
+enum FaceIDLockTimeout: Int, CaseIterable, Identifiable {
+    case thirtySeconds = 30
+    case oneMinute = 60
+    case fiveMinutes = 300
+
+    static let storageKey = "vecto.faceid.timeout"
+    static let fallback = FaceIDLockTimeout.fiveMinutes
+
+    var id: Int { rawValue }
+    var interval: TimeInterval { TimeInterval(rawValue) }
+
+    var title: String {
+        switch self {
+        case .thirtySeconds: "30 сек"
+        case .oneMinute: "1 мин"
+        case .fiveMinutes: "5 мин"
+        }
+    }
+
+    var lockFootnote: String {
+        switch self {
+        case .thirtySeconds: "Склад закрывается после 30 секунд в фоне."
+        case .oneMinute: "Склад закрывается после 1 минуты в фоне."
+        case .fiveMinutes: "Склад закрывается после 5 минут в фоне."
+        }
+    }
+
+    static func resolved(_ stored: Int?) -> FaceIDLockTimeout {
+        guard let stored, let value = FaceIDLockTimeout(rawValue: stored) else { return fallback }
+        return value
+    }
+
+    static func stored(in defaults: UserDefaults = .standard) -> FaceIDLockTimeout {
+        resolved(defaults.object(forKey: storageKey) as? Int)
+    }
+
+    static func seconds(in defaults: UserDefaults = .standard) -> TimeInterval {
+        stored(in: defaults).interval
+    }
+}
+
 struct SettingsSummary: Decodable {
     let companyName: String?
     let currency: String?

@@ -409,6 +409,7 @@ struct MainTabs: View {
     @State private var summaryOpen = true
     @State private var produceRecipe: Recipe?
     @AppStorage(Workspace.faceIDKey) private var faceID = false
+    @AppStorage(Workspace.faceIDTimeoutKey) private var faceIDTimeout = FaceIDLockTimeout.fiveMinutes.rawValue
     @AppStorage("vecto.board") private var layout = 0
     @AppStorage("vecto.viewMode") private var viewMode = VectoViewMode.table.rawValue
     @Environment(\.dynamicTypeSize) private var type
@@ -863,7 +864,8 @@ struct MainTabs: View {
                     Text("Компактный").tag(2)
                 }
                 Toggle("Face ID", isOn: $faceID)
-                Text(faceID ? "Склад закрывается после 5 минут в фоне. Face ID не спрашивается при каждом открытии." : "Сеанс открывается сразу. Face ID можно включить здесь.")
+                FaceIDTimeoutPicker(seconds: $faceIDTimeout, enabled: faceID)
+                Text(faceID ? "\(FaceIDLockTimeout.resolved(faceIDTimeout).lockFootnote) Face ID не спрашивается при каждом открытии." : "Сеанс открывается сразу. Face ID можно включить здесь.")
                     .font(.footnote).foregroundStyle(.secondary)
                 LabeledContent("Версия", value: (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—") + " (" + (Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "—") + ")")
             }
