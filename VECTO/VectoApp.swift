@@ -302,6 +302,11 @@ private enum DockInk {
     static let active = Color(red: 17 / 255, green: 17 / 255, blue: 17 / 255) // #111111
     static let idle = Color(red: 74 / 255, green: 69 / 255, blue: 63 / 255) // #4A453F
     static let pill = Color.black.opacity(0.085)
+    static let pillStroke = LinearGradient(
+        colors: [Color.white.opacity(0.70), Color.white.opacity(0.16)],
+        startPoint: .top,
+        endPoint: .bottom
+    )
 }
 
 private struct DockCapsuleGlass: ViewModifier {
@@ -340,85 +345,12 @@ private struct DockCapsuleGlass: ViewModifier {
     }
 }
 
-private struct WarehouseDock: View {
-    let tabs: [SectionTab]
-    let selected: SectionTab
-    let purchases: Int
-    let jobs: Int
-    let offersActions: Bool
-    let menuActive: Bool
-    let choose: (SectionTab) -> Void
-    let create: () -> Void
-    let more: () -> Void
-    @Namespace private var tabSelection
-    @Environment(\.accessibilityReduceMotion) private var reduced
-    @Environment(\.dynamicTypeSize) private var type
-    @GestureState private var touch: CGFloat?
-
-    private let dockHeight: CGFloat = 58
-    private var slide: Animation { .spring(response: 0.32, dampingFraction: 0.82) }
-
+private struct DockSelectionPill: View {
     var body: some View {
-        GlassCluster(spacing: 10) { controls }
-        .buttonStyle(.plain)
-        .compositingGroup()
-        .frame(maxWidth: 540)
-        .padding(.horizontal, 16).padding(.vertical, 6)
-        .animation(reduced ? nil : slide, value: selected)
-        .animation(reduced ? nil : slide, value: menuActive)
-    }
-
-    private var controls: some View {
-        HStack(spacing: 10) {
-            GeometryReader { frame in
-                let width = frame.size.width / CGFloat(max(tabs.count, 1))
-                let index = tabs.firstIndex(of: selected)
-                let x = min(max(width / 2, touch ?? (CGFloat(index ?? 0) + 0.5) * width), frame.size.width - width / 2)
-                ZStack(alignment: .leading) {
-                    if touch != nil && !menuActive {
-                        selectionPill
-                            .frame(width: max(width - 6, 0), height: dockHeight - 8)
-                            .allowsHitTesting(false)
-                            .offset(x: x - width / 2 + 3)
-                    }
-                    HStack(spacing: 0) {
-                        ForEach(tabs, id: \.self) { tab in
-                            item(tab, width: width)
-                        }
-                    }
-                }
-                .coordinateSpace(name: "tabs")
-                .simultaneousGesture(DragGesture(minimumDistance: 8, coordinateSpace: .named("tabs"))
-                    .updating($touch) { event, value, _ in
-                        if !reduced && abs(event.translation.width) > abs(event.translation.height) { value = event.location.x }
-                    }
-                    .onEnded { event in
-                        guard width > 0, abs(event.translation.width) > abs(event.translation.height),
-                              abs(event.translation.height) < 48 else { return }
-                        let target = min(tabs.count - 1, max(0, Int(event.location.x / width)))
-                        if tabs[target] != selected { choose(tabs[target]) }
-                    })
-            }
-            .frame(height: dockHeight)
-            .padding(.horizontal, 4)
-            .modifier(DockCapsuleGlass())
-
-            actionPill
-        }
-    }
-
-    private var selectionPill: some View {
         Capsule()
             .fill(DockInk.pill)
             .overlay {
-                Capsule().strokeBorder(
-                    LinearGradient(
-                        colors: [Color.white.opacity(0.70), Color.white.opacity(0.16)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    ),
-                    lineWidth: 0.6
-                )
+                Capsule().strokeBorder(DockInk.pillStroke, lineWidth: 0.6)
             }
             .overlay(alignment: .top) {
                 Capsule()
@@ -428,8 +360,143 @@ private struct WarehouseDock: View {
                     .padding(.top, 1.5)
             }
     }
+}
 
-    private var actionPill: some View {
+private struct DockTabButton: View {
+    let tab: SectionTab
+    let width: CGFloat
+    let count: Int
+    let active: Bool
+    let sliding: Bool
+    let choose: () -> Void
+    let tabSelection: Namespace.ID
+    @Environment(\.dynamicTypeSize) private var type
+
+    var body: some View {
+        Button(action: choose) {
+            VStack(spacing: 2) {
+                Image(systemName: active ? tab.filledIcon : tab.icon)
+                    .font(.system(size: 18, weight: active ? .semibold : .medium))
+                    .frame(height: 20)
+                    .overlay(alignment: .topTrailing) { badge }
+                if width >= 50 && !type.isAccessibilitySize {
+                    Text(tab == .production ? "Выпуск" : tab.rawValue)
+                        .font(.system(size: 10, weight: .medium))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+            }
+            .foregroundStyle(active ? DockInk.active : DockInk.idle)
+            .frame(width: width, height: 58)
+            .background { selection }
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel(tab.rawValue)
+        .accessibilityValue(count > 0 ? String(count) : "")
+        .accessibilityAddTraits(active ? .isSelected : [])
+    }
+
+    @ViewBuilder private var badge: some View {
+        if count > 0 {
+            Text(count > 99 ? "99+" : String(count))
+                .font(.system(size: 9, weight: .bold).monospacedDigit())
+                .foregroundStyle(.white)
+                .padding(.horizontal, 4)
+                .frame(minWidth: 16, minHeight: 16)
+                .background(DockInk.active, in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.9), lineWidth: 1))
+                .fixedSize()
+                .offset(x: 11, y: -7)
+        }
+    }
+
+    @ViewBuilder private var selection: some View {
+        if active && !sliding {
+            DockSelectionPill()
+                .padding(.horizontal, 3)
+                .padding(.vertical, 4)
+                .matchedGeometryEffect(id: "dockTab", in: tabSelection)
+        }
+    }
+}
+
+private struct DockTabBar: View {
+    let tabs: [SectionTab]
+    let selected: SectionTab
+    let purchases: Int
+    let jobs: Int
+    let menuActive: Bool
+    let choose: (SectionTab) -> Void
+    let tabSelection: Namespace.ID
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @GestureState private var touch: CGFloat?
+
+    var body: some View {
+        GeometryReader { frame in
+            let width = frame.size.width / CGFloat(max(tabs.count, 1))
+            ZStack(alignment: .leading) {
+                dragPill(width: width, frameWidth: frame.size.width)
+                HStack(spacing: 0) {
+                    ForEach(tabs, id: \.self) { tab in
+                        DockTabButton(
+                            tab: tab,
+                            width: width,
+                            count: badge(for: tab),
+                            active: tab == selected && !menuActive,
+                            sliding: touch != nil,
+                            choose: { if touch == nil { choose(tab) } },
+                            tabSelection: tabSelection
+                        )
+                    }
+                }
+            }
+            .coordinateSpace(name: "tabs")
+            .simultaneousGesture(drag(width: width))
+        }
+        .frame(height: 58)
+        .padding(.horizontal, 4)
+        .modifier(DockCapsuleGlass())
+    }
+
+    @ViewBuilder private func dragPill(width: CGFloat, frameWidth: CGFloat) -> some View {
+        if let touch, !menuActive {
+            let x = min(max(width / 2, touch), frameWidth - width / 2)
+            DockSelectionPill()
+                .frame(width: max(width - 6, 0), height: 50)
+                .allowsHitTesting(false)
+                .offset(x: x - width / 2 + 3)
+        }
+    }
+
+    private func drag(width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 8, coordinateSpace: .named("tabs"))
+            .updating($touch) { event, value, _ in
+                if !reduced && abs(event.translation.width) > abs(event.translation.height) {
+                    value = event.location.x
+                }
+            }
+            .onEnded { event in
+                guard width > 0, abs(event.translation.width) > abs(event.translation.height),
+                      abs(event.translation.height) < 48 else { return }
+                let target = min(tabs.count - 1, max(0, Int(event.location.x / width)))
+                if tabs[target] != selected { choose(tabs[target]) }
+            }
+    }
+
+    private func badge(for tab: SectionTab) -> Int {
+        if tab == .purchases { return purchases }
+        if tab == .production { return jobs }
+        return 0
+    }
+}
+
+private struct DockActionPill: View {
+    let offersActions: Bool
+    let menuActive: Bool
+    let create: () -> Void
+    let more: () -> Void
+
+    var body: some View {
         HStack(spacing: 0) {
             if offersActions {
                 Button {
@@ -458,66 +525,55 @@ private struct WarehouseDock: View {
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(DockInk.active)
                     .frame(width: 46, height: 48)
-                    .background {
-                        if menuActive {
-                            selectionPill
-                                .padding(.horizontal, 4)
-                                .padding(.vertical, 5)
-                        }
-                    }
+                    .background { menuSelection }
                     .contentShape(Rectangle())
             }
             .buttonStyle(PressScaleStyle(scale: 0.92))
             .accessibilityLabel("Меню")
             .accessibilityAddTraits(menuActive ? .isSelected : [])
         }
-        .frame(height: dockHeight)
+        .frame(height: 58)
         .modifier(DockCapsuleGlass())
     }
 
-    private func item(_ tab: SectionTab, width: CGFloat) -> some View {
-        let count = tab == .purchases ? purchases : tab == .production ? jobs : 0
-        let active = tab == selected && !menuActive
-        return Button { if touch == nil { choose(tab) } } label: {
-            VStack(spacing: 2) {
-                Image(systemName: active ? tab.filledIcon : tab.icon)
-                    .font(.system(size: 18, weight: active ? .semibold : .medium))
-                    .frame(height: 20)
-                    .overlay(alignment: .topTrailing) {
-                        if count > 0 {
-                            Text(count > 99 ? "99+" : String(count))
-                                .font(.system(size: 9, weight: .bold).monospacedDigit())
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 4)
-                                .frame(minWidth: 16, minHeight: 16)
-                                .background(DockInk.active, in: Capsule())
-                                .overlay(Capsule().strokeBorder(Color.white.opacity(0.9), lineWidth: 1))
-                                .fixedSize()
-                                .offset(x: 11, y: -7)
-                        }
-                    }
-                if width >= 50 && !type.isAccessibilitySize {
-                    Text(tab == .production ? "Выпуск" : tab.rawValue)
-                        .font(.system(size: 10, weight: .medium))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                }
-            }
-            .foregroundStyle(active ? DockInk.active : DockInk.idle)
-            .frame(width: width, height: dockHeight)
-            .background {
-                if active && touch == nil {
-                    selectionPill
-                        .padding(.horizontal, 3)
-                        .padding(.vertical, 4)
-                        .matchedGeometryEffect(id: "dockTab", in: tabSelection)
-                }
-            }
-            .contentShape(Rectangle())
+    @ViewBuilder private var menuSelection: some View {
+        if menuActive {
+            DockSelectionPill()
+                .padding(.horizontal, 4)
+                .padding(.vertical, 5)
         }
-        .accessibilityLabel(tab.rawValue)
-        .accessibilityValue(count > 0 ? String(count) : "")
-        .accessibilityAddTraits(tab == selected ? .isSelected : [])
+    }
+}
+
+private struct WarehouseDock: View {
+    let tabs: [SectionTab]
+    let selected: SectionTab
+    let purchases: Int
+    let jobs: Int
+    let offersActions: Bool
+    let menuActive: Bool
+    let choose: (SectionTab) -> Void
+    let create: () -> Void
+    let more: () -> Void
+    @Namespace private var tabSelection
+    @Environment(\.accessibilityReduceMotion) private var reduced
+
+    private var slide: Animation { .spring(response: 0.32, dampingFraction: 0.82) }
+
+    var body: some View {
+        GlassCluster(spacing: 10) {
+            HStack(spacing: 10) {
+                DockTabBar(tabs: tabs, selected: selected, purchases: purchases, jobs: jobs,
+                           menuActive: menuActive, choose: choose, tabSelection: tabSelection)
+                DockActionPill(offersActions: offersActions, menuActive: menuActive, create: create, more: more)
+            }
+        }
+        .buttonStyle(.plain)
+        .compositingGroup()
+        .frame(maxWidth: 540)
+        .padding(.horizontal, 16).padding(.vertical, 6)
+        .animation(reduced ? nil : slide, value: selected)
+        .animation(reduced ? nil : slide, value: menuActive)
     }
 }
 
@@ -716,77 +772,92 @@ struct MainTabs: View {
     }
 
     private var page: some View {
-        NavigationStack {
-            ZStack {
-                Backdrop()
-                VStack(spacing: 0) {
-                    if store.stale {
-                        Button { Task { await store.refresh() } } label: {
-                            Label("Нет свежих данных · повторить", systemImage: "wifi.slash")
-                                .font(.footnote.bold()).padding(.vertical, 8)
-                        }
+        pageDialogs
+    }
+
+    private var pageRoot: some View {
+        ZStack {
+            Backdrop()
+            VStack(spacing: 0) {
+                if store.stale {
+                    Button { Task { await store.refresh() } } label: {
+                        Label("Нет свежих данных · повторить", systemImage: "wifi.slash")
+                            .font(.footnote.bold()).padding(.vertical, 8)
                     }
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 14) {
-                            if selected == .overview { overview }
-                            else {
-                                if selected != .recipes && selected != .partners {
-                                    PageHeader(title: pageTitle, subtitle: pageSubtitle,
-                                               actionTitle: pageActionTitle, action: pageAction,
-                                               secondaryTitle: bulkActionTitle, secondaryAction: bulkAction)
-                                }
-                                if selected != .recipes && selected != .partners { registerControls }
-                                fullSectionAction
-                                register
+                }
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 14) {
+                        if selected == .overview { overview }
+                        else {
+                            if selected != .recipes && selected != .partners {
+                                PageHeader(title: pageTitle, subtitle: pageSubtitle,
+                                           actionTitle: pageActionTitle, action: pageAction,
+                                           secondaryTitle: bulkActionTitle, secondaryAction: bulkAction)
                             }
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.top, 18)
-                        .padding(.bottom, VectoTheme.dockClearance)
-                    }
-                    .id(selected)
-                    .overlay(alignment: .top) {
-                        LinearGradient(colors: [VectoTheme.canvas.opacity(0.96), VectoTheme.canvas.opacity(0)],
-                                       startPoint: .top, endPoint: .bottom)
-                            .frame(height: 22)
-                            .allowsHitTesting(false)
-                    }
-                    .vectoKeyboardChrome()
-                    .refreshable { await store.refresh() }
-                    .onAppear { refreshSmartFilter() }
-                    .onChange(of: data.waiting.count) { _, _ in refreshSmartFilter() }
-                    .onChange(of: data.pending.count) { _, _ in refreshSmartFilter() }
-                    .onChange(of: data.attention.shipments) { _, _ in refreshSmartFilter() }
-                }
-            }
-            .navigationTitle(selected == .overview ? "Обзор" : "")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(.visible, for: .navigationBar)
-            .toolbarBackground(VectoTheme.canvas.opacity(0.92), for: .navigationBar)
-            .enableInteractivePop()
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button { open(.overview) } label: {
-                        Image("Mark").resizable().frame(width: 32, height: 32).clipShape(RoundedRectangle(cornerRadius: 9))
-                    }.accessibilityLabel("Обзор склада")
-                }
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    GlassCluster(spacing: 8) {
-                        HStack(spacing: 10) {
-                            if store.busy { ProgressView() }
-                            Button { noticeSize = .height(366); notices = true } label: {
-                                Image(systemName: "bell")
-                                    .overlay(alignment: .topTrailing) {
-                                        if !store.stale && (data.attention.total > 0 || (store.unread ?? 0) > 0) {
-                                            Circle().fill(Color.copper).frame(width: 9, height: 9).offset(x: 2, y: -2)
-                                        }
-                                    }
-                            }.accessibilityLabel("Уведомления")
-                            Button("Мой профиль", systemImage: "person.crop.circle.fill") { profile = true }
+                            if selected != .recipes && selected != .partners { registerControls }
+                            fullSectionAction
+                            register
                         }
                     }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 18)
+                    .padding(.bottom, VectoTheme.dockClearance)
+                }
+                .id(selected)
+                .overlay(alignment: .top) {
+                    LinearGradient(colors: [VectoTheme.canvas.opacity(0.96), VectoTheme.canvas.opacity(0)],
+                                   startPoint: .top, endPoint: .bottom)
+                        .frame(height: 22)
+                        .allowsHitTesting(false)
+                }
+                .vectoKeyboardChrome()
+                .refreshable { await store.refresh() }
+                .onAppear { refreshSmartFilter() }
+                .onChange(of: data.waiting.count) { _, _ in refreshSmartFilter() }
+                .onChange(of: data.pending.count) { _, _ in refreshSmartFilter() }
+                .onChange(of: data.attention.shipments) { _, _ in refreshSmartFilter() }
+            }
+        }
+    }
+
+    @ToolbarContentBuilder private var pageToolbar: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Button { open(.overview) } label: {
+                Image("Mark").resizable().frame(width: 32, height: 32).clipShape(RoundedRectangle(cornerRadius: 9))
+            }.accessibilityLabel("Обзор склада")
+        }
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            GlassCluster(spacing: 8) {
+                HStack(spacing: 10) {
+                    if store.busy { ProgressView() }
+                    Button { noticeSize = .height(366); notices = true } label: {
+                        Image(systemName: "bell")
+                            .overlay(alignment: .topTrailing) {
+                                if !store.stale && (data.attention.total > 0 || (store.unread ?? 0) > 0) {
+                                    Circle().fill(Color.copper).frame(width: 9, height: 9).offset(x: 2, y: -2)
+                                }
+                            }
+                    }.accessibilityLabel("Уведомления")
+                    Button("Мой профиль", systemImage: "person.crop.circle.fill") { profile = true }
                 }
             }
+        }
+    }
+
+    private var pageChrome: some View {
+        NavigationStack {
+            pageRoot
+                .navigationTitle(selected == .overview ? "Обзор" : "")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbarBackground(.visible, for: .navigationBar)
+                .toolbarBackground(VectoTheme.canvas.opacity(0.92), for: .navigationBar)
+                .enableInteractivePop()
+                .toolbar { pageToolbar }
+        }
+    }
+
+    private var pageSheets: some View {
+        pageChrome
             .sheet(isPresented: $actions, onDismiss: {
                 if queuedBulk { queuedBulk = false; bulkPurchase = true }
                 else if queuedSale { queuedSale = false; bulkSale = true }
@@ -809,6 +880,10 @@ struct MainTabs: View {
                 BulkProductionSheet(data: data).vectoSheetChrome()
             }
             .sheet(item: $job) { row in ReleaseSheet(task: row, stock: data.stock, data: data).vectoSheetChrome() }
+    }
+
+    private var pageDialogs: some View {
+        pageSheets
             .confirmationDialog("Удалить запись?", isPresented: Binding(
                 get: { removing != nil }, set: { if !$0 { removing = nil } }
             ), titleVisibility: .visible, presenting: removing) { item in
@@ -841,8 +916,6 @@ struct MainTabs: View {
             } message: { row in
                 Text("\(row.materialName) · \(data.supplier(row))\nЗаказ от \(WarehouseDate.label(row.date))\nСумма \(money(row.amount))")
             }
-        }
-
     }
 
     private var sections: some View {
