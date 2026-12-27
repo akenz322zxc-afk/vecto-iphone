@@ -115,7 +115,7 @@ replacements = [
     ('@State private var profile = false', '@State private var profile = ProcessInfo.processInfo.arguments.last == "Профиль"'),
     ('@AppStorage("vecto.board") private var layout = 0', '@State private var layout = ["Аналитика":1,"Компактный":2][ProcessInfo.processInfo.arguments.last ?? ""] ?? 0'),
     ('@State private var editing: Material?', '@State private var editing: Material? = ProcessInfo.processInfo.arguments.last == "Правка" ? Workspace.Snapshot.sample.stock.first : nil'),
-    ('SectionTab(rawValue: ProcessInfo.processInfo.arguments.last ?? "")', 'SectionTab(rawValue: ["Правка":"Склад","Приёмка":"Закупки","Карточка":"Склад"][ProcessInfo.processInfo.arguments.last ?? ""] ?? ProcessInfo.processInfo.arguments.last ?? "")'),
+    ('SectionTab(rawValue: ProcessInfo.processInfo.arguments.last ?? "")', 'SectionTab(rawValue: ["Правка":"Склад","Приёмка":"Закупки","Карточка":"Склад","Выпуск":"Производство","Частично":"Производство"][ProcessInfo.processInfo.arguments.last ?? ""] ?? ProcessInfo.processInfo.arguments.last ?? "")'),
     ('@State private var order: Purchase?', '@State private var order: Purchase? = ProcessInfo.processInfo.arguments.last == "Приёмка" ? Workspace.Snapshot.sample.waiting.first : nil'),
     ('@State private var entries: [TillHistoryEntry] = []', '@State private var entries: [TillHistoryEntry] = [.init(id: "test", number: "181", date: "2026-12-20T09:00:00Z", warehouseId: "main", isReturn: false, status: "paid", total: 12000, discount: 0, lines: [.init(name: "Хлеб белый", itemId: "1", quantity: 2, price: 6000)], payments: [.init(method: "cash", amount: 12000)])]'),
     ('@State private var loading = true', '@State private var loading = false'),
@@ -454,7 +454,7 @@ for mode in light; do
             fi
         fi
         case "$screen" in
-            Аналитика|Задание|Меню|Карточка|Приёмка) sleep 3 ;;
+            Аналитика|Задание|Меню|Карточка|Приёмка|Выпуск|Частично) sleep 4 ;;
         esac
         capture_screen "$out/$mode-$screen.png"
         test -s "$out/$mode-$screen.png"

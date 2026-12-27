@@ -52,7 +52,13 @@ struct VectoApp: App {
             .alert("VECTO", isPresented: Binding(get: { store.alert != nil && store.data != nil }, set: { if !$0 { store.alert = nil } })) {
                 Button("Понятно", role: .cancel) {}
             } message: { Text(store.alert ?? "") }
-            .task { await store.prepareLaunch() }
+            .task {
+                await store.prepareLaunch()
+                autoUnlock()
+            }
+            .onChange(of: store.locked) { _, locked in
+                if locked { autoUnlock() }
+            }
             .onChange(of: phase) { old, next in
                 if next == .background {
                     backgroundedAt = Date()
@@ -63,6 +69,7 @@ struct VectoApp: App {
                 } else if next == .active {
                     hideSensitive = false
                     resumeFromBackground(previous: old)
+                    autoUnlock()
                 }
             }
         }
@@ -84,9 +91,13 @@ struct VectoApp: App {
     }
 
     private func autoUnlock() {
-        guard phase == .active, faceID, !attemptedUnlock, store.locked, !store.busy else { return }
+        guard faceID, !attemptedUnlock, store.locked, !store.busy else { return }
+        guard UIApplication.shared.applicationState == .active else {
+            attemptedUnlock = false
+            return
+        }
         attemptedUnlock = true
-        Task { if phase == .active && store.locked { await store.unlock() } }
+        Task { await store.unlock() }
     }
 }
 
@@ -247,9 +258,6 @@ struct SignInView: View {
         }
         .onAppear {
             if store.challenge != nil { focus = .code }
-        }
-        .task {
-            if faceID && store.locked && !store.busy { await store.unlock() }
         }
         .toolbar(.hidden, for: .navigationBar)
         }
@@ -1893,6 +1901,10 @@ struct MainTabs: View {
             selected = .materials
             editing = data.stock.first
         }
+        if screen == "Выпуск" || screen == "Частично" {
+            selected = .production
+            job = data.pending.first
+        }
     }
 
     private var filterOptions: [(Filter, String)] {
@@ -2028,7 +2040,7 @@ struct MainTabs: View {
 
     private func purchaseQuantity(_ row: Purchase) -> some View {
         let count = "\(row.quantity.display) \(row.unit ?? "")"
-        return Text(row.price.map { count + " × " + $0.unitPriceDisplay } ?? count).foregroundStyle(.secondary)
+        return Text(row.price.map { count + " × " + $0.unitPriceAmount(data.currency) } ?? count).foregroundStyle(.secondary)
     }
 
     private func stockVisible(_ row: Material, _ threshold: Decimal?) -> Bool {
@@ -2896,7 +2908,7 @@ private struct TillHistory: View {
             ForEach(entry.lines.indices, id: \.self) { i in
                 let line = entry.lines[i]
                 LabeledContent(line.name ?? line.itemId,
-                               value: "\(line.quantity.display) × \(line.price.display)")
+                               value: "\(line.quantity.display) × \(line.price.unitPriceAmount(currency))")
             }
             if entry.discount > 0 { LabeledContent("Скидка", value: entry.discount.display) }
             ForEach(entry.payments.indices, id: \.self) { i in
@@ -3104,7 +3116,7 @@ private struct TillView: View {
                     Text(stock.first { $0.itemId == line.itemId }?.name ?? "Позиция недоступна").font(.headline)
                     HStack {
                         Button { changeLine(line, -1) } label: { Image(systemName: "minus.circle") }
-                        Text("\(line.quantity.display) × \(line.price.display) · \((line.quantity * line.price).money(currency))")
+                        Text("\(line.quantity.display) × \(line.price.unitPriceAmount(currency)) · \((line.quantity * line.price).money(currency))")
                             .font(.subheadline.monospacedDigit())
                         Spacer()
                         Button { changeLine(line, 1) } label: { Image(systemName: "plus.circle") }

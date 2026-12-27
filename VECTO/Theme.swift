@@ -256,22 +256,14 @@ struct PageHeader: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title)
-                        .font(.system(size: 32, weight: .semibold))
-                        .tracking(-0.6)
-                        .foregroundStyle(VectoTheme.ink)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                    if let subtitle, !subtitle.isEmpty {
-                        Text(subtitle)
-                            .font(.subheadline)
-                            .foregroundStyle(VectoTheme.mute)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .center, spacing: 12) {
+                Text(title)
+                    .font(.system(size: 32, weight: .semibold))
+                    .tracking(-0.6)
+                    .foregroundStyle(VectoTheme.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.82)
                 Spacer(minLength: 8)
                 HStack(spacing: 8) {
                     if let secondaryTitle, let secondaryAction {
@@ -283,6 +275,13 @@ struct PageHeader: View {
                             .fixedSize()
                     }
                 }
+            }
+            if let subtitle, !subtitle.isEmpty {
+                Text(subtitle)
+                    .font(.subheadline)
+                    .foregroundStyle(VectoTheme.mute)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -411,7 +411,7 @@ private struct OrderLineView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(line.name).font(.subheadline.weight(.medium))
-            Text("\(line.quantity.display) \(line.unit) × \(line.price.display) = \(line.subtotal.money(currency))")
+            Text("\(line.quantity.display) \(line.unit) × \(line.price.unitPriceAmount(currency)) = \(line.subtotal.money(currency))")
                 .font(.footnote).foregroundStyle(.secondary).monospacedDigit()
         }
     }

@@ -658,8 +658,12 @@ extension Decimal {
         return fine.formatted(Self.unitPriceFineFormatter)
     }
 
+    func unitPriceAmount(_ currency: String) -> String {
+        Self.isWholeUnitCurrency(currency) ? moneyDisplay(currency: currency) : unitPriceDisplay
+    }
+
     func unitPrice(_ currency: String, unit: String) -> String {
-        let price = Self.isWholeUnitCurrency(currency) ? moneyDisplay(currency: currency) : unitPriceDisplay
+        let price = unitPriceAmount(currency)
         let symbol = currency.trimmingCharacters(in: .whitespacesAndNewlines)
         if symbol.isEmpty { return "\(price) / \(unit)" }
         return "\(price) \(symbol) / \(unit)"
@@ -1648,7 +1652,7 @@ struct StockEditDraft {
     }
 }
 
-struct StockCorrection: Encodable {
+struct StockCorrection: Encodable, Equatable {
     let name, expectedRevision: String
     let change, basePrice, price: Decimal?
 

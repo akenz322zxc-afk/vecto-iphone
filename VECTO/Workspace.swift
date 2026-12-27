@@ -74,6 +74,14 @@ final class Workspace: ObservableObject {
     @Published private(set) var draftReadFailed = false
     private var loading = false
     private var authenticating = false
+    private var biometrics: LAContext?
+    private var unlockWork: Task<Void, Never>?
+    private var stockWrite: Task<Void, Error>?
+    private struct PendingStockWrite {
+        let key: UUID
+        let payload: StockCorrection
+    }
+    private var pendingStockWrites: [String: PendingStockWrite] = [:]
     static let faceIDKey = "vecto.faceid"
     static let faceIDTimeoutKey = FaceIDLockTimeout.storageKey
     static var lockTimeout: TimeInterval { FaceIDLockTimeout.seconds() }
@@ -301,6 +309,8 @@ final class Workspace: ObservableObject {
         loginError = nil
         do {
             try await load()
+        } catch is CancellationError {
+            return
         } catch {
             if generation == stamp { handle(error) }
         }
@@ -347,6 +357,8 @@ final class Workspace: ObservableObject {
     }
 
     func lock() {
+        biometrics?.invalidate()
+        biometrics = nil
         webAccount = nil
         unread = nil
         displayName = nil
@@ -368,28 +380,53 @@ final class Workspace: ObservableObject {
     }
 
     func unlock() async {
+        if let unlockWork {
+            await unlockWork.value
+            return
+        }
+        let work = Task { @MainActor in
+            await self.runUnlock()
+        }
+        unlockWork = work
+        await work.value
+        if unlockWork == work { unlockWork = nil }
+    }
+
+    private func runUnlock() async {
         guard !busy, !authenticating else { return }
         authenticating = true
         loadID = UUID()
         busy = true
-        defer { busy = false; authenticating = false }
+        defer {
+            busy = false
+            authenticating = false
+            biometrics = nil
+        }
         let stamp = generation
         do {
             let context = LAContext()
+            biometrics = context
             context.localizedCancelTitle = "Отмена"
             var policyError: NSError?
-            let policy: LAPolicy = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &policyError)
-                ? .deviceOwnerAuthenticationWithBiometrics : .deviceOwnerAuthentication
-            let allowed = try await context.evaluatePolicy(policy, localizedReason: "Открыть склад VECTO")
+            // Face ID with automatic passcode fallback so a failed scan never locks the user out.
+            _ = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &policyError)
+            let allowed = try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Открыть склад VECTO")
             guard allowed, stamp == generation else { return }
             guard let session = SessionKey.read() else { throw StockError.expired }
             displayName = SessionKey.displayName()
             webAccount = SessionKey.account()
             token = session
+            loginError = nil
             locked = false
             restoring = true
-            try await load()
+            try await finishUnlockLoad(stamp: stamp)
             restoring = false
+        } catch is CancellationError {
+            restoring = false
+            if data == nil, SessionKey.read() != nil {
+                token = nil
+                locked = faceIDEnabled
+            }
         } catch let err as LAError {
             restoring = false
             if err.code != .userCancel && err.code != .appCancel && err.code != .systemCancel {
@@ -397,8 +434,52 @@ final class Workspace: ObservableObject {
             }
         } catch {
             restoring = false
-            if stamp == generation { handle(error) }
+            if stamp == generation { handleUnlockFailure(error) }
         }
+    }
+
+    private func finishUnlockLoad(stamp: UUID) async throws {
+        var lastError: Error?
+        for round in 0..<2 {
+            do {
+                try await load()
+                guard stamp == generation else { return }
+                if data != nil { return }
+            } catch is CancellationError {
+                lastError = CancellationError()
+                if round == 0 { continue }
+                throw CancellationError()
+            } catch {
+                lastError = error
+                if case StockError.expired = error { throw error }
+                if round == 0 && isTransientLoadFailure(error) { continue }
+                throw error
+            }
+        }
+        if stamp == generation && data == nil {
+            throw lastError ?? StockError.unavailable
+        }
+    }
+
+    private func isTransientLoadFailure(_ error: Error) -> Bool {
+        if error is CancellationError { return true }
+        if case StockError.unavailable = error { return true }
+        if let url = error as? URLError { return url.code != .cancelled }
+        return false
+    }
+
+    private func handleUnlockFailure(_ error: Error) {
+        if error is CancellationError { return }
+        if case StockError.expired = error {
+            handle(error)
+            return
+        }
+        token = nil
+        data = nil
+        restoring = false
+        locked = faceIDEnabled && SessionKey.read() != nil
+        let message = (error as? StockError)?.errorDescription ?? StockError.unavailable.errorDescription
+        if loginError == nil { loginError = message }
     }
 
     func prepareLaunch() async {
@@ -532,26 +613,89 @@ final class Workspace: ObservableObject {
     }
 
     func correct(_ payload: StockCorrection, product: Bool, key: UUID) async throws {
+        try await withCheckedThrowingContinuation { continuation in
+            let task = Task { @MainActor in
+                do {
+                    try await self.performCorrect(payload, product: product, key: key)
+                    continuation.resume()
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+            stockWrite = task
+        }
+    }
+
+    private func performCorrect(_ payload: StockCorrection, product: Bool, key: UUID) async throws {
         let flight = "stock:\(product ? "p" : "m"):\(payload.name)"
         guard claim(flight) else { throw StockError.unavailable }
         defer { release(flight) }
         guard !stale, let api = sessionAPI, let data,
               data.access.allows(product ? "products" : "materials") else { throw StockError.unavailable }
         let stamp = generation
+        loadID = UUID()
         let previous = applyOptimisticStock(payload, product: product)
-        let operation = stableKey(flight, fallback: key)
+        let operation = stockOperationKey(flight, payload: payload, fallback: key)
         do {
             try await api.correct(payload, product: product, key: operation)
+            pendingStockWrites[flight] = nil
             finishWrite(flight, conflict: false, success: true)
+        } catch is CancellationError {
+            if generation == stamp, let previous { rollbackStock(previous, product: product) }
+            throw CancellationError()
         } catch {
             if generation == stamp, let previous { rollbackStock(previous, product: product) }
+            if isAmbiguousWriteFailure(error) {
+                await refreshStockRevisions(product: product)
+            }
             if await recoverConflict(error, rollback: nil) {
+                pendingStockWrites[flight] = nil
                 finishWrite(flight, conflict: true, success: false)
             }
             throw error
         }
         guard generation == stamp else { return }
         refreshSoon()
+    }
+
+    private func stockOperationKey(_ flight: String, payload: StockCorrection, fallback: UUID) -> UUID {
+        if let pending = pendingStockWrites[flight], pending.payload == payload {
+            return pending.key
+        }
+        let key = pendingStockWrites[flight] == nil ? fallback : UUID()
+        pendingStockWrites[flight] = PendingStockWrite(key: key, payload: payload)
+        return key
+    }
+
+    private func isAmbiguousWriteFailure(_ error: Error) -> Bool {
+        if case StockError.unavailable = error { return true }
+        if let url = error as? URLError {
+            switch url.code {
+            case .timedOut, .networkConnectionLost, .notConnectedToInternet, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed:
+                return true
+            default:
+                return false
+            }
+        }
+        return false
+    }
+
+    private func refreshStockRevisions(product: Bool) async {
+        guard let api = sessionAPI else { return }
+        do {
+            if product {
+                let rows = try await api.products()
+                guard let snapshot = data else { return }
+                data = snapshot.replacing(products: rows)
+            } else {
+                let rows = try await api.stock()
+                guard let snapshot = data else { return }
+                data = snapshot.replacing(stock: rows)
+            }
+        } catch {
+            if case StockError.expired = error { handle(error) }
+            else { stale = true }
+        }
     }
 
     func setSupplierPrice(material: String, supplier: Int64, price: Decimal, expected: Decimal?, key: UUID) async throws {
