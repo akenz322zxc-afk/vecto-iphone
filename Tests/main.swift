@@ -432,3 +432,27 @@ precondition(weight.input == "5" && weight.target == 25)
 weight.input = "-30"
 precondition(weight.target == nil)
 print("Flexible JSON numbers, comma decimals and quick weight draft passed")
+
+let groupingNow = WarehouseDate.formatter("yyyy-MM-dd").date(from: "2026-12-27")!
+precondition(WarehouseDate.sectionTitle("2026-12-27", now: groupingNow) == "Сегодня")
+precondition(WarehouseDate.sectionTitle("2026-12-26", now: groupingNow) == "Вчера")
+precondition(WarehouseDate.sectionTitle("2026-12-25", now: groupingNow) == "25 декабря")
+precondition(WarehouseDate.sectionTitle("2025-12-25", now: groupingNow) == "25 дек 2025")
+precondition(WarehouseDate.sectionTitle("", now: groupingNow) == "Без даты")
+precondition(WarehouseDate.groupKey("2026-12-19T20:01:00.000Z") == "2026-12-20")
+precondition(WarehouseDate.groupKey("") == "")
+let groupedPurchases = WarehouseDate.grouped(
+    [("a", "2026-12-18"), ("b", "2026-12-20"), ("c", "2026-12-18"), ("d", "")],
+    date: { $0.1 }
+)
+precondition(groupedPurchases.map(\.key) == ["2026-12-20", "2026-12-18", ""])
+precondition(groupedPurchases[1].items.map(\.0) == ["a", "c"])
+let expanded = WarehouseDate.defaultExpandedDates(
+    keys: ["2026-12-27", "2026-12-20", "2026-12-18", "2026-12-11", ""],
+    pending: ["2026-12-18", "2026-12-11"]
+)
+precondition(expanded == ["2026-12-18", "2026-12-11"])
+precondition(WarehouseDate.defaultExpandedDates(keys: ["2026-12-27"], pending: []) == [])
+precondition(WarehouseDate.defaultExpandedDates(keys: [""], pending: [""]) == [""])
+precondition(WarehouseDate.defaultExpandedDates(keys: [""], pending: []) == [])
+print("Date grouping titles, newest-first buckets and status-driven expansion passed")

@@ -233,6 +233,11 @@ struct MonthGrid {
 
     var from: String { cells.first?.day ?? "" }
     var to: String { cells.last?.day ?? "" }
+    var visibleCells: [Cell] {
+        let lastWeek = Array(cells.suffix(7))
+        if lastWeek.allSatisfy({ !$0.inMonth }) { return Array(cells.dropLast(7)) }
+        return cells
+    }
 
     static let weekdays = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]
     static let months = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь",

@@ -36,6 +36,7 @@ struct VectoApp: App {
                 }
             }
             .environmentObject(store)
+            .environment(\.locale, Locale(identifier: "ru_RU"))
             .preferredColorScheme(.light)
             .persistentSystemOverlays(.visible)
             .tint(VectoTheme.ink)
@@ -283,12 +284,17 @@ private enum Filter: String, CaseIterable {
     case all = "Все", open = "В работе", finished = "Готово"
 }
 
+private enum StockScope: String, CaseIterable {
+    case all, inStock, low, empty, attention
+}
+
 private struct WarehouseDock: View {
     let tabs: [SectionTab]
     let selected: SectionTab
     let purchases: Int
     let jobs: Int
     let offersActions: Bool
+    let menuActive: Bool
     let choose: (SectionTab) -> Void
     let create: () -> Void
     let more: () -> Void
@@ -310,9 +316,9 @@ private struct WarehouseDock: View {
                 let index = tabs.firstIndex(of: selected)
                 let x = min(max(width / 2, touch ?? (CGFloat(index ?? 0) + 0.5) * width), frame.size.width - width / 2)
                 ZStack(alignment: .leading) {
-                    if index != nil || touch != nil {
+                    if (index != nil || touch != nil) && !menuActive {
                         Capsule().fill(VectoTheme.ink.opacity(touch == nil ? 1 : 0.86))
-                            .frame(width: width, height: 40)
+                            .frame(width: width, height: 42)
                             .allowsHitTesting(false)
                             .offset(x: x - width / 2)
                             .animation(reduced || touch != nil ? nil : .snappy(duration: 0.22), value: x)
@@ -334,23 +340,27 @@ private struct WarehouseDock: View {
                         let target = min(tabs.count - 1, max(0, Int(event.location.x / width)))
                         if tabs[target] != selected { choose(tabs[target]) }
                     })
-            }.frame(height: 40).padding(4)
+            }.frame(height: 42).padding(4)
                 .modifier(ControlGlass(shape: Capsule(), interactive: true))
             if offersActions {
                 Button(action: create) {
                     Image(systemName: "plus").font(.system(size: 17, weight: .medium))
                         .foregroundStyle(.white)
-                        .frame(width: 42, height: 42).contentShape(Circle())
+                        .frame(width: 46, height: 46).contentShape(Circle())
                 }
                 .modifier(ControlGlass(shape: Circle(), tint: VectoTheme.ink, interactive: true))
                 .accessibilityLabel("Быстрые действия")
             }
             Button(action: more) {
                 Image(systemName: "square.grid.3x3.fill").font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(tabs.contains(selected) ? Color.primary : Color.copper)
-                    .frame(width: 42, height: 42).contentShape(Circle())
+                    .foregroundStyle(menuActive ? Color.white : VectoTheme.ink)
+                    .frame(width: 46, height: 46).contentShape(Circle())
+                    .background {
+                        if menuActive { Circle().fill(VectoTheme.ink) }
+                    }
             }.modifier(ControlGlass(shape: Circle(), interactive: true))
-                .accessibilityLabel("Все разделы")
+                .accessibilityLabel("Меню")
+                .accessibilityAddTraits(menuActive ? .isSelected : [])
         }
     }
 
@@ -362,18 +372,23 @@ private struct WarehouseDock: View {
                     .frame(height: 18)
                     .overlay(alignment: .topTrailing) {
                         if count > 0 {
-                            Text(count > 99 ? "99+" : String(count)).font(.system(size: 9, weight: .bold))
-                                .foregroundStyle(.white).padding(.horizontal, 3).frame(minWidth: 15, minHeight: 15)
-                                .background(tab == .production ? VectoTheme.danger : VectoTheme.warning, in: Capsule())
-                                .fixedSize().offset(x: 10, y: -6)
+                            Text(count > 99 ? "99+" : String(count))
+                                .font(.system(size: 9, weight: .bold).monospacedDigit())
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 4)
+                                .frame(minWidth: 16, minHeight: 16)
+                                .background(VectoTheme.ink, in: Capsule())
+                                .overlay(Capsule().strokeBorder(Color.white.opacity(0.9), lineWidth: 1))
+                                .fixedSize()
+                                .offset(x: 11, y: -7)
                         }
                     }
                 if width >= 53 && !type.isAccessibilitySize {
                     Text(tab == .production ? "Выпуск" : tab.rawValue)
                         .font(.system(size: 10, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.85)
                 }
-            }.foregroundStyle(tab == selected ? Color.white : VectoTheme.ink)
-                .frame(width: width, height: 40).contentShape(Rectangle())
+            }.foregroundStyle(tab == selected && !menuActive ? Color.white : VectoTheme.ink)
+                .frame(width: width, height: 42).contentShape(Rectangle())
         }.accessibilityLabel(tab.rawValue).accessibilityValue(count > 0 ? String(count) : "")
             .accessibilityAddTraits(tab == selected ? .isSelected : [])
     }
@@ -408,6 +423,7 @@ struct MainTabs: View {
     @State private var order: Purchase?
     @State private var shipment: ShipmentPlan?
     @State private var overviewGroup = 0
+    @State private var stockScope = StockScope.all
     @EnvironmentObject private var store: Workspace
 
     private var tabs: [SectionTab] {
@@ -427,6 +443,7 @@ struct MainTabs: View {
         menu = false
         query = ""
         filter = scope
+        stockScope = (tab == .materials || tab == .products) && scope == .open ? .attention : .all
         selected = tabs.contains(tab) ? tab : .overview
     }
 
@@ -445,6 +462,7 @@ struct MainTabs: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             WarehouseDock(tabs: primary, selected: selected, purchases: data.waiting.count,
                           jobs: data.pending.count, offersActions: offersActions,
+                          menuActive: menu || !primary.contains(selected),
                           choose: { open($0, $0 == .production || $0 == .purchases ? .open : .all) },
                           create: { actions = true }, more: { menu = true })
             .padding(.bottom, -min(12, viewport.safeAreaInsets.bottom * 0.42))
@@ -482,7 +500,7 @@ struct MainTabs: View {
         GlassCluster(spacing: 8) {
             HStack(spacing: 8) {
                 if (selected == .materials || selected == .purchases) && canCreate(.purchase) {
-                    ActionPill(title: "Заказ списком", icon: "cart.badge.plus") { bulkPurchase = true }
+                    ActionPill(title: "Заказ списком", icon: "cart.badge.plus", filled: false) { bulkPurchase = true }
                         .disabled(store.busy)
                 }
                 if selected == .sales {
@@ -517,28 +535,29 @@ struct MainTabs: View {
                                 .font(.footnote.bold()).padding(.vertical, 8)
                         }
                     }
-                    if selected != .overview && selected != .recipes && selected != .partners && heightClass != .compact && !type.isAccessibilitySize {
-                        registerControls.padding(.horizontal, 16).padding(.vertical, 8)
-                    }
                     ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 12) {
-                            if selected != .overview && selected != .recipes && selected != .partners && (heightClass == .compact || type.isAccessibilitySize) { registerControls }
+                        LazyVStack(alignment: .leading, spacing: 14) {
                             if selected == .overview { overview }
                             else {
                                 if selected != .recipes && selected != .partners {
-                                    PageHeader(title: pageTitle, subtitle: pageSubtitle)
+                                    PageHeader(title: pageTitle, subtitle: pageSubtitle,
+                                               actionTitle: pageActionTitle, action: pageAction)
                                 }
+                                if selected != .recipes && selected != .partners { registerControls }
                                 fullSectionAction
                                 register
                             }
-                        }.padding(.horizontal, 16).padding(.vertical, 12)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.top, 12)
+                        .padding(.bottom, VectoTheme.dockClearance)
                     }
                     .id(selected)
                     .vectoKeyboardChrome()
                     .refreshable { await store.refresh() }
                 }
             }
-            .navigationTitle(selected.rawValue)
+            .navigationTitle(selected == .overview ? "Обзор" : "")
             .navigationBarTitleDisplayMode(.inline)
             .enableInteractivePop()
             .toolbar {
@@ -573,6 +592,7 @@ struct MainTabs: View {
                 CreateDocument(kind: kind, data: data, startWithList: false, recipeName: produceRecipe?.name)
                     .vectoSheetChrome()
             }
+            .onAppear { settlePreviewRoute() }
             .sheet(isPresented: $bulkPurchase) {
                 CreateDocument(kind: .purchase, data: data, startWithList: true)
                     .vectoSheetChrome()
@@ -610,62 +630,194 @@ struct MainTabs: View {
     private var sections: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: type.isAccessibilitySize ? 260 : 144), spacing: 10)], spacing: 10) {
-                        ForEach(tabs, id: \.self) { tab in
-                            Button { open(tab) } label: {
-                                VStack(alignment: .leading, spacing: 10) {
-                                    HStack {
-                                        SectionGlyph(symbol: tab.icon)
-                                        Spacer()
-                                        if selected == tab {
-                                            Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.copper)
-                                        } else if let count = sectionCount(tab) {
-                                            Text(String(count)).font(.subheadline.weight(.semibold).monospacedDigit()).foregroundStyle(.secondary)
-                                        }
-                                    }
-                                    Text(tab.rawValue).font(.subheadline.weight(.semibold))
-                                }
-                                .padding(12).frame(maxWidth: .infinity, minHeight: 92, alignment: .leading)
-                                .background(Color.copper.opacity(selected == tab ? 0.16 : 0.052), in: RoundedRectangle(cornerRadius: 20))
-                                .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(Color.copper.opacity(selected == tab ? 0.48 : 0.12)))
-                                .contentShape(Rectangle())
-                            }.buttonStyle(.plain)
-                        }
+                VStack(alignment: .leading, spacing: 16) {
+                    menuHeader
+                    menuQuickActions
+                    menuGroup("Операции") { operationsMenu }
+                    menuGroup("Склад и каталог") { catalogMenu }
+                    menuGroup("Команда") { teamMenu }
+                    menuGroup("Аналитика и управление") { manageMenu }
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 28)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .background(Backdrop())
+            .navigationTitle("Меню")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Готово") { menu = false } } }
+            .enableInteractivePop()
+        }
+        .presentationDetents([.large])
+        .vectoSheetChrome()
+    }
+
+    private var menuHeader: some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(data.settings?.companyName ?? "VECTO")
+                    .font(.system(size: 22, weight: .semibold))
+                    .tracking(-0.4)
+                    .foregroundStyle(VectoTheme.ink)
+                    .lineLimit(2)
+                HStack(spacing: 8) {
+                    Text(roleName)
+                        .font(.system(size: 12, weight: .medium))
+                        .padding(.horizontal, 10)
+                        .frame(height: 26)
+                        .background(VectoTheme.stone, in: Capsule())
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(store.stale ? VectoTheme.warning : VectoTheme.ok)
+                            .frame(width: 7, height: 7)
+                        Text(store.stale ? "Нет связи" : "На связи")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(VectoTheme.mute)
                     }
-                    Text("Команда и учёт").font(.headline).padding(.top, 4)
-                    VStack(spacing: 0) {
-                        if data.access.allows("sales") {
-                            NavigationLink { CustomerOrders(data: data) } label: { toolRow("Заказы покупателей", "doc.text") }
-                        }
-                        if data.access.allows("sales") && data.access.allows("products") && data.access.allows("materials") {
-                            NavigationLink { TillView(currency: data.currency) } label: { toolRow("Касса", "creditcard") }
-                        }
-                        if data.access.allows("reports") {
-                            NavigationLink { ReportsHub(data: data) } label: { toolRow("Отчёты", "chart.bar") }
-                        }
-                        if data.access.hiddenSections?.contains("chat") != true {
-                            NavigationLink { ChatView() } label: { toolRow("Чат", "bubble.left.and.bubble.right") }
-                        }
-                        if data.access.hiddenSections?.contains("tasks") != true {
-                            NavigationLink { TasksView() } label: { toolRow("Задачи", "checklist") }
-                        }
-                        if data.access.hiddenSections?.contains("calendar") != true {
-                            NavigationLink { CalendarBoard { tab in menu = false; open(tab) } } label: { toolRow("Календарь", "calendar") }
-                        }
-                        NavigationLink { WarehouseSettings(data: data) } label: { toolRow("Настройки склада", "slider.horizontal.3") }
-                        if data.access.role == "admin" {
-                            NavigationLink { StaffView() } label: { toolRow("Сотрудники", "person.2") }
-                        }
-                        NavigationLink { account } label: { toolRow("Мой профиль", "person.crop.circle") }
-                    }.buttonStyle(.plain).panel()
-                }.padding(16)
-            }.scrollDismissesKeyboard(.interactively)
-                .background(Backdrop())
-                .navigationTitle("Все разделы").navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Готово") { menu = false } } }
-                .enableInteractivePop()
-        }.presentationDetents([.fraction(0.84), .large]).vectoSheetChrome()
+                }
+            }
+            Spacer(minLength: 8)
+        }
+    }
+
+    private var menuQuickActions: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            GlassCluster(spacing: 8) {
+                HStack(spacing: 8) {
+                    if canTill { menuPill("Касса", "creditcard") { TillView(currency: data.currency) } }
+                    if data.access.allows("sales") { menuPill("Заказы", "doc.text") { CustomerOrders(data: data) } }
+                    if tabs.contains(.materials) { menuJump("Склад", "building.2") { open(.materials) } }
+                    if data.access.hiddenSections?.contains("tasks") != true {
+                        menuPill("Задачи", "checklist") { TasksView() }
+                    }
+                }
+            }
+        }
+    }
+
+    private func menuGroup<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                .textCase(.uppercase)
+                .tracking(0.7)
+                .foregroundStyle(VectoTheme.mute)
+            VStack(spacing: 0) { content() }
+                .panel(0)
+        }
+    }
+
+    @ViewBuilder private var operationsMenu: some View {
+        if canTill { menuLink("Касса", "Смена, чеки и оплата", "creditcard") { TillView(currency: data.currency) } }
+        if data.access.allows("sales") { menuLink("Заказы", "Счета, отгрузка и оплата", "doc.text", badge: nil) { CustomerOrders(data: data) } }
+        if tabs.contains(.sales) { menuJumpRow("Продажи", "Отгрузки готовой продукции", "chart.line.uptrend.xyaxis", badge: data.attention.shipments) { open(.sales, .open) } }
+        if tabs.contains(.purchases) { menuJumpRow("Закупки", "Поставки в пути и приёмка", "truck.box", badge: data.waiting.count) { open(.purchases, .open) } }
+        if tabs.contains(.production) { menuJumpRow("Производство", "План выпуска и задания", "flask", badge: data.pending.count) { open(.production, .open) } }
+        menuLink("Движение", "Приёмка, отгрузка и выпуск", "arrow.left.arrow.right") { MovementView(data: data) }
+    }
+
+    @ViewBuilder private var catalogMenu: some View {
+        if tabs.contains(.materials) { menuJumpRow("Склад", "Сырьё, остатки и стоимость", "building.2", badge: data.attention.shortages) { open(.materials) } }
+        if tabs.contains(.products) { menuJumpRow("Продукция", "Готовые изделия и цены", "shippingbox", badge: data.products?.count) { open(.products) } }
+        if tabs.contains(.recipes) { menuJumpRow("Рецепты", "Состав и выход изделий", "book", badge: data.recipes?.count) { open(.recipes) } }
+        if tabs.contains(.partners) { menuJumpRow("Контрагенты", "Поставщики и покупатели", "person.2", badge: data.partners?.count) { open(.partners) } }
+    }
+
+    @ViewBuilder private var teamMenu: some View {
+        if data.access.hiddenSections?.contains("chat") != true {
+            menuLink("Чат", "Сообщения команды", "bubble.left.and.bubble.right", badge: store.unread) { ChatView() }
+        }
+        if data.access.hiddenSections?.contains("tasks") != true {
+            menuLink("Задачи", "Поручения и сроки", "checklist") { TasksView() }
+        }
+        if data.access.hiddenSections?.contains("calendar") != true {
+            menuLink("Календарь", "Поставки, выпуск и напоминания", "calendar") { CalendarBoard { tab in menu = false; open(tab) } }
+        }
+        if data.access.role == "admin" {
+            menuLink("Сотрудники", "Роли и доступ", "person.crop.rectangle.stack") { StaffView() }
+        }
+    }
+
+    @ViewBuilder private var manageMenu: some View {
+        if data.access.allows("reports") { menuLink("Отчёты", "Остатки, продажи и прибыль", "chart.bar") { ReportsHub(data: data) } }
+        if canTill { menuLink("История кассы", "Чеки выбранного дня", "receipt") { TillHistory(currency: data.currency) } }
+        menuLink("Настройки склада", "Компания, валюта и порог", "slider.horizontal.3") { WarehouseSettings(data: data) }
+        menuLink("Профиль", store.displayName ?? roleName, "person.crop.circle") { account }
+    }
+
+    private var canTill: Bool {
+        data.access.allows("sales") && data.access.allows("products") && data.access.allows("materials")
+    }
+
+    private func menuJump(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .font(.system(size: 13, weight: .medium))
+                .padding(.horizontal, 12)
+                .frame(height: 34)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(VectoTheme.ink)
+        .vectoGlass(Capsule(), interactive: true)
+    }
+
+    private func menuPill<Dest: View>(_ title: String, _ icon: String, @ViewBuilder destination: () -> Dest) -> some View {
+        NavigationLink(destination: destination) {
+            Label(title, systemImage: icon)
+                .font(.system(size: 13, weight: .medium))
+                .padding(.horizontal, 12)
+                .frame(height: 34)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(VectoTheme.ink)
+        .vectoGlass(Capsule(), interactive: true)
+    }
+
+    private func menuJumpRow(_ title: String, _ subtitle: String, _ icon: String, badge: Int?, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            menuRowLabel(title, subtitle, icon, badge: badge)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func menuLink<Dest: View>(_ title: String, _ subtitle: String, _ icon: String, badge: Int? = nil, @ViewBuilder destination: () -> Dest) -> some View {
+        NavigationLink(destination: destination) {
+            menuRowLabel(title, subtitle, icon, badge: badge)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func menuRowLabel(_ title: String, _ subtitle: String, _ icon: String, badge: Int?) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(VectoTheme.ink)
+                .frame(width: 30, height: 30)
+                .background(VectoTheme.stone, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: 15, weight: .semibold)).foregroundStyle(VectoTheme.ink)
+                Text(subtitle).font(.system(size: 12)).foregroundStyle(VectoTheme.mute).lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            if let badge, badge > 0 {
+                Text(String(badge))
+                    .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(VectoTheme.ink)
+                    .padding(.horizontal, 8)
+                    .frame(height: 22)
+                    .background(VectoTheme.stone, in: Capsule())
+            }
+            Image(systemName: "chevron.right")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(VectoTheme.muteSoft)
+        }
+        .padding(.horizontal, 12)
+        .frame(minHeight: 50)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(VectoTheme.line).frame(height: 0.5).padding(.leading, 54)
+        }
+        .contentShape(Rectangle())
     }
 
     private func sectionCount(_ tab: SectionTab) -> Int? {
@@ -880,7 +1032,7 @@ struct MainTabs: View {
                 .lineLimit(1)
             Image(systemName: store.stale ? "wifi.slash" : "checkmark.circle.fill")
                 .foregroundStyle(store.stale ? Color.copper : Color.stockOK)
-            Text(data.refreshed, style: .time)
+            Text(WarehouseDate.clock(data.refreshed))
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
         }
@@ -1244,17 +1396,128 @@ struct MainTabs: View {
 
     private var inventory: Bool { selected == .materials || selected == .products }
 
+    private var searchPrompt: String {
+        switch selected {
+        case .materials: return "Найти материал"
+        case .products: return "Найти продукцию"
+        case .purchases: return "Материал или поставщик"
+        case .production: return "Найти изделие"
+        case .sales: return "Товар или покупатель"
+        default: return "Найти в разделе"
+        }
+    }
+
     private var registerControls: some View {
         GlassCluster(spacing: 8) {
-            VStack(spacing: 9) {
-                SearchCapsule(prompt: selected == .purchases ? "Материал или поставщик" : "Найти в разделе", text: $query)
+            VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
-                    if selected != .partners && selected != .recipes {
-                        SegmentedTrack(options: filterOptions, value: $filter)
-                    }
+                    SearchCapsule(prompt: searchPrompt, text: $query)
                     ViewModeToggle()
                 }
+                if inventory {
+                    warehouseSummary
+                    stockFilters
+                } else if selected != .partners && selected != .recipes {
+                    SegmentedTrack(options: filterOptions, value: $filter)
+                }
             }
+        }
+    }
+
+    private var warehouseSummary: some View {
+        let rows = selected == .products ? (data.products ?? []) : data.stock
+        let threshold = selected == .materials ? data.minimum : nil
+        let summary = StockSummary(rows, minimum: threshold)
+        let valuation = selected == .products
+            ? rows.compactMap { item -> Decimal? in item.price.map { item.quantity * $0 } }.reduce(Decimal.zero, +)
+            : (InventoryValuation(stock: data.stock, lots: data.stockLots, supplier: nil).total ?? 0)
+        return HStack(spacing: 8) {
+            summaryChip("\(rows.count) поз.", selected: false) {}
+            summaryChip(valuation.display, selected: false) {}
+            Button {
+                VectoHaptic.tap()
+                stockScope = stockScope == .attention ? .all : .attention
+            } label: {
+                Text(summary.low == 0 ? "Норма" : "Мало · \(summary.low)")
+                    .font(.system(size: 12.5, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(summary.low > 0 ? VectoTheme.ink : VectoTheme.mute)
+                    .padding(.horizontal, 12)
+                    .frame(height: 32)
+                    .background(stockScope == .attention ? VectoTheme.stoneDeep : VectoTheme.stone, in: Capsule())
+                    .overlay(Capsule().strokeBorder(VectoTheme.line, lineWidth: 0.5))
+            }
+            .buttonStyle(.plain)
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func summaryChip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Text(title)
+            .font(.system(size: 12.5, weight: .medium).monospacedDigit())
+            .foregroundStyle(VectoTheme.ink)
+            .padding(.horizontal, 12)
+            .frame(height: 32)
+            .background(VectoTheme.stone, in: Capsule())
+            .overlay(Capsule().strokeBorder(VectoTheme.line, lineWidth: 0.5))
+    }
+
+    private var stockFilters: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                FilterChip(title: "Все", selected: stockScope == .all) { stockScope = .all }
+                FilterChip(title: "В наличии", selected: stockScope == .inStock) { stockScope = .inStock }
+                FilterChip(title: "Мало", selected: stockScope == .low) { stockScope = .low }
+                FilterChip(title: "Нет", selected: stockScope == .empty) { stockScope = .empty }
+            }
+        }
+    }
+
+    private var pageActionTitle: String? {
+        switch selected {
+        case .materials: return canCreate(.purchase) ? "Добавить" : nil
+        case .products: return canCreate(.production) ? "Добавить" : (canCreate(.sale) ? "Добавить" : nil)
+        case .purchases: return canCreate(.purchase) ? "Добавить" : nil
+        case .production: return canCreate(.production) ? "Добавить" : nil
+        case .sales: return canCreate(.sale) ? "Добавить" : nil
+        default: return nil
+        }
+    }
+
+    private var pageAction: (() -> Void)? {
+        guard pageActionTitle != nil else { return nil }
+        return {
+            switch selected {
+            case .materials, .purchases: creation = .purchase
+            case .products: creation = canCreate(.production) ? .production : .sale
+            case .production: creation = .production
+            case .sales: creation = .sale
+            default: break
+            }
+        }
+    }
+
+    private func settlePreviewRoute() {
+        let screen = ProcessInfo.processInfo.arguments.last ?? ""
+        if screen == "Меню" { menu = true }
+        if screen == "Аналитика" {
+            selected = .overview
+            layout = 1
+            summaryOpen = true
+        }
+        if screen == "Задание" { creation = .production }
+        if screen == "Компактный" { layout = 2 }
+        if screen == "Карточка" {
+            selected = .materials
+            UserDefaults.standard.set(VectoViewMode.cards.rawValue, forKey: "vecto.viewMode")
+        }
+        if screen == "Приёмка" {
+            selected = .purchases
+            filter = .open
+            order = data.waiting.first
+        }
+        if screen == "Правка" {
+            selected = .materials
+            editing = data.stock.first
         }
     }
 
@@ -1289,8 +1552,7 @@ struct MainTabs: View {
         case .products, .materials:
             if let rows = selected == .products ? data.products : Optional(data.stock) {
                 let threshold = selected == .materials ? data.minimum : nil
-                let items = rows.filter { matches($0.name) && (filter == .all ||
-                    (filter == .open ? $0.needsStock(threshold) : $0.quantity > 0)) }
+                let items = rows.filter { matches($0.name) && stockVisible($0, threshold) }
                 resultCount(items.count)
                 if !items.isEmpty {
                     if showingTable {
@@ -1311,10 +1573,17 @@ struct MainTabs: View {
             }
             resultCount(orders.count)
             if !orders.isEmpty {
-                if showingTable {
-                    purchaseTable(orders)
-                } else {
-                    ForEach(orders) { row in purchaseCard(row) }
+                DateGroupedBoard(
+                    items: orders,
+                    date: { $0.date },
+                    pending: { !$0.received },
+                    total: { rows in
+                        let sum = rows.compactMap(\.amount).reduce(Decimal.zero, +)
+                        return data.currency.isEmpty ? sum.display : "\(sum.display) \(data.currency)"
+                    }
+                ) { rows in
+                    if showingTable { purchaseTable(rows, embedded: true) }
+                    else { groupedCards(rows) { purchaseCard($0, embedded: true) } }
                 }
             }
         case .production:
@@ -1329,12 +1598,25 @@ struct MainTabs: View {
                 $0.status == (filter == .open ? "pending" : "completed")) }
             resultCount(items.count)
             if !items.isEmpty {
-                if showingTable {
-                    ProductionTable(items: items,
-                                    canRelease: data.access.allows("materials") && !store.busy && !store.stale,
-                                    release: { job = $0 })
-                } else {
-                    ForEach(items) { row in productionCard(row) }
+                DateGroupedBoard(
+                    items: items,
+                    date: { $0.date },
+                    pending: { $0.status == "pending" },
+                    total: { rows in
+                        let units = Set(rows.map(\.unit))
+                        guard units.count == 1, let unit = units.first else { return "\(rows.count) поз." }
+                        let sum = rows.reduce(Decimal.zero) { $0 + ($1.planQuantity ?? $1.quantity) }
+                        return "\(sum.display) \(unit)"
+                    }
+                ) { rows in
+                    if showingTable {
+                        ProductionTable(items: rows,
+                                        canRelease: data.access.allows("materials") && !store.busy && !store.stale,
+                                        embedded: true,
+                                        release: { job = $0 })
+                    } else {
+                        groupedCards(rows) { productionCard($0) }
+                    }
                 }
             }
         case .recipes, .sales, .partners: otherPages
@@ -1351,7 +1633,7 @@ struct MainTabs: View {
                 Text(String(count)).monospacedDigit().bold()
                 Spacer()
                 if store.stale { Image(systemName: "wifi.slash") }
-                else { Text(data.refreshed, style: .time).foregroundStyle(.secondary) }
+                else { Text(WarehouseDate.clock(data.refreshed)).foregroundStyle(.secondary) }
             }.font(.caption)
         }
     }
@@ -1372,7 +1654,32 @@ struct MainTabs: View {
         return Text(row.price.map { count + " × " + $0.display } ?? count).foregroundStyle(.secondary)
     }
 
+    private func stockVisible(_ row: Material, _ threshold: Decimal?) -> Bool {
+        switch stockScope {
+        case .all: return true
+        case .inStock: return row.quantity > 0
+        case .low: return row.quantity > 0 && row.needsStock(threshold)
+        case .empty: return row.quantity <= 0
+        case .attention: return row.needsStock(threshold)
+        }
+    }
+
+    private func groupedCards<Item: Identifiable, Card: View>(_ items: [Item], @ViewBuilder card: @escaping (Item) -> Card) -> some View {
+        VStack(spacing: 0) {
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                card(item)
+                if index < items.count - 1 {
+                    Rectangle().fill(VectoTheme.line).frame(height: 0.5).padding(.leading, 14)
+                }
+            }
+        }
+    }
+
     private func purchaseCard(_ row: Purchase) -> some View {
+        purchaseCard(row, embedded: false)
+    }
+
+    private func purchaseCard(_ row: Purchase, embedded: Bool) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
                 SectionGlyph(symbol: row.received ? "checkmark" : "truck.box", hue: row.received ? .stockOK : .copper)
@@ -1401,7 +1708,9 @@ struct MainTabs: View {
             Text(row.received ? "Принято · \(row.receivedDate.map(WarehouseDate.label) ?? "дата не указана")" :
                     "В пути · \(WarehouseDate.label(row.date))")
                 .font(.caption.weight(.medium)).foregroundStyle(row.received ? Color.stockOK : VectoTheme.warning)
-        }.panel()
+        }
+        .padding(embedded ? 12 : 0)
+        .modifier(EmbeddedCardChrome(embedded: embedded))
         .cardSwipe(trailing: row.canReceive && !store.busy && !store.stale
                    ? [CardSwipeAction("Принять", icon: "checkmark", run: { order = row })]
                    : [])
@@ -1415,16 +1724,27 @@ struct MainTabs: View {
             }
             resultCount(items.count)
             if !items.isEmpty {
-                if showingTable {
-                    saleTable(items)
-                } else {
-                    ForEach(items) { row in saleCard(row) }
+                DateGroupedBoard(
+                    items: items,
+                    date: { $0.date },
+                    pending: { !$0.shipped },
+                    total: { rows in
+                        let sum = rows.compactMap { row in row.price.map { $0 * row.quantity } }.reduce(Decimal.zero, +)
+                        return data.currency.isEmpty ? sum.display : "\(sum.display) \(data.currency)"
+                    }
+                ) { rows in
+                    if showingTable { saleTable(rows, embedded: true) }
+                    else { groupedCards(rows) { saleCard($0, embedded: true) } }
                 }
             }
         } else { failedPage }
     }
 
     private func saleCard(_ row: Sale) -> some View {
+        saleCard(row, embedded: false)
+    }
+
+    private func saleCard(_ row: Sale, embedded: Bool) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
                 SectionGlyph(symbol: "arrow.up.right", hue: row.shipped ? .stockOK : .copper)
@@ -1447,7 +1767,9 @@ struct MainTabs: View {
                     Text("Проверьте остаток продукции, единицу и цену.").font(.footnote)
                 }
             }
-        }.panel()
+        }
+        .padding(embedded ? 12 : 0)
+        .modifier(EmbeddedCardChrome(embedded: embedded))
         .cardSwipe(trailing: saleSwipe(row))
     }
 
@@ -1458,15 +1780,15 @@ struct MainTabs: View {
         })]
     }
 
-    private func purchaseTable(_ orders: [Purchase]) -> some View {
+    private func purchaseTable(_ orders: [Purchase], embedded: Bool = false) -> some View {
         VectoTable(
             columns: [
-                VectoTableColumn(id: "name", title: "Материал / Дата", flexible: true),
-                VectoTableColumn(id: "qty", title: "Кол-во", alignment: .trailing, width: 72),
-                VectoTableColumn(id: "sum", title: "Сумма", alignment: .trailing, width: 78),
-                VectoTableColumn(id: "status", title: "Статус", alignment: .trailing, width: 70)
+                VectoTableColumn(id: "name", title: "Материал", flexible: true),
+                VectoTableColumn(id: "qty", title: "Кол-во", alignment: .trailing),
+                VectoTableColumn(id: "sum", title: data.currency.isEmpty ? "Сумма" : "Сумма, \(data.currency)", alignment: .trailing)
             ],
             items: orders,
+            chrome: !embedded,
             onSelect: { row in if row.canReceive && !store.busy && !store.stale { order = row } },
             trailingSwipe: { row in
                 row.canReceive && !store.busy && !store.stale
@@ -1474,29 +1796,25 @@ struct MainTabs: View {
                     : []
             }
         ) { row, _ in
-            HStack(spacing: 8) {
+            HStack(spacing: 10) {
                 TableNameCell(title: row.materialName,
-                              subtitle: "\(data.supplier(row)) · \(WarehouseDate.label(row.date))",
-                              tone: row.received ? Color.stockOK : VectoTheme.warning)
-                TableValueCell(text: row.quantity.display, width: 72)
-                TableValueCell(text: money(row.amount), width: 78)
-                TableValueCell(text: row.received ? "Принято" : "В пути",
-                               mono: false,
-                               tone: row.received ? Color.stockOK : VectoTheme.warning,
-                               width: 70)
+                              subtitle: data.supplier(row),
+                              tone: row.received ? VectoTheme.ok : VectoTheme.warning)
+                TableValueCell(text: "\(row.quantity.display) \(row.unit ?? "")")
+                TableValueCell(text: row.amount?.display ?? "—")
             }
         }
     }
 
-    private func saleTable(_ items: [Sale]) -> some View {
+    private func saleTable(_ items: [Sale], embedded: Bool = false) -> some View {
         VectoTable(
             columns: [
-                VectoTableColumn(id: "name", title: "Товар / Дата", flexible: true),
-                VectoTableColumn(id: "qty", title: "Кол-во", alignment: .trailing, width: 68),
-                VectoTableColumn(id: "sum", title: "Сумма", alignment: .trailing, width: 78),
-                VectoTableColumn(id: "status", title: "Статус", alignment: .trailing, width: 78)
+                VectoTableColumn(id: "name", title: "Товар", flexible: true),
+                VectoTableColumn(id: "qty", title: "Кол-во", alignment: .trailing),
+                VectoTableColumn(id: "sum", title: data.currency.isEmpty ? "Сумма" : "Сумма, \(data.currency)", alignment: .trailing)
             ],
             items: items,
+            chrome: !embedded,
             onSelect: { row in
                 if !row.shipped, let products = data.products, let plan = try? ShipmentPlan(sale: row, products: products) {
                     shipment = plan
@@ -1504,16 +1822,12 @@ struct MainTabs: View {
             },
             trailingSwipe: { saleSwipe($0) }
         ) { row, _ in
-            HStack(spacing: 8) {
+            HStack(spacing: 10) {
                 TableNameCell(title: row.productName,
-                              subtitle: "\(customer(row)) · \(WarehouseDate.label(row.shippedDate ?? row.date))",
-                              tone: row.shipped ? Color.stockOK : VectoTheme.warning)
-                TableValueCell(text: row.quantity.display, width: 68)
-                TableValueCell(text: money(row.price.map { $0 * row.quantity }), width: 78)
-                TableValueCell(text: row.shipped ? "Отгружено" : "К отгрузке",
-                               mono: false,
-                               tone: row.shipped ? Color.stockOK : VectoTheme.warning,
-                               width: 78)
+                              subtitle: customer(row),
+                              tone: row.shipped ? VectoTheme.ok : VectoTheme.warning)
+                TableValueCell(text: "\(row.quantity.display) \(row.unit ?? "")")
+                TableValueCell(text: row.price.map { ($0 * row.quantity).display } ?? "—")
             }
         }
     }
@@ -2019,7 +2333,7 @@ private struct StaffView: View {
             }.padding(16)
         }
         .vectoKeyboardChrome()
-        .background(Backdrop()).navigationTitle("Сотрудники").navigationBarTitleDisplayMode(.inline)
+        .background(Backdrop()).navigationTitle("").navigationBarTitleDisplayMode(.inline)
         .enableInteractivePop()
         .task(id: store.pulse) { await fetch() }.refreshable { await fetch() }
         .sheet(isPresented: $creating) { StaffEditor(member: nil) { await fetch() }.vectoSheetChrome() }
@@ -2126,12 +2440,7 @@ struct AmountField: View {
     @Binding var value: String
 
     var body: some View {
-        LabeledContent(title) {
-            TextField("0", text: $value).keyboardType(.decimalPad)
-                .multilineTextAlignment(.trailing).monospacedDigit()
-                .submitLabel(.done)
-                .frame(minWidth: 92).accessibilityLabel(title)
-        }
+        InlineField(title: title, text: $value)
     }
 }
 
@@ -2145,36 +2454,45 @@ private struct TillHistory: View {
     @State private var attempt = UUID()
 
     var body: some View {
-        List {
-            DatePicker("Дата чека", selection: $date, displayedComponents: .date)
-                .environment(\.timeZone, TimeZone(identifier: "Asia/Tashkent") ?? .current)
-            if loading { ProgressView() }
-            else if failed {
-                Button("Не удалось загрузить · повторить") { attempt = UUID() }
-            } else if entries.isEmpty { Text("За этот день чеков нет").foregroundStyle(.secondary) }
-            ForEach(entries) { entry in
-                DisclosureGroup {
-                    ForEach(entry.lines.indices, id: \.self) { i in
-                        let line = entry.lines[i]
-                        LabeledContent(line.name ?? line.itemId,
-                                       value: "\(line.quantity.display) × \(line.price.display)")
-                    }
-                    if entry.discount > 0 { LabeledContent("Скидка", value: entry.discount.display) }
-                    ForEach(entry.payments.indices, id: \.self) { i in
-                        let part = entry.payments[i]
-                        let names = ["cash":"Наличные", "card":"Карта", "transfer":"Перевод", "credit":"В долг", "other":"Прочее"]
-                        LabeledContent(names[part.method] ?? part.method, value: part.amount.display)
-                    }
-                    Text(entry.id).font(.caption2.monospaced()).textSelection(.enabled)
-                } label: {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text((entry.isReturn ? "Возврат" : "Чек") + " №" + (entry.number ?? "—")).font(.headline)
-                        Text(entry.date.map(WarehouseDate.label) ?? "").font(.caption).foregroundStyle(.secondary)
-                        Text("\(entry.total.display) \(currency)").bold().monospacedDigit()
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                PageHeader(title: "История кассы", subtitle: "Чеки выбранного дня")
+                DatePicker("Дата чека", selection: $date, displayedComponents: .date)
+                    .environment(\.timeZone, TimeZone(identifier: "Asia/Tashkent") ?? .current)
+                    .environment(\.locale, Locale(identifier: "ru_RU"))
+                    .padding(.horizontal, 4)
+                if loading { LoadingGlass(text: "Загружаем чеки") }
+                else if failed {
+                    ActionPill(title: "Повторить") { attempt = UUID() }
+                } else if entries.isEmpty {
+                    EmptyGlass(icon: "receipt", title: "Чеков нет", text: "За этот день касса не проводила чеки.")
+                } else {
+                    DateGroupedBoard(
+                        items: entries,
+                        date: { $0.date ?? "" },
+                        pending: { $0.status != "paid" },
+                        total: { rows in
+                            let sum = rows.reduce(Decimal.zero) { $0 + $1.total }
+                            return currency.isEmpty ? sum.display : "\(sum.display) \(currency)"
+                        }
+                    ) { rows in
+                        VStack(spacing: 0) {
+                            ForEach(Array(rows.enumerated()), id: \.element.id) { index, entry in
+                                receiptRow(entry)
+                                if index < rows.count - 1 {
+                                    Rectangle().fill(VectoTheme.line).frame(height: 0.5).padding(.leading, 14)
+                                }
+                            }
+                        }
                     }
                 }
             }
-        }.navigationTitle("История чеков").scrollContentBackground(.hidden).background(Backdrop())
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+        }
+        .navigationTitle("")
+        .navigationBarTitleDisplayMode(.inline)
+        .background(Backdrop())
             .refreshable { attempt = UUID() }
             .enableInteractivePop()
             .task(id: WarehouseDate.key(date) + attempt.uuidString + String(store.pulse)) {
@@ -2192,6 +2510,40 @@ private struct TillHistory: View {
                 }
                 loading = false
             }
+    }
+
+    private func receiptRow(_ entry: TillHistoryEntry) -> some View {
+        DisclosureGroup {
+            ForEach(entry.lines.indices, id: \.self) { i in
+                let line = entry.lines[i]
+                LabeledContent(line.name ?? line.itemId,
+                               value: "\(line.quantity.display) × \(line.price.display)")
+            }
+            if entry.discount > 0 { LabeledContent("Скидка", value: entry.discount.display) }
+            ForEach(entry.payments.indices, id: \.self) { i in
+                let part = entry.payments[i]
+                let names = ["cash": "Наличные", "card": "Карта", "transfer": "Перевод", "credit": "В долг", "other": "Прочее"]
+                LabeledContent(names[part.method] ?? part.method, value: part.amount.display)
+            }
+            Text(entry.id).font(.caption2.monospaced()).textSelection(.enabled)
+        } label: {
+            HStack(alignment: .center, spacing: 10) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text((entry.isReturn ? "Возврат" : "Чек") + " №" + (entry.number ?? "—"))
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(VectoTheme.ink)
+                    Text(entry.date.map(WarehouseDate.label) ?? "Без даты")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(VectoTheme.mute)
+                }
+                Spacer(minLength: 8)
+                Text(entry.total.display)
+                    .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(VectoTheme.ink)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+        }
     }
 }
 
@@ -2284,7 +2636,11 @@ private struct TillView: View {
                 Section(shift == nil ? "Основной склад · новая смена" : "Основной склад · смена открыта") {
                     if shift != nil {
                         Button { showShift.toggle() } label: {
-                            Label(showShift ? "Скрыть смену" : "Управление сменой", systemImage: "cashregister")
+                            HStack {
+                                Label(showShift ? "Скрыть смену" : "Управление сменой", systemImage: "cashregister")
+                                Spacer()
+                                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(VectoTheme.mute)
+                            }
                         }
                     }
                     if shift == nil || showShift {

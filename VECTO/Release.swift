@@ -26,7 +26,7 @@ struct ProductionCard: View {
                 HStack {
                     Text("Выпущено \(done.display) из \(total.display) \(task.unit)")
                     Spacer()
-                    Text(ratio.formatted(.percent.precision(.fractionLength(0)))).foregroundStyle(Color.copper)
+                    Text("\(Int((ratio * 100).rounded()))%").foregroundStyle(VectoTheme.ink)
                 }.font(.subheadline)
                 ProgressView(value: ratio)
             }
@@ -39,8 +39,7 @@ struct ProductionCard: View {
                 }
                 Spacer()
                 if task.status == "pending" && canRelease {
-                    Button(action: release) { Label("Выпустить", systemImage: "checkmark") }
-                        .vectoAction().buttonBorderShape(.capsule).controlSize(.regular)
+                    ActionPill(title: "Выпустить", icon: "checkmark", filled: true, action: release)
                 }
             }
         }.panel()
@@ -50,16 +49,17 @@ struct ProductionCard: View {
 struct ProductionTable: View {
     let items: [Production]
     let canRelease: Bool
+    var embedded = false
     let release: (Production) -> Void
 
     var body: some View {
         VectoTable(
             columns: [
-                VectoTableColumn(id: "name", title: "Изделие / Дата", flexible: true),
-                VectoTableColumn(id: "plan", title: "План / Факт", alignment: .trailing, width: 92),
-                VectoTableColumn(id: "status", title: "Статус", alignment: .trailing, width: 78)
+                VectoTableColumn(id: "name", title: "Изделие", flexible: true),
+                VectoTableColumn(id: "plan", title: "План / Факт", alignment: .trailing)
             ],
             items: items,
+            chrome: !embedded,
             onSelect: { row in
                 if row.status == "pending" && canRelease { release(row) }
             },
@@ -77,15 +77,11 @@ struct ProductionTable: View {
         let plan = row.planQuantity ?? row.quantity
         let fact = row.status == "completed" ? (row.planQuantity ?? row.quantity) : max(0, plan - row.quantity)
         let pending = row.status == "pending"
-        return HStack(spacing: 8) {
+        return HStack(spacing: 10) {
             TableNameCell(title: row.name,
-                          subtitle: WarehouseDate.label(row.completedDate ?? row.date),
-                          tone: pending ? VectoTheme.warning : Color.stockOK)
-            TableValueCell(text: "\(plan.display) / \(fact.display)", width: 92)
-            TableValueCell(text: pending ? "В работе" : "Готово",
-                           mono: false,
-                           tone: pending ? VectoTheme.warning : Color.stockOK,
-                           width: 78)
+                          subtitle: pending ? "В работе" : "Готово",
+                          tone: pending ? VectoTheme.warning : VectoTheme.ok)
+            TableValueCell(text: "\(plan.display) / \(fact.display) \(row.unit)")
         }
     }
 }
@@ -122,6 +118,7 @@ struct ReleaseSheet: View {
                         AmountField(title: "Выпустить сейчас, \(task.unit)", value: $quantity)
                         DatePicker("Продолжить", selection: $day, displayedComponents: .date)
                             .environment(\.timeZone, TimeZone(identifier: "Asia/Tashkent") ?? .current)
+                            .environment(\.locale, Locale(identifier: "ru_RU"))
                     }
                 }
                 switch preview {
