@@ -144,30 +144,11 @@ struct RecipesBoard: View {
             }
             .padding(.horizontal, 4)
             HStack(spacing: 8) {
-                Button {
-                    VectoHaptic.tap()
-                    editing = recipe
-                } label: {
-                    Label("Изменить", systemImage: "pencil")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity, minHeight: 42)
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(Color.copper)
-                .background(Color.copper.opacity(0.12), in: Capsule())
+                ActionPill(title: "Изменить", icon: "pencil") { editing = recipe }
                 if data.access.allows("production") {
-                    Button {
-                        VectoHaptic.confirm()
-                        produce?(recipe)
-                    } label: {
-                        Label("Выпуск", systemImage: "flask")
-                            .font(.subheadline.weight(.semibold))
-                            .frame(maxWidth: .infinity, minHeight: 42)
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(VectoTheme.honeyInk)
-                    .background(VectoTheme.honey, in: Capsule())
+                    ActionPill(title: "Выпуск", icon: "flask", filled: true) { produce?(recipe) }
                 }
+                Spacer(minLength: 0)
             }
         }.panel()
         .cardSwipe(
@@ -224,32 +205,17 @@ private struct RecipeDetailSheet: View {
                     PageHeader(title: recipe.name, subtitle: "Выход \(recipe.outputQuantity.display) \(recipe.outputUnit)")
                     ingredientTable
                     HStack(spacing: 8) {
-                        Button {
-                            VectoHaptic.tap()
+                        ActionPill(title: "Изменить", icon: "pencil") {
                             dismiss()
                             edit()
-                        } label: {
-                            Label("Изменить", systemImage: "pencil")
-                                .font(.subheadline.weight(.semibold))
-                                .frame(maxWidth: .infinity, minHeight: 42)
                         }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(Color.copper)
-                        .vectoGlass(Capsule(), interactive: true)
                         if data.access.allows("production") {
-                            Button {
-                                VectoHaptic.confirm()
+                            ActionPill(title: "Выпуск", icon: "flask", filled: true) {
                                 dismiss()
                                 produce?(recipe)
-                            } label: {
-                                Label("Выпуск", systemImage: "flask")
-                                    .font(.subheadline.weight(.semibold))
-                                    .frame(maxWidth: .infinity, minHeight: 42)
                             }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(VectoTheme.honeyInk)
-                            .vectoGlass(Capsule(), tint: VectoTheme.honey, interactive: true)
                         }
+                        Spacer(minLength: 0)
                     }
                 }
                 .padding(16)
@@ -377,16 +343,9 @@ private struct RecipeSheet: View {
                             }
                         }
                     }
-                    Button {
+                    ActionPill(title: "Добавить сырьё", icon: "plus") {
                         parts.append(PartLine())
-                    } label: {
-                        Label("Добавить сырьё", systemImage: "plus")
-                            .font(.subheadline.weight(.semibold))
-                            .frame(maxWidth: .infinity, minHeight: 44)
                     }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(Color.copper)
-                    .background(Color.copper.opacity(0.12), in: Capsule())
                     if !problem.isEmpty { Text(problem).foregroundStyle(VectoTheme.danger) }
                 }.padding(20)
             }

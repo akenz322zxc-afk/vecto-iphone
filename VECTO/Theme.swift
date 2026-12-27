@@ -228,18 +228,7 @@ struct PageHeader: View {
                 }
                 Spacer(minLength: 8)
                 if let actionTitle, let action {
-                    Button {
-                        VectoHaptic.tap()
-                        action()
-                    } label: {
-                        Label(actionTitle, systemImage: "plus")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 14)
-                            .frame(minHeight: 44)
-                            .background(VectoTheme.ink, in: Capsule())
-                    }
-                    .buttonStyle(.plain)
+                    ActionPill(title: actionTitle, icon: "plus", filled: true, action: action)
                 }
             }
         }
@@ -266,14 +255,58 @@ struct EmptyGlass: View {
             Text(text).font(.system(size: 13)).foregroundStyle(VectoTheme.mute)
                 .multilineTextAlignment(.center).frame(maxWidth: 280)
             if let actionTitle, let action {
-                Button(actionTitle, action: action)
-                    .font(.subheadline.weight(.medium))
-                    .padding(.horizontal, 16).frame(minHeight: 40)
-                    .vectoGlass(Capsule(), interactive: true)
+                ActionPill(title: actionTitle, action: action)
             }
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 28)
+    }
+}
+
+struct ActionPill: View {
+    let title: String
+    var icon: String? = nil
+    var filled = false
+    let action: () -> Void
+
+    var body: some View {
+        Button {
+            VectoHaptic.tap()
+            action()
+        } label: {
+            HStack(spacing: 6) {
+                if let icon {
+                    Image(systemName: icon)
+                        .font(.system(size: 13, weight: .medium))
+                }
+                Text(title)
+                    .font(.system(size: 13.5, weight: .medium))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(filled ? Color.white : VectoTheme.ink)
+            .padding(.horizontal, 15)
+            .frame(height: 36)
+            .background {
+                if filled { Capsule().fill(VectoTheme.ink) }
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .modifier(ActionPillChrome(filled: filled))
+        .frame(minHeight: 44)
+        .fixedSize(horizontal: true, vertical: false)
+    }
+}
+
+private struct ActionPillChrome: ViewModifier {
+    let filled: Bool
+
+    func body(content: Content) -> some View {
+        if filled {
+            content
+        } else {
+            content.vectoGlass(Capsule(), interactive: true)
+        }
     }
 }
 
@@ -288,14 +321,14 @@ struct HoneyButton: View {
             VectoHaptic.confirm()
             action()
         } label: {
-            HStack(spacing: 8) {
+            HStack(spacing: 7) {
                 if busy { ProgressView().tint(.white) }
-                else if let icon { Image(systemName: icon) }
-                Text(title).font(.system(size: 15, weight: .semibold))
+                else if let icon { Image(systemName: icon).font(.system(size: 14, weight: .medium)) }
+                Text(title).font(.system(size: 15, weight: .medium))
             }
             .foregroundStyle(.white)
             .padding(.horizontal, 18)
-            .frame(maxWidth: .infinity, minHeight: 48)
+            .frame(maxWidth: .infinity, minHeight: 44)
             .background(VectoTheme.ink, in: Capsule())
         }.buttonStyle(.plain).disabled(busy)
     }
@@ -313,20 +346,22 @@ struct SegmentedTrack<Value: Hashable>: View {
                     value = option.0
                 } label: {
                     Text(option.1)
-                        .font(.system(size: 13, weight: .medium))
+                        .font(.system(size: 12.5, weight: .medium))
                         .foregroundStyle(value == option.0 ? Color.white : VectoTheme.mute)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
-                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .frame(maxWidth: .infinity, minHeight: 32)
                         .background {
                             if value == option.0 {
                                 Capsule().fill(VectoTheme.ink)
                             }
                         }
+                        .contentShape(Capsule())
                 }.buttonStyle(.plain)
             }
         }
-        .padding(4)
+        .padding(3)
+        .frame(minHeight: 38)
         .vectoGlass(Capsule(), interactive: true)
     }
 }
@@ -342,9 +377,9 @@ struct FilterChip: View {
             action()
         } label: {
             Text(title)
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: 12.5, weight: .medium))
                 .padding(.horizontal, 12)
-                .frame(minHeight: 34)
+                .frame(minHeight: 32)
                 .foregroundStyle(selected ? Color.white : VectoTheme.ink)
                 .background {
                     if selected { Capsule().fill(VectoTheme.ink) }

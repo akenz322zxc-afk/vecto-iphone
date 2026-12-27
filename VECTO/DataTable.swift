@@ -28,12 +28,14 @@ struct ViewModeToggle: View {
             stored = mode.rawValue
         } label: {
             Image(systemName: icon)
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(size: 12.5, weight: .medium))
                 .foregroundStyle(selected ? Color.white : VectoTheme.mute)
-                .frame(width: 44, height: 36)
+                .frame(width: 36, height: 32)
                 .background {
                     if selected { Capsule().fill(VectoTheme.ink) }
                 }
+                .contentShape(Rectangle())
+                .frame(minWidth: 44, minHeight: 44)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)

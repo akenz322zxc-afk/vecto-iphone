@@ -250,7 +250,7 @@ struct StockEditor: View {
             .safeAreaInset(edge: .bottom, spacing: 8) {
                 Button { confirm = true } label: {
                     Label(saving ? "Сохраняем…" : "Сохранить", systemImage: "checkmark").frame(maxWidth: .infinity, minHeight: 30)
-                }.vectoAction().controlSize(.large).padding(.horizontal, 18).padding(.bottom, 8)
+                }.vectoAction().controlSize(.regular).padding(.horizontal, 18).padding(.bottom, 8)
                     .disabled(!valid || saving || store.busy || store.stale || stopped)
             }
             .alert("Сохранить изменения?", isPresented: $confirm) {

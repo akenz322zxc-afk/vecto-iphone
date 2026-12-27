@@ -635,12 +635,7 @@ struct CalendarBoard: View {
             HStack {
                 Text(longDay(selected)).font(.system(size: 18, weight: .semibold))
                 Spacer()
-                Button {
-                    creating = true
-                } label: {
-                    Label("Событие", systemImage: "plus")
-                        .font(.subheadline.weight(.semibold))
-                }.buttonStyle(.plain).foregroundStyle(Color.copper)
+                ActionPill(title: "Событие", icon: "plus") { creating = true }
             }
             let items = dayItems
             if loading && items.isEmpty { ProgressView() }
