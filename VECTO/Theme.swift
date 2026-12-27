@@ -230,7 +230,7 @@ struct PageHeader: View {
     var secondaryTitle: String? = nil
     var secondaryAction: (() -> Void)? = nil
 
-    init(title: String, subtitle: String? = nil, actionTitle: String? = nil, action: (@escaping () -> Void)? = nil) {
+    init(title: String, subtitle: String? = nil, actionTitle: String? = nil, action: (() -> Void)? = nil) {
         self.title = title
         self.subtitle = subtitle
         self.actionTitle = actionTitle
@@ -245,7 +245,7 @@ struct PageHeader: View {
         secondaryTitle: String,
         secondaryAction: @escaping () -> Void,
         actionTitle: String? = nil,
-        action: (@escaping () -> Void)? = nil
+        action: (() -> Void)? = nil
     ) {
         self.title = title
         self.subtitle = subtitle
