@@ -230,6 +230,31 @@ struct PageHeader: View {
     var secondaryTitle: String? = nil
     var secondaryAction: (() -> Void)? = nil
 
+    init(title: String, subtitle: String? = nil, actionTitle: String? = nil, action: (() -> Void)? = nil) {
+        self.title = title
+        self.subtitle = subtitle
+        self.actionTitle = actionTitle
+        self.action = action
+        self.secondaryTitle = nil
+        self.secondaryAction = nil
+    }
+
+    init(
+        title: String,
+        subtitle: String? = nil,
+        secondaryTitle: String,
+        secondaryAction: @escaping () -> Void,
+        actionTitle: String? = nil,
+        action: (() -> Void)? = nil
+    ) {
+        self.title = title
+        self.subtitle = subtitle
+        self.secondaryTitle = secondaryTitle
+        self.secondaryAction = secondaryAction
+        self.actionTitle = actionTitle
+        self.action = action
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 12) {
@@ -579,7 +604,7 @@ struct SummaryToggle: View {
     }
 }
 
-struct MenuField<Selection: Hashable, Content: View>: View {
+struct MenuField<Content: View>: View {
     let title: String
     let value: String
     @ViewBuilder var content: () -> Content
