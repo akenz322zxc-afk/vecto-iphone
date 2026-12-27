@@ -16,6 +16,8 @@ struct ChatView: View {
     var body: some View {
         VStack(spacing: 0) {
             PageHeader(title: "Чат", subtitle: peerTitle)
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
             if !people.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
@@ -76,18 +78,28 @@ struct ChatView: View {
                     Button { attachNote.toggle() } label: {
                         Image(systemName: "paperclip").frame(width: 36, height: 44)
                     }.buttonStyle(.plain).foregroundStyle(.secondary)
-                    TextField(peer == nil ? "Сообщение команде" : "Сообщение", text: $message, axis: .vertical)
+                    TextField("", text: $message, prompt: Text("Сообщение").foregroundStyle(Color(red: 0.443, green: 0.443, blue: 0.478)), axis: .vertical)
                         .lineLimit(1...4)
                         .submitLabel(.send)
                         .onSubmit { Task { await send() } }
                         .padding(.horizontal, 12).padding(.vertical, 10)
                         .frame(minHeight: 44)
-                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .overlay(GlassRim(cornerRadius: 14))
+                        .background(VectoTheme.stone, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(VectoTheme.line, lineWidth: 1))
                         .disabled(sending)
-                    HoneyButton(title: "Отправить", icon: "paperplane.fill", busy: sending) {
+                    Button {
                         Task { await send() }
-                    }.disabled(sending || uncertain || clean.isEmpty || clean.count > 2000)
+                    } label: {
+                        Image(systemName: "arrow.up")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 36, height: 36)
+                            .background(VectoTheme.ink, in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(sending || uncertain || clean.isEmpty || clean.count > 2000)
+                    .opacity(sending || uncertain || clean.isEmpty || clean.count > 2000 ? 0.38 : 1)
+                    .accessibilityLabel("Отправить")
                 }.padding(.horizontal, 14).padding(.vertical, 12)
             }
             .vectoGlass(RoundedRectangle(cornerRadius: 30, style: .continuous))
@@ -120,8 +132,9 @@ struct ChatView: View {
     private func personChip(_ username: String?, _ title: String) -> some View {
         Button { peer = username; Task { await fetch() } } label: {
             Text(title).font(.caption.weight(.semibold))
+                .foregroundStyle(peer == username ? Color.white : VectoTheme.ink)
                 .padding(.horizontal, 12).frame(minHeight: 32)
-                .background(peer == username ? VectoTheme.honey.opacity(0.28) : Color.primary.opacity(0.08), in: Capsule())
+                .background(peer == username ? VectoTheme.ink : VectoTheme.stone, in: Capsule())
         }.buttonStyle(.plain)
     }
 
@@ -132,28 +145,28 @@ struct ChatView: View {
             if !mine { AvatarMark(name: row.displayName, size: 28) }
             VStack(alignment: .leading, spacing: 4) {
                 if !mine && peer == nil {
-                    Text(row.displayName).font(.system(size: 12, weight: .bold)).foregroundStyle(VectoTheme.honey)
+                    Text(row.displayName).font(.system(size: 12, weight: .bold)).foregroundStyle(VectoTheme.mute)
                 }
                 if let quote = row.replyBody, !quote.isEmpty {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(row.replyAuthor ?? "Сообщение").font(.caption2.weight(.semibold)).foregroundStyle(VectoTheme.honey)
-                        Text(quote).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                        Text(row.replyAuthor ?? "Сообщение").font(.caption2.weight(.semibold)).foregroundStyle(mine ? Color.white.opacity(0.8) : VectoTheme.mute)
+                        Text(quote).font(.caption).foregroundStyle(mine ? Color.white.opacity(0.72) : VectoTheme.mute).lineLimit(2)
                     }
                     .padding(8)
-                    .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .background((mine ? Color.white.opacity(0.12) : Color.white), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
-                Text(row.body).font(.system(size: 14)).textSelection(.enabled)
+                Text(row.body).font(.system(size: 14)).foregroundStyle(mine ? Color.white : VectoTheme.ink).textSelection(.enabled)
                 if let file = row.attachmentName, !file.isEmpty {
-                    Label(file, systemImage: "paperclip").font(.caption).foregroundStyle(.secondary)
+                    Label(file, systemImage: "paperclip").font(.caption).foregroundStyle(mine ? Color.white.opacity(0.8) : VectoTheme.mute)
                 }
                 HStack(spacing: 6) {
                     Spacer(minLength: 0)
-                    Text(timeLabel(row.created)).font(.system(size: 11)).foregroundStyle(.secondary)
+                    Text(timeLabel(row.created)).font(.system(size: 11)).foregroundStyle(mine ? Color.white.opacity(0.7) : VectoTheme.mute)
                     if row.canDelete(username: store.webSession?.account.username, role: store.data?.access.role, peer: peer) {
                         Button {
                             Task { await remove(row) }
                         } label: { Image(systemName: "trash").font(.system(size: 12)) }
-                            .buttonStyle(.plain).foregroundStyle(.secondary)
+                            .buttonStyle(.plain).foregroundStyle(mine ? Color.white.opacity(0.7) : VectoTheme.mute)
                             .accessibilityLabel("Удалить сообщение")
                     }
                 }
@@ -162,20 +175,9 @@ struct ChatView: View {
             .background {
                 UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: mine ? 16 : 4,
                                        bottomTrailingRadius: mine ? 4 : 16, topTrailingRadius: 16)
-                    .fill(.ultraThinMaterial)
-                UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: mine ? 16 : 4,
-                                       bottomTrailingRadius: mine ? 4 : 16, topTrailingRadius: 16)
-                    .fill(mine ? VectoTheme.honey.opacity(0.22) : Color.primary.opacity(0.06))
+                    .fill(mine ? VectoTheme.ink : VectoTheme.stone)
             }
-            .overlay(UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: mine ? 16 : 4,
-                                            bottomTrailingRadius: mine ? 4 : 16, topTrailingRadius: 16)
-                .strokeBorder(
-                    LinearGradient(colors: [Color.white.opacity(0.45), Color.primary.opacity(0.08)],
-                                   startPoint: .topLeading, endPoint: .bottomTrailing),
-                    lineWidth: 0.8
-                ))
             .frame(maxWidth: 320, alignment: mine ? .trailing : .leading)
-            if mine { AvatarMark(name: row.displayName, size: 28) }
             if !mine { Spacer(minLength: 40) }
         }
         .cardSwipe(
@@ -332,7 +334,18 @@ struct TasksView: View {
                                    actionTitle: filter == "done" ? nil : "Новая задача",
                                    action: filter == "done" ? nil : { creating = true })
                     } else {
-                        ForEach(visible) { task in taskRow(task) }
+                        let openTasks = visible.filter(\.open)
+                        let doneTasks = visible.filter(\.done)
+                        ForEach(openTasks) { task in taskRow(task) }
+                        if !doneTasks.isEmpty && filter != "done" {
+                            Text("Выполненные · \(doneTasks.count)")
+                                .font(.system(size: 12, weight: .medium, design: .monospaced))
+                                .foregroundStyle(VectoTheme.mute)
+                                .padding(.top, 8)
+                        }
+                        if filter == "done" || filter == "all" || filter == "mine" {
+                            ForEach(doneTasks) { task in taskRow(task) }
+                        }
                     }
                 }
                 .padding(14)
@@ -374,7 +387,8 @@ struct TasksView: View {
             Button { if canChange { editing = task } } label: {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(task.title).font(.system(size: 14, weight: .semibold))
-                        .strikethrough(task.done).foregroundStyle(task.done ? Color.secondary : Color.primary)
+                        .strikethrough(task.done)
+                        .foregroundStyle(task.done ? VectoTheme.mute : VectoTheme.ink)
                     if let note = task.note, !note.isEmpty {
                         Text(note).font(.system(size: 12.5)).foregroundStyle(.secondary)
                     }
@@ -411,8 +425,8 @@ struct TasksView: View {
             Text(text).font(.system(size: 11.5, weight: .semibold))
         }
         .padding(.horizontal, 8).frame(minHeight: 26)
-        .background((late ? VectoTheme.danger : Color.primary).opacity(0.12), in: Capsule())
-        .foregroundStyle(late ? VectoTheme.danger : Color.secondary)
+        .background((late ? VectoTheme.danger : VectoTheme.ink).opacity(late ? 0.14 : 0.08), in: Capsule())
+        .foregroundStyle(late ? Color(red: 0.557, green: 0.047, blue: 0.157) : VectoTheme.ink)
     }
 
     private func dotted(_ day: String) -> String {
@@ -481,6 +495,7 @@ private struct TaskSheet: View {
                     if hasDue {
                         DatePicker("Срок", selection: $due, displayedComponents: .date)
                             .environment(\.timeZone, TimeZone(identifier: "Asia/Tashkent") ?? .current)
+                            .environment(\.locale, Locale(identifier: "ru_RU"))
                     }
                     ChainGlassField(title: "Кому", hint: "Имя или логин сотрудника, необязательно", text: $assignee, focus: $focus, equals: .assignee, submit: .done) {
                         focus = nil
@@ -540,7 +555,8 @@ struct CalendarBoard: View {
     @State private var removing: CalendarEvent?
 
     private var grid: MonthGrid {
-        let calendar = Calendar(identifier: .gregorian)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Asia/Tashkent") ?? .gmt
         return MonthGrid(year: calendar.component(.year, from: month), month: calendar.component(.month, from: month))
     }
 
@@ -596,7 +612,7 @@ struct CalendarBoard: View {
                 ForEach(MonthGrid.weekdays, id: \.self) { day in
                     Text(day).font(.system(size: 12)).foregroundStyle(.secondary).frame(maxWidth: .infinity)
                 }
-                ForEach(grid.cells) { cell in
+                ForEach(grid.visibleCells) { cell in
                     Button {
                         selected = cell.day
                         if !cell.inMonth, let date = WarehouseDate.formatter("yyyy-MM-dd").date(from: cell.day) {
@@ -625,18 +641,27 @@ struct CalendarBoard: View {
                     }.buttonStyle(.plain)
                 }
             }
+            HStack(spacing: 12) {
+                legendDot(VectoTheme.ink, "Событие")
+                legendDot(VectoTheme.warning, "Поставка")
+                legendDot(VectoTheme.ok, "Выпуск")
+                Spacer(minLength: 0)
+            }
         }
         .padding(12)
         .vectoGlass(RoundedRectangle(cornerRadius: 30, style: .continuous))
     }
 
+    private func legendDot(_ color: Color, _ title: String) -> some View {
+        HStack(spacing: 5) {
+            Circle().fill(color).frame(width: 6, height: 6)
+            Text(title).font(.system(size: 11, weight: .medium)).foregroundStyle(VectoTheme.mute)
+        }
+    }
+
     private var dayPanel: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text(longDay(selected)).font(.system(size: 18, weight: .semibold))
-                Spacer()
-                ActionPill(title: "Событие", icon: "plus") { creating = true }
-            }
+            Text(longDay(selected)).font(.system(size: 18, weight: .semibold))
             let items = dayItems
             if loading && items.isEmpty { ProgressView() }
             else if items.isEmpty {
@@ -698,11 +723,11 @@ struct CalendarBoard: View {
 
     private func kindColor(_ kind: String) -> Color {
         switch kind {
-        case "delivery": return Color(red: 0.42, green: 0.89, blue: 0.64)
-        case "shipment": return Color(red: 0.49, green: 0.72, blue: 1)
-        case "production": return Color(red: 0.66, green: 0.61, blue: 1)
-        case "reminder": return Color(red: 1, green: 0.56, blue: 0.69)
-        default: return VectoTheme.honey
+        case "delivery": return VectoTheme.warning
+        case "shipment": return VectoTheme.ink
+        case "production": return VectoTheme.ok
+        case "reminder": return VectoTheme.danger
+        default: return VectoTheme.ink
         }
     }
 
@@ -713,6 +738,8 @@ struct CalendarBoard: View {
     private func longDay(_ day: String) -> String {
         guard let date = WarehouseDate.formatter("yyyy-MM-dd").date(from: day) else { return day }
         return WarehouseDate.formatter("EE, d MMMM yyyy").string(from: date)
+            .replacingOccurrences(of: "г.", with: " г.")
+            .replacingOccurrences(of: "  г.", with: " г.")
     }
 
     private func fetch() async {
@@ -805,6 +832,7 @@ private struct EventSheet: View {
                     }
                     DatePicker("Дата", selection: $date, displayedComponents: .date)
                         .environment(\.timeZone, TimeZone(identifier: "Asia/Tashkent") ?? .current)
+                        .environment(\.locale, Locale(identifier: "ru_RU"))
                     ChainGlassField(title: "Время", hint: "Например 09:30, необязательно", text: $time, focus: $focus, equals: .time, submit: .next) { focus = .note }
                     ChainGlassField(title: "Заметка", hint: "Необязательно", text: $note, axis: .vertical, focus: $focus, equals: .note, submit: .done) {
                         focus = nil

@@ -75,31 +75,52 @@ struct CustomerOrders: View {
                     EmptyGlass(icon: "doc.text", title: "Заказов нет", text: query.isEmpty ? "Создайте первый заказ покупателя." : "Ничего не найдено.")
                 }
                 if !visible.isEmpty {
-                    if (VectoViewMode(rawValue: viewMode) ?? .table) == .table {
-                        orderTable
-                        if let selected, let order = visible.first(where: { $0.id == selected }) {
-                            VStack(alignment: .leading, spacing: 10) {
-                                summary(order)
-                                details(order)
-                            }.panel()
+                    DateGroupedBoard(
+                        items: visible,
+                        date: { $0.date },
+                        pending: { orderOpen($0) },
+                        total: { rows in
+                            let sum = rows.reduce(Decimal.zero) { $0 + $1.total }
+                            return data.currency.isEmpty ? sum.display : "\(sum.display) \(data.currency)"
                         }
-                    } else {
-                        ForEach(visible) { order in
-                            VStack(alignment: .leading, spacing: 10) {
-                                Button {
-                                    selected = selected == order.id ? nil : order.id
-                                    payment = ""
-                                } label: { summary(order) }.buttonStyle(.plain)
-                                if selected == order.id { details(order) }
-                            }.panel()
-                            .cardSwipe(trailing: orderSwipe(order))
+                    ) { rows in
+                        if (VectoViewMode(rawValue: viewMode) ?? .table) == .table {
+                            orderTable(rows)
+                            if let selected, let order = rows.first(where: { $0.id == selected }) {
+                                VStack(alignment: .leading, spacing: 10) {
+                                    summary(order)
+                                    details(order)
+                                }
+                                .padding(12)
+                            }
+                        } else {
+                            VStack(spacing: 0) {
+                                ForEach(Array(rows.enumerated()), id: \.element.id) { index, order in
+                                    VStack(alignment: .leading, spacing: 10) {
+                                        Button {
+                                            selected = selected == order.id ? nil : order.id
+                                            payment = ""
+                                        } label: { summary(order) }.buttonStyle(.plain)
+                                        if selected == order.id { details(order) }
+                                    }
+                                    .padding(12)
+                                    .cardSwipe(trailing: orderSwipe(order))
+                                    if index < rows.count - 1 {
+                                        Rectangle().fill(VectoTheme.line).frame(height: 0.5).padding(.leading, 14)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
-            }.padding(16)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 12)
+            .padding(.bottom, VectoTheme.dockClearance)
         }
         .background(Backdrop())
-        .navigationTitle("Заказы покупателей").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("")
+        .navigationBarTitleDisplayMode(.inline)
         .vectoKeyboardChrome()
         .task(id: store.pulse) { await reload() }
         .refreshable { await reload() }
@@ -143,7 +164,7 @@ struct CustomerOrders: View {
             Label("Проверьте отправку", systemImage: "clock.arrow.circlepath").font(.headline)
             Text(data.index.partnerNames[String(saved.draft.partyId)] ?? "Покупатель №\(saved.draft.partyId)")
             LabeledContent("\(String(saved.draft.lines.count)) поз.", value: "\(saved.total.display) \(data.currency)")
-            Text(saved.created, style: .time).font(.caption)
+            Text(WarehouseDate.clock(saved.created)).font(.caption)
             Text("Нет подтверждения от склада. Сначала сверьте заказ со списком.").font(.footnote)
             if canCreate && saved.mayRetry(at: Date()) {
                 Button("Отправить с прежним номером запроса") { retrying = true }
@@ -180,38 +201,46 @@ struct CustomerOrders: View {
         await store.reconcile()
     }
 
-    private var orderTable: some View {
+    private func orderOpen(_ order: CustomerOrder) -> Bool {
+        if order.status == "cancelled" || order.status == "closed" { return false }
+        if order.due > 0 { return true }
+        return order.status != "shipped"
+    }
+
+    private func orderTable(_ items: [CustomerOrder]) -> some View {
         VectoTable(
             columns: [
-                VectoTableColumn(id: "name", title: "№ / Клиент", flexible: true),
-                VectoTableColumn(id: "sum", title: "Сумма", alignment: .trailing, width: 72),
-                VectoTableColumn(id: "due", title: "Долг", alignment: .trailing, width: 64),
-                VectoTableColumn(id: "status", title: "Статус", alignment: .trailing, width: 78)
+                VectoTableColumn(id: "name", title: "Заказ", flexible: true),
+                VectoTableColumn(id: "sum", title: data.currency.isEmpty ? "Сумма" : "Сумма, \(data.currency)", alignment: .trailing),
+                VectoTableColumn(id: "due", title: "Долг", alignment: .trailing)
             ],
-            items: visible,
+            items: items,
+            chrome: false,
             onSelect: { order in
                 selected = selected == order.id ? nil : order.id
                 payment = ""
             },
             trailingSwipe: { orderSwipe($0) }
         ) { order, _ in
-            HStack(spacing: 8) {
-                TableNameCell(title: order.number, subtitle: buyer(order),
-                              tone: order.overdue == true ? VectoTheme.danger : VectoTheme.warning)
-                TableValueCell(text: order.total.display, width: 72)
-                TableValueCell(text: order.due.display, tone: order.due > 0 ? VectoTheme.warning : Color.stockOK, width: 64)
-                TableValueCell(text: order.overdue == true ? "Просрочен" : order.stage,
-                               mono: false,
-                               tone: order.overdue == true ? VectoTheme.danger : VectoTheme.warning,
-                               width: 78)
+            HStack(spacing: 10) {
+                TableNameCell(title: order.number,
+                              subtitle: "\(buyer(order)) · \(order.overdue == true ? "Просрочен" : order.stage)",
+                              tone: order.overdue == true ? VectoTheme.danger : (orderOpen(order) ? VectoTheme.warning : VectoTheme.ok))
+                TableValueCell(text: order.total.display)
+                TableValueCell(text: order.due.display, tone: order.due > 0 ? VectoTheme.warning : VectoTheme.ok)
             }
         }
     }
 
     private func summary(_ order: CustomerOrder) -> some View {
         VStack(alignment: .leading, spacing: 7) {
-            Text("\(order.number)  ·  \(WarehouseDate.label(order.date))").font(.caption).foregroundStyle(.secondary)
-            Text(buyer(order)).font(.headline).fixedSize(horizontal: false, vertical: true)
+            Text("\(order.number)  ·  \(WarehouseDate.label(order.date))")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(VectoTheme.mute)
+            Text(buyer(order))
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(VectoTheme.ink)
+                .fixedSize(horizontal: false, vertical: true)
             ViewThatFits(in: .horizontal) {
                 HStack { stage(order); Spacer(); amount(order) }
                 VStack(alignment: .leading) { stage(order); amount(order) }
@@ -245,22 +274,25 @@ struct CustomerOrders: View {
         } else {
             Group {
                 if order.permits(.invoice) {
-                    Button("Выставить счёт") { ask(order, .invoice, "Выставить счёт?") }
+                    ActionPill(title: "Выставить счёт", icon: "doc.text") { ask(order, .invoice, "Выставить счёт?") }
                 }
                 if order.permits(.ship) {
-                    Button("Отгрузить") { ask(order, .ship, "Списать продукцию и отгрузить заказ?") }
+                    ActionPill(title: "Отгрузить", icon: "truck.box", filled: true) { ask(order, .ship, "Списать продукцию и отгрузить заказ?") }
                 }
                 if order.permits(.pay, amount: order.due) {
                     AmountField(title: "Платёж", value: $payment)
-                    Button("Вся сумма") { payment = NSDecimalNumber(decimal: order.due).stringValue }
-                    Button("Принять оплату") {
-                        if let value = Decimal.input(payment) {
-                            ask(order, .pay, "Принять \(value.display) \(data.currency)?", value)
+                    HStack(spacing: 8) {
+                        ActionPill(title: "Вся сумма") { payment = NSDecimalNumber(decimal: order.due).stringValue }
+                        ActionPill(title: "Принять оплату", filled: true) {
+                            if let value = Decimal.input(payment) {
+                                ask(order, .pay, "Принять \(value.display) \(data.currency)?", value)
+                            }
                         }
-                    }.disabled(!order.permits(.pay, amount: Decimal.input(payment)))
+                        .disabled(!order.permits(.pay, amount: Decimal.input(payment)))
+                    }
                 }
                 if order.permits(.cancel) {
-                    Button("Отменить заказ", role: .destructive) { ask(order, .cancel, "Отменить заказ?") }
+                    ActionPill(title: "Отменить заказ", icon: "xmark") { ask(order, .cancel, "Отменить заказ?") }
                 }
             }.disabled(store.stale || !readError.isEmpty)
         }
@@ -398,9 +430,23 @@ private struct OrderComposer: View {
                     if !lines.isEmpty {
                         Section {
                             ForEach(lines.indices, id: \.self) { index in
-                                OrderLineView(line: lines[index], currency: data.currency)
-                            }.onDelete { lines.remove(atOffsets: $0) }
-                            LabeledContent("Итого", value: "\(total.display) \(data.currency)").bold()
+                                HStack(alignment: .top, spacing: 10) {
+                                    OrderLineView(line: lines[index], currency: data.currency)
+                                    Spacer(minLength: 8)
+                                    Button {
+                                        lines.remove(at: index)
+                                    } label: {
+                                        Image(systemName: "minus.circle.fill")
+                                            .foregroundStyle(VectoTheme.danger)
+                                            .frame(width: 32, height: 32)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel("Убрать позицию")
+                                }
+                            }
+                            LabeledContent("Итого", value: "\(total.display) \(data.currency)")
+                                .font(.headline.monospacedDigit())
+                                .foregroundStyle(VectoTheme.ink)
                         } header: { Text("Позиции · \(String(lines.count))") }
                         Section {
                             Button { confirm = true } label: {
@@ -442,9 +488,7 @@ private struct OrderComposer: View {
                 let term = policy.terms[String(buyer)]
                 LabeledContent("По договору", value: term.map { "\($0) дн." } ?? "Не задано")
                 if policy.canSetTerms {
-                    TextField("Дней отсрочки для заказа · 0–365", text: $days)
-                        .keyboardType(.numberPad)
-                        .submitLabel(.done)
+                    InlineField(title: "Отсрочка, дн.", text: $days, keyboard: .numberPad)
                     if !days.isEmpty && !(0...365).contains(Int(days) ?? -1) {
                         Text("Введите от 0 до 365 дней").foregroundStyle(.red)
                     }
@@ -462,10 +506,10 @@ private struct OrderComposer: View {
                 LabeledContent("На складе", value: "\(item.quantity.display) \(item.unit)")
                 AmountField(title: "Количество, \(item.unit)", value: $quantity)
                 AmountField(title: "Цена, \(data.currency)", value: $price)
-                Button("Добавить позицию") {
+                ActionPill(title: "Добавить позицию", icon: "plus", filled: true) {
                     if let line { lines.append(line); product = "" }
                 }.disabled(line == nil)
-                Button("Сбросить позицию") { product = "" }
+                ActionPill(title: "Сбросить") { product = "" }
             }
         }
     }

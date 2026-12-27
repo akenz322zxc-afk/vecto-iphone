@@ -315,6 +315,8 @@ enum WarehouseDate {
     }()
     static func key(_ date: Date) -> String { dayKey.string(from: date) }
 
+    static func clock(_ date: Date) -> String { formatter("HH:mm").string(from: date) }
+
     static func instant(_ source: String) -> Date? {
         guard source.count > 10 else { return nil }
         return basic.date(from: source) ?? fractional.date(from: source)
@@ -333,6 +335,50 @@ enum WarehouseDate {
             return dateLabel.string(from: date)
         }
         return "—"
+    }
+
+    private static let calendar: Calendar = {
+        var value = Calendar(identifier: .gregorian)
+        value.timeZone = TimeZone(identifier: "Asia/Tashkent") ?? .gmt
+        value.locale = Locale(identifier: "ru_RU")
+        return value
+    }()
+    private static let monthDay = formatter("d MMMM")
+    private static let monthDayYear = formatter("d MMM yyyy")
+
+    static func groupKey(_ source: String) -> String {
+        let day = eventDay(source)
+        guard day.count == 10, dayKey.date(from: day) != nil else { return "" }
+        return day
+    }
+
+    static func sectionTitle(_ day: String, now: Date = Date()) -> String {
+        guard !day.isEmpty, let date = dayKey.date(from: String(day.prefix(10))) else { return "Без даты" }
+        if day == key(now) { return "Сегодня" }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), day == key(yesterday) {
+            return "Вчера"
+        }
+        if calendar.component(.year, from: date) == calendar.component(.year, from: now) {
+            return monthDay.string(from: date)
+        }
+        return monthDayYear.string(from: date).replacingOccurrences(of: ".", with: "")
+    }
+
+    static func grouped<Item>(_ items: [Item], date: (Item) -> String) -> [(key: String, items: [Item])] {
+        var buckets: [String: [Item]] = [:]
+        for item in items {
+            buckets[groupKey(date(item)), default: []].append(item)
+        }
+        let dated = buckets.keys.filter { !$0.isEmpty }.sorted(by: >)
+        var result = dated.map { (key: $0, items: buckets[$0] ?? []) }
+        if let undated = buckets[""], !undated.isEmpty {
+            result.append((key: "", items: undated))
+        }
+        return result
+    }
+
+    static func defaultExpandedDates(keys: [String], pending: Set<String>) -> Set<String> {
+        Set(keys.filter { pending.contains($0) })
     }
 }
 

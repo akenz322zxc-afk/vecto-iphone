@@ -249,8 +249,8 @@ patch("VECTO/TeamViews.swift", [
     ("@State private var rows: [TeamTask] = []", '''@State private var rows: [TeamTask] = try! JSONDecoder().decode([TeamTask].self, from: Data(#"[{"id":1,"title":"Сверить остаток муки","note":"После приёмки","due":"2026-12-24","assignee":"Анна","author":"admin","status":"open"},{"id":2,"title":"Подготовить выпуск хлеба","due":"2026-12-25","assignee":"Технолог","author":"admin","status":"open"},{"id":3,"title":"Закрыть вчерашнюю смену","due":"2026-12-24","author":"admin","status":"done"}]"#.utf8))'''),
     ("@State private var events: [CalendarEvent] = []", '''@State private var events: [CalendarEvent] = try! JSONDecoder().decode([CalendarEvent].self, from: Data(#"[{"id":4,"title":"Поставка муки","day":"2026-12-25","time":"09:30","kind":"delivery","note":"Нурли Савдо","author":"admin"},{"id":5,"title":"Напоминание кладовщику","day":"2026-12-25","time":"14:00","kind":"reminder","author":"admin"}]"#.utf8))'''),
     ("@State private var plans: [PlanItem] = []", '''@State private var plans: [PlanItem] = try! JSONDecoder().decode([PlanItem].self, from: Data(#"[{"entity":"purchase","id":9,"day":"2026-12-25","title":"Мука","quantity":240,"unit":"кг","party":"Нурли Савдо","done":false},{"entity":"production","id":1,"day":"2026-12-25","title":"Печенье овсяное","quantity":300,"unit":"кг","done":false}]"#.utf8))'''),
-    ("@State private var month = Date()", '@State private var month = WarehouseDate.formatter("yyyy-MM-dd").date(from: "2026-12-25") ?? Date()'),
-    ("@State private var selected = WarehouseDate.key(Date())", '@State private var selected = "2026-12-25"'),
+    ("@State private var month = Date()", "@State private var month = Date()"),
+    ("@State private var selected = WarehouseDate.key(Date())", "@State private var selected = WarehouseDate.key(Date())"),
     ("@State private var loading = true", "@State private var loading = false"),
     ("""    private func fetch() async {
         guard let api = store.sessionAPI else { return }
@@ -416,7 +416,7 @@ PY
 capture_screen() {
   local dest="$1"
   local attempt
-  sleep 4.5
+  sleep 6.5
   with_timeout 30 xcrun simctl io "$phone" screenshot "$dest"
   for attempt in 1 2; do
     if ! screenshot_is_blank "$dest"; then
@@ -453,6 +453,9 @@ for mode in light; do
                 echo "$mode dock frames.txt unavailable after 10s; continuing screenshot capture" >&2
             fi
         fi
+        case "$screen" in
+            Аналитика|Задание|Меню|Карточка|Приёмка) sleep 3 ;;
+        esac
         capture_screen "$out/$mode-$screen.png"
         test -s "$out/$mode-$screen.png"
     done

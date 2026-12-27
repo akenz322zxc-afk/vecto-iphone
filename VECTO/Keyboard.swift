@@ -127,7 +127,8 @@ struct ChainGlassField<Focus: Hashable>: View {
                 .onSubmit(onSubmit)
                 .padding(.horizontal, 12)
                 .frame(minHeight: 46)
-                .vectoGlass(RoundedRectangle(cornerRadius: 14, style: .continuous), interactive: true)
+                .background(VectoTheme.stone, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(VectoTheme.line, lineWidth: 1))
         }
     }
 }

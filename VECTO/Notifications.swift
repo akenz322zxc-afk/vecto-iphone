@@ -106,7 +106,7 @@ struct NoticeCenter: View {
                 }
             }
         } header: {
-            HStack { Text("На контроле"); Spacer(); Text(data.refreshed, style: .time) }
+            HStack { Text("На контроле"); Spacer(); Text(WarehouseDate.clock(data.refreshed)) }
         }.listRowBackground(Color.primary.opacity(0.035))
     }
 
@@ -141,10 +141,19 @@ private struct ReminderSettings: View {
                 }
             } else {
                 DatePicker("Каждый день", selection: $time, displayedComponents: .hourAndMinute)
+                    .environment(\.locale, Locale(identifier: "ru_RU"))
                 if current == nil || !Calendar.current.isDate(time, equalTo: current ?? time, toGranularity: .minute) {
-                    Button(current == nil ? "Включить напоминание" : "Сохранить время") {
+                    Button {
                         Task { await save() }
+                    } label: {
+                        Text(current == nil ? "Включить напоминание" : "Сохранить время")
+                            .font(.system(size: 13.5, weight: .medium))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 15)
+                            .frame(height: 36)
+                            .background(VectoTheme.ink, in: Capsule())
                     }
+                    .buttonStyle(.plain)
                 } else { Label("Напоминание включено", systemImage: "checkmark.circle") }
             }
             if current != nil {

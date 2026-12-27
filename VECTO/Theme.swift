@@ -23,6 +23,8 @@ enum VectoTheme {
     static let info = Color(red: 0.169, green: 0.498, blue: 1.0)
     static let cardRadius: CGFloat = 22
     static let hairline: CGFloat = 0.5
+    static let dockClearance: CGFloat = 104
+    static let ringTrack = Color(red: 0.922, green: 0.914, blue: 0.902)
 }
 
 enum VectoHaptic {
@@ -194,6 +196,14 @@ private struct DataSurface: ViewModifier {
     }
 }
 
+struct EmbeddedCardChrome: ViewModifier {
+    let embedded: Bool
+    func body(content: Content) -> some View {
+        if embedded { content }
+        else { content.panel() }
+    }
+}
+
 extension View {
     func panel(_ padding: CGFloat = 15, interactive: Bool = false) -> some View {
         modifier(DataSurface(padding: padding, interactive: interactive))
@@ -215,10 +225,11 @@ struct PageHeader: View {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(title)
-                        .font(.system(size: 34, weight: .semibold))
+                        .font(.system(size: 32, weight: .semibold))
                         .tracking(-0.6)
                         .foregroundStyle(VectoTheme.ink)
-                        .fixedSize(horizontal: false, vertical: true)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                     if let subtitle, !subtitle.isEmpty {
                         Text(subtitle)
                             .font(.subheadline)
@@ -228,13 +239,24 @@ struct PageHeader: View {
                 }
                 Spacer(minLength: 8)
                 if let actionTitle, let action {
-                    ActionPill(title: actionTitle, icon: "plus", filled: true, action: action)
+                    ActionPill(title: compactAction(actionTitle), icon: "plus", filled: true, action: action)
+                        .fixedSize()
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, 2)
         .padding(.bottom, 2)
+    }
+
+    private func compactAction(_ title: String) -> String {
+        if title.hasPrefix("Новый") || title.hasPrefix("Новое") || title.hasPrefix("Новая") {
+            return "Новый"
+        }
+        if title.hasPrefix("Добавить") {
+            return "Добавить"
+        }
+        return title
     }
 }
 
@@ -293,8 +315,16 @@ struct ActionPill: View {
         }
         .buttonStyle(.plain)
         .modifier(ActionPillChrome(filled: filled))
+        .modifier(DisabledChrome())
         .frame(minHeight: 44)
         .fixedSize(horizontal: true, vertical: false)
+    }
+}
+
+private struct DisabledChrome: ViewModifier {
+    @Environment(\.isEnabled) private var enabled
+    func body(content: Content) -> some View {
+        content.opacity(enabled ? 1 : 0.38)
     }
 }
 
@@ -315,6 +345,7 @@ struct HoneyButton: View {
     var icon: String? = nil
     var busy = false
     let action: () -> Void
+    @Environment(\.isEnabled) private var enabled
 
     var body: some View {
         Button {
@@ -331,6 +362,7 @@ struct HoneyButton: View {
             .frame(maxWidth: .infinity, minHeight: 44)
             .background(VectoTheme.ink, in: Capsule())
         }.buttonStyle(.plain).disabled(busy)
+            .opacity(busy || !enabled ? 0.38 : 1)
     }
 }
 
@@ -379,7 +411,7 @@ struct FilterChip: View {
             Text(title)
                 .font(.system(size: 12.5, weight: .medium))
                 .padding(.horizontal, 12)
-                .frame(minHeight: 32)
+                .frame(height: 32)
                 .foregroundStyle(selected ? Color.white : VectoTheme.ink)
                 .background {
                     if selected { Capsule().fill(VectoTheme.ink) }
@@ -396,21 +428,55 @@ struct StatusBadge: View {
 
     var body: some View {
         Text(text)
-            .font(.system(size: 11, weight: .medium, design: .monospaced))
+            .font(.system(size: 11, weight: .semibold, design: .monospaced))
             .textCase(.uppercase)
-            .tracking(0.5)
-            .foregroundStyle(tone)
+            .tracking(0.4)
+            .foregroundStyle(readable)
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
-            .background(tone.opacity(0.12), in: Capsule())
+            .background(tone.opacity(0.16), in: Capsule())
+            .overlay(Capsule().strokeBorder(readable.opacity(0.18), lineWidth: 0.5))
             .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private var readable: Color {
+        if tone == VectoTheme.ok { return Color(red: 0.047, green: 0.369, blue: 0.173) }
+        if tone == VectoTheme.warning { return Color(red: 0.545, green: 0.271, blue: 0.012) }
+        if tone == VectoTheme.danger { return Color(red: 0.557, green: 0.047, blue: 0.157) }
+        return VectoTheme.ink
     }
 }
 
 struct StatusDot: View {
     var tone: Color
     var body: some View {
-        Circle().fill(tone).frame(width: 7, height: 7)
+        Circle().fill(tone).frame(width: 6, height: 6)
+    }
+}
+
+struct InlineField: View {
+    let title: String
+    @Binding var text: String
+    var keyboard: UIKeyboardType = .decimalPad
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(VectoTheme.mute)
+            TextField("0", text: $text)
+                .keyboardType(keyboard)
+                .font(.system(size: 16, weight: .semibold).monospacedDigit())
+                .submitLabel(.done)
+                .padding(.horizontal, 12)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .background(VectoTheme.stone, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(VectoTheme.line, lineWidth: 1)
+                )
+                .accessibilityLabel(title)
+        }
     }
 }
 
@@ -432,7 +498,8 @@ struct GlassField: View {
                 .onSubmit { onSubmit?() }
                 .padding(.horizontal, 12)
                 .frame(minHeight: 46)
-                .vectoGlass(RoundedRectangle(cornerRadius: 14, style: .continuous), interactive: true)
+                .background(VectoTheme.stone, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(VectoTheme.line, lineWidth: 1))
         }
     }
 }
@@ -444,7 +511,7 @@ struct SearchCapsule: View {
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-            TextField(prompt, text: $text)
+            TextField("", text: $text, prompt: Text(prompt).foregroundStyle(Color(red: 0.443, green: 0.443, blue: 0.478)))
                 .autocorrectionDisabled()
                 .submitLabel(.search)
                 .onSubmit { Keyboard.dismiss() }

@@ -40,17 +40,7 @@ struct InventorySummary: View {
                     }
                     Spacer(minLength: 0)
                     if !type.isAccessibilitySize && stock.total > 0 {
-                        let ratio = Double(stock.inStock) / Double(stock.total)
-                        ZStack {
-                            Circle().stroke(Color.copper.opacity(0.13), lineWidth: 7)
-                            Circle().trim(from: 0, to: CGFloat(ratio))
-                                .stroke(LinearGradient(colors: [.copper, .orange], startPoint: .bottomLeading, endPoint: .topTrailing),
-                                        style: StrokeStyle(lineWidth: 7, lineCap: .round))
-                                .rotationEffect(.degrees(-90))
-                            Text(ratio.formatted(.percent.precision(.fractionLength(0))))
-                                .font(.headline.monospacedDigit()).minimumScaleFactor(0.75)
-                        }.frame(width: 64, height: 64).padding(4)
-                        .accessibilityLabel("Доля позиций в наличии")
+                        stockRing(Double(stock.inStock) / Double(stock.total))
                     }
                 }.contentShape(Rectangle())
             }
@@ -75,6 +65,25 @@ struct InventorySummary: View {
                 Button(action: shortage) { stat("Нет запаса", String(stock.empty), stock.empty > 0 ? .red : .secondary) }
             }
         }.buttonStyle(.plain).panel()
+    }
+    private func stockRing(_ ratio: Double) -> some View {
+        let percent = Int((ratio * 100).rounded())
+        return ZStack {
+            Circle().stroke(VectoTheme.ringTrack, lineWidth: 7)
+            Circle().trim(from: 0, to: CGFloat(ratio))
+                .stroke(
+                    LinearGradient(colors: [Color(red: 0.153, green: 0.153, blue: 0.165), VectoTheme.ink],
+                                   startPoint: .bottomLeading, endPoint: .topTrailing),
+                    style: StrokeStyle(lineWidth: 7, lineCap: .round)
+                )
+                .rotationEffect(.degrees(-90))
+            Text("\(percent)%")
+                .font(.system(size: 15, weight: .semibold).monospacedDigit())
+                .foregroundStyle(VectoTheme.ink)
+        }
+        .frame(width: 64, height: 64)
+        .padding(4)
+        .accessibilityLabel("Доля позиций в наличии \(percent)%")
     }
     private func stat(_ name: String, _ value: String, _ color: Color) -> some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -245,13 +254,14 @@ struct StockEditor: View {
             }.vectoKeyboardChrome().background(Backdrop())
             .navigationTitle("Настройки позиции").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() }.disabled(saving) }
+                ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() }.disabled(saving) }
             }
             .safeAreaInset(edge: .bottom, spacing: 8) {
                 Button { confirm = true } label: {
                     Label(saving ? "Сохраняем…" : "Сохранить", systemImage: "checkmark").frame(maxWidth: .infinity, minHeight: 30)
                 }.vectoAction().controlSize(.regular).padding(.horizontal, 18).padding(.bottom, 8)
                     .disabled(!valid || saving || store.busy || store.stale || stopped)
+                    .opacity((!valid || saving || store.busy || store.stale || stopped) ? 0.38 : 1)
             }
             .alert("Сохранить изменения?", isPresented: $confirm) {
                 Button("Сохранить") { Task { await save() } }
@@ -690,9 +700,8 @@ struct StockTable: View {
         VectoTable(
             columns: [
                 VectoTableColumn(id: "name", title: product ? "Продукция" : "Материал", flexible: true),
-                VectoTableColumn(id: "qty", title: "Остаток", alignment: .trailing, width: 92),
-                VectoTableColumn(id: "price", title: "Цена", alignment: .trailing, width: 64),
-                VectoTableColumn(id: "sum", title: "Сумма", alignment: .trailing, width: 72)
+                VectoTableColumn(id: "qty", title: "Остаток", alignment: .trailing),
+                VectoTableColumn(id: "sum", title: data.currency.isEmpty ? "Сумма" : "Сумма, \(data.currency)", alignment: .trailing)
             ],
             items: items,
             onSelect: open,
@@ -718,15 +727,18 @@ struct StockTable: View {
         let low = row.needsStock(threshold)
         let price = product ? row.price : (row.basePrice ?? row.price)
         let sum = price.map { row.quantity * $0 }
-        return HStack(spacing: 8) {
-            TableNameCell(title: row.name, tone: row.quantity <= 0 ? Color.red : (low ? VectoTheme.warning : Color.stockOK))
+        let priceText = price.map { "\($0.display) / \(row.unit)" } ?? "Без цены"
+        return HStack(alignment: .center, spacing: 10) {
+            TableNameCell(
+                title: row.name,
+                subtitle: priceText,
+                tone: row.quantity <= 0 ? VectoTheme.danger : (low ? VectoTheme.warning : VectoTheme.ok)
+            )
             WeightPill(quantity: row.quantity, unit: row.unit, editable: canEdit(row), compact: true) {
                 VectoHaptic.tap()
                 weighing = row
             }
-            .frame(width: 92, alignment: .trailing)
-            TableValueCell(text: price?.display ?? "—", width: 64)
-            TableValueCell(text: sum?.display ?? "—", width: 72)
+            TableValueCell(text: sum?.display ?? "—")
         }
     }
 }

@@ -60,9 +60,8 @@ struct RecipesBoard: View {
         VectoTable(
             columns: [
                 VectoTableColumn(id: "name", title: "Рецепт", flexible: true),
-                VectoTableColumn(id: "out", title: "Выход", alignment: .trailing, width: 70),
-                VectoTableColumn(id: "ings", title: "Сырьё", alignment: .trailing, width: 52),
-                VectoTableColumn(id: "cost", title: "Себест.", alignment: .trailing, width: 70)
+                VectoTableColumn(id: "out", title: "Выход", alignment: .trailing),
+                VectoTableColumn(id: "cost", title: data.currency.isEmpty ? "Себест." : "Себест., \(data.currency)", alignment: .trailing)
             ],
             items: items,
             onSelect: { inspecting = $0 },
@@ -72,10 +71,9 @@ struct RecipesBoard: View {
             trailingSwipe: { recipe in [CardSwipeAction("Изменить", icon: "pencil", run: { editing = recipe })] }
         ) { recipe, _ in
             HStack(spacing: 8) {
-                TableNameCell(title: recipe.name)
-                TableValueCell(text: "\(recipe.outputQuantity.display) \(recipe.outputUnit)", width: 70)
-                TableValueCell(text: String(recipe.ingredients.count), width: 52)
-                TableValueCell(text: recipeCost(recipe)?.display ?? "—", width: 70)
+                TableNameCell(title: recipe.name, subtitle: "\(recipe.ingredients.count) поз. сырья")
+                TableValueCell(text: "\(recipe.outputQuantity.display) \(recipe.outputUnit)")
+                TableValueCell(text: recipeCost(recipe)?.display ?? "—")
             }
         }
     }
@@ -635,7 +633,8 @@ struct ReportsHub: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .background(Backdrop())
-        .navigationTitle("Отчёты").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("")
+        .navigationBarTitleDisplayMode(.inline)
         .refreshable { await loadCatalog(); await store.refresh() }
         .enableInteractivePop()
         .task { await loadCatalog() }
@@ -847,7 +846,7 @@ struct WarehouseSettings: View {
                 PageHeader(title: "Настройки склада", subtitle: "Название, валюта и порог низкого остатка")
                 ChainGlassField(title: "Компания", text: $company, focus: $focus, equals: .company, submit: .next) { focus = .currency }
                 ChainGlassField(title: "Валюта", text: $currency, focus: $focus, equals: .currency, submit: .next) { focus = .threshold }
-                ChainGlassField(title: "Порог низкого остатка", text: $threshold, keyboard: .decimalPad, focus: $focus, equals: .threshold, submit: .done) {
+                ChainGlassField(title: "Порог низкого остатка, ед.", text: $threshold, keyboard: .decimalPad, focus: $focus, equals: .threshold, submit: .done) {
                     focus = nil
                     Task { await save() }
                 }
@@ -862,7 +861,8 @@ struct WarehouseSettings: View {
         }
         .vectoKeyboardChrome()
         .background(Backdrop())
-        .navigationTitle("Настройки").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("")
+        .navigationBarTitleDisplayMode(.inline)
         .enableInteractivePop()
         .onAppear {
             company = data.settings?.companyName ?? ""
