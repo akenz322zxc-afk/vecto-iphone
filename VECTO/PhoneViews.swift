@@ -503,6 +503,7 @@ struct StockRegisterCard: View {
     @State private var supplier: Int64?
     private var low: Bool { row.needsStock(product ? nil : data.minimum) }
     private var status: String { row.quantity <= 0 ? "Нет в наличии" : low ? "Ниже минимума" : "В наличии" }
+    private var statusTone: Color { row.quantity <= 0 ? VectoTheme.danger : (low ? VectoTheme.warning : VectoTheme.ok) }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center, spacing: 10) {
@@ -510,8 +511,8 @@ struct StockRegisterCard: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(row.name).font(.system(size: 16, weight: .semibold))
                     HStack(spacing: 5) {
-                        Circle().fill(low ? VectoTheme.warning : Color.stockOK).frame(width: 6, height: 6)
-                        Text(status).font(.system(size: 13, weight: .medium)).foregroundStyle(low ? VectoTheme.warning : Color.stockOK)
+                        Circle().fill(statusTone).frame(width: 6, height: 6)
+                        Text(status).font(.system(size: 13, weight: .medium)).foregroundStyle(statusTone)
                     }
                 }
                 Spacer(minLength: 2)
@@ -534,7 +535,9 @@ struct StockRegisterCard: View {
                     }.buttonStyle(.plain).foregroundStyle(Color.copper)
                 }
             }
-        }.panel()
+        }
+        .padding(15)
+        .solidCard()
         .cardSwipe(
             leading: canEdit ? [CardSwipeAction("Остаток", icon: "pencil", run: {
                 VectoHaptic.tap()
@@ -572,7 +575,7 @@ struct StockRegisterCard: View {
                     .frame(width: 44, height: 44).contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityLabel(expanded ? "Свернуть сведения" : "Подробности")
         }.padding(8).foregroundStyle(Color.primary)
-            .background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 12))
+            .background(VectoTheme.stone, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
     private func value(_ title: String, _ amount: String, editable: Bool) -> some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -598,8 +601,8 @@ struct StockTable: View {
         VectoTable(
             columns: [
                 VectoTableColumn(id: "name", title: product ? "Продукция" : "Материал", flexible: true),
-                VectoTableColumn(id: "qty", title: "Остаток", alignment: .trailing, width: VectoTableMetrics.qty),
-                VectoTableColumn(id: "sum", title: data.currency.isEmpty ? "Сумма" : "Сумма, \(data.currency)", alignment: .trailing, width: VectoTableMetrics.sum)
+                VectoTableColumn(id: "qty", title: "Остаток", alignment: .trailing, width: VectoTableMetrics.stockQty),
+                VectoTableColumn(id: "sum", title: data.currency.isEmpty ? "Сумма" : "Сумма, \(data.currency)", alignment: .trailing, width: VectoTableMetrics.stockSum)
             ],
             items: items,
             onSelect: open,
@@ -636,9 +639,8 @@ struct StockTable: View {
                 VectoHaptic.tap()
                 weighing = row
             }
-            .frame(minWidth: 96)
-            .frame(width: VectoTableMetrics.qty, alignment: .trailing)
-            TableValueCell(text: sum?.moneyDisplay(currency: data.currency) ?? "—", width: VectoTableMetrics.sum)
+            .frame(width: VectoTableMetrics.stockQty, alignment: .trailing)
+            TableValueCell(text: sum?.moneyDisplay(currency: data.currency) ?? "—", width: VectoTableMetrics.stockSum)
         }
     }
 }

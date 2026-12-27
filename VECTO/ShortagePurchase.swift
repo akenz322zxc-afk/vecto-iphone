@@ -59,7 +59,7 @@ struct ShortagePurchaseSheet: View {
                     if lines.isEmpty {
                         EmptyGlass(icon: "cart", title: "Нечего закупать", text: "Сырьё из нехватки не найдено на складе.")
                     }
-                    LabeledContent("Итого", value: total.money(data.currency))
+                    LabeledContent("Итого", value: total.money(data.currency)).monospacedDigit()
                         .font(.headline.monospacedDigit())
                         .panel()
                     if !problem.isEmpty {

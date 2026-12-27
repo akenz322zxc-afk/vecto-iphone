@@ -212,9 +212,39 @@ struct EmbeddedCardChrome: ViewModifier {
     }
 }
 
+struct SolidCardChrome: ViewModifier {
+    var radius: CGFloat = 16
+    var padding: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        content
+            .padding(padding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.white)
+            .clipShape(shape)
+            .overlay(
+                shape.strokeBorder(VectoTheme.cardLine, lineWidth: 1)
+                    .allowsHitTesting(false)
+            )
+            .shadow(color: Color.black.opacity(0.04), radius: 10, y: 3)
+    }
+}
+
+struct DockPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.55 : 1)
+    }
+}
+
 extension View {
     func panel(_ padding: CGFloat = 15, interactive: Bool = false) -> some View {
         modifier(DataSurface(padding: padding, interactive: interactive))
+    }
+
+    func solidCard(radius: CGFloat = 16, padding: CGFloat = 0) -> some View {
+        modifier(SolidCardChrome(radius: radius, padding: padding))
     }
 
     func vectoGlass<S: InsettableShape>(_ shape: S, tint: Color? = nil, interactive: Bool = false) -> some View {

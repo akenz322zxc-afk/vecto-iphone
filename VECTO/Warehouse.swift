@@ -585,7 +585,7 @@ enum RegisterDefaults {
 }
 
 extension Decimal {
-    private static func displayFormatter(min: Int, max: Int) -> NumberFormatter {
+    private static func displayFormatter(min: Int, max: Int, decimalSeparator: String = ",") -> NumberFormatter {
         let f = NumberFormatter()
         f.locale = Locale(identifier: "ru_RU")
         f.numberStyle = .decimal
@@ -594,16 +594,16 @@ extension Decimal {
         f.roundingMode = .halfUp
         f.usesGroupingSeparator = true
         f.groupingSeparator = " "
-        f.decimalSeparator = ","
+        f.decimalSeparator = decimalSeparator
         f.groupingSize = 3
         return f
     }
 
     private static let quantityFormatter = displayFormatter(min: 0, max: 2)
-    private static let moneyFormatter = displayFormatter(min: 0, max: 2)
-    private static let wholeMoneyFormatter = displayFormatter(min: 0, max: 0)
-    private static let unitPriceFormatter = displayFormatter(min: 2, max: 2)
-    private static let unitPriceFineFormatter = displayFormatter(min: 0, max: 3)
+    private static let moneyCentsFormatter = displayFormatter(min: 2, max: 2, decimalSeparator: ".")
+    private static let wholeMoneyFormatter = displayFormatter(min: 0, max: 0, decimalSeparator: ".")
+    private static let unitPriceFormatter = displayFormatter(min: 2, max: 2, decimalSeparator: ".")
+    private static let unitPriceFineFormatter = displayFormatter(min: 0, max: 3, decimalSeparator: ".")
     private static let percentFormatter = displayFormatter(min: 0, max: 1)
 
     private func formatted(_ formatter: NumberFormatter) -> String {
@@ -636,7 +636,13 @@ extension Decimal {
         var value = self
         var rounded = Decimal()
         NSDecimalRound(&rounded, &value, 2, .plain)
-        return rounded.formatted(Self.moneyFormatter)
+        var whole = Decimal()
+        var copy = rounded
+        NSDecimalRound(&whole, &copy, 0, .plain)
+        if whole == rounded {
+            return rounded.formatted(Self.wholeMoneyFormatter)
+        }
+        return rounded.formatted(Self.moneyCentsFormatter)
     }
 
     func money(_ currency: String) -> String {
