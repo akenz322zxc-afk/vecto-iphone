@@ -23,7 +23,7 @@ struct WeightPill: View {
                 }
             }
             .padding(.horizontal, 10)
-            .frame(minWidth: compact ? VectoTableMetrics.pill : nil, minHeight: 36)
+            .frame(minWidth: compact ? 96 : nil, minHeight: 36)
             .background(VectoTheme.pillFill, in: Capsule())
             .overlay(Capsule().strokeBorder(VectoTheme.pillLine, lineWidth: 1))
             .contentShape(Capsule())
@@ -271,6 +271,8 @@ struct InlineStockEditor: View {
                 try await store.correct(change, product: product, key: request)
                 request = UUID()
                 VectoHaptic.success()
+            } catch is CancellationError {
+                return
             } catch let err {
                 if case StockError.changed = err { problem = SyncPolicy.conflictFallback }
                 else if case StockError.conflict(let message) = err { problem = message }

@@ -304,6 +304,8 @@ struct StockEditor: View {
                 try await store.correct(change, product: product, key: request)
             }
             dismiss()
+        } catch is CancellationError {
+            return
         } catch {
             stopped = true
             if case StockError.changed = error { problem = SyncPolicy.conflictFallback }
@@ -634,6 +636,7 @@ struct StockTable: View {
                 VectoHaptic.tap()
                 weighing = row
             }
+            .frame(minWidth: 96)
             .frame(width: VectoTableMetrics.qty, alignment: .trailing)
             TableValueCell(text: sum?.moneyDisplay(currency: data.currency) ?? "—", width: VectoTableMetrics.sum)
         }

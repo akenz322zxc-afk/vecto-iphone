@@ -111,9 +111,8 @@ struct WarehouseAPI {
         let response: URLResponse
         do {
             (data, response) = try await Self.connection.data(for: request)
-        } catch let err as URLError {
-            throw err.code == .timedOut || err.code == .notConnectedToInternet || err.code == .networkConnectionLost
-                ? StockError.unavailable : StockError.failed
+        } catch {
+            throw Self.mapTransport(error)
         }
         guard let http = response as? HTTPURLResponse else { throw StockError.unavailable }
         if path.hasPrefix("orders"), [400, 404, 409].contains(http.statusCode),
@@ -132,7 +131,7 @@ struct WarehouseAPI {
         case 403: throw StockError.forbidden
         case 409: throw Self.conflictError(from: data)
         case 400 where token == nil: throw StockError.credentials
-        default: throw Self.serverError(from: data)
+        default: throw Self.serverError(from: data, status: http.statusCode)
         }
     }
     func signIn(username: String, password: String, company: String) async throws -> Login {
@@ -484,14 +483,20 @@ extension WarehouseAPI {
         request.cachePolicy = .reloadIgnoringLocalCacheData
         if let token { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
         if let operation { request.setValue(operation.uuidString, forHTTPHeaderField: "Idempotency-Key") }
-        let (data, response) = try await Self.connection.data(for: request)
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await Self.connection.data(for: request)
+        } catch {
+            throw Self.mapTransport(error)
+        }
         guard let http = response as? HTTPURLResponse else { throw StockError.unavailable }
         switch http.statusCode {
         case 200...299: return
         case 401: throw token == nil ? StockError.credentials : StockError.expired
         case 403: throw StockError.forbidden
         case 409: throw Self.conflictError(from: data)
-        default: throw Self.serverError(from: data)
+        default: throw Self.serverError(from: data, status: http.statusCode)
         }
     }
 
@@ -502,15 +507,30 @@ extension WarehouseAPI {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.cachePolicy = .reloadIgnoringLocalCacheData
         if let token { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
-        let (data, response) = try await Self.connection.data(for: request)
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await Self.connection.data(for: request)
+        } catch {
+            throw Self.mapTransport(error)
+        }
         guard let http = response as? HTTPURLResponse else { throw StockError.unavailable }
         switch http.statusCode {
         case 200...299: return
         case 401: throw token == nil ? StockError.credentials : StockError.expired
         case 403: throw StockError.forbidden
         case 409: throw Self.conflictError(from: data)
-        default: throw Self.serverError(from: data)
+        default: throw Self.serverError(from: data, status: http.statusCode)
         }
+    }
+
+    private static func mapTransport(_ error: Error) -> Error {
+        if error is CancellationError { return CancellationError() }
+        if let url = error as? URLError {
+            if url.code == .cancelled { return CancellationError() }
+            return StockError.unavailable
+        }
+        return error
     }
 
     private static func conflictError(from data: Data) -> StockError {
@@ -518,7 +538,7 @@ extension WarehouseAPI {
         return .changed
     }
 
-    private static func serverError(from data: Data) -> StockError {
+    private static func serverError(from data: Data, status: Int? = nil) -> StockError {
         struct Notice: Decodable {
             let error: String?
             let message: String?
@@ -533,6 +553,9 @@ extension WarehouseAPI {
         if let text = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines),
            !text.isEmpty, text.count < 240, !text.hasPrefix("{") {
             return .server(text)
+        }
+        if let status {
+            return .server("Склад ответил с кодом \(status). Повторите попытку.")
         }
         return .failed
     }
