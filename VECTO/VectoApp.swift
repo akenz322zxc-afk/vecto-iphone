@@ -931,10 +931,10 @@ struct MainTabs: View {
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
                 .padding(.bottom, 28)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollDismissesKeyboard(.interactively)
             .background(Backdrop())
-            .compositingGroup()
             .navigationTitle("Меню")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Готово") { menu = false } } }
@@ -972,17 +972,18 @@ struct MainTabs: View {
 
     private var menuQuickActions: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            GlassCluster(spacing: 8) {
-                HStack(spacing: 8) {
-                    if canTill { menuPill("Касса", "creditcard") { TillView(currency: data.currency) } }
-                    if data.access.allows("sales") { menuPill("Заказы", "doc.text") { CustomerOrders(data: data) } }
-                    if tabs.contains(.materials) { menuJump("Склад", "building.2") { open(.materials) } }
-                    if data.access.hiddenSections?.contains("tasks") != true {
-                        menuPill("Задачи", "checklist") { TasksView() }
-                    }
+            HStack(spacing: 8) {
+                if canTill { menuPill("Касса", "creditcard") { TillView(currency: data.currency) } }
+                if data.access.allows("sales") { menuPill("Заказы", "doc.text") { CustomerOrders(data: data) } }
+                if tabs.contains(.materials) { menuJump("Склад", "building.2") { open(.materials) } }
+                if data.access.hiddenSections?.contains("tasks") != true {
+                    menuPill("Задачи", "checklist") { TasksView() }
                 }
             }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 2)
         }
+        .padding(.horizontal, -16)
     }
 
     private func menuGroup<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
@@ -992,9 +993,12 @@ struct MainTabs: View {
                 .textCase(.uppercase)
                 .tracking(0.7)
                 .foregroundStyle(VectoTheme.mute)
+                .frame(maxWidth: .infinity, alignment: .leading)
             VStack(spacing: 0) { content() }
-                .panel(0)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .solidCard()
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder private var operationsMenu: some View {
@@ -1051,10 +1055,10 @@ struct MainTabs: View {
                 .padding(.horizontal, 12)
                 .frame(height: 38)
         }
-        .buttonStyle(PressScaleStyle())
+        .buttonStyle(.plain)
         .foregroundStyle(VectoTheme.ink)
-        .vectoGlass(Capsule(), interactive: true)
-        .compositingGroup()
+        .background(VectoTheme.stone, in: Capsule())
+        .overlay(Capsule().strokeBorder(VectoTheme.line, lineWidth: 0.5))
         .fixedSize(horizontal: true, vertical: false)
     }
 
@@ -1067,11 +1071,11 @@ struct MainTabs: View {
                 .padding(.horizontal, 12)
                 .frame(height: 38)
         }
-        .buttonStyle(PressScaleStyle())
+        .buttonStyle(.plain)
         .simultaneousGesture(TapGesture().onEnded { VectoHaptic.tap() })
         .foregroundStyle(VectoTheme.ink)
-        .vectoGlass(Capsule(), interactive: true)
-        .compositingGroup()
+        .background(VectoTheme.stone, in: Capsule())
+        .overlay(Capsule().strokeBorder(VectoTheme.line, lineWidth: 0.5))
         .fixedSize(horizontal: true, vertical: false)
     }
 
@@ -1082,14 +1086,14 @@ struct MainTabs: View {
         } label: {
             menuRowLabel(title, subtitle, icon, badge: badge)
         }
-        .buttonStyle(PressScaleStyle())
+        .buttonStyle(MenuRowPressStyle())
     }
 
     private func menuLink<Dest: View>(_ title: String, _ subtitle: String, _ icon: String, badge: Int? = nil, @ViewBuilder destination: () -> Dest) -> some View {
         NavigationLink(destination: destination) {
             menuRowLabel(title, subtitle, icon, badge: badge)
         }
-        .buttonStyle(PressScaleStyle())
+        .buttonStyle(MenuRowPressStyle())
         .simultaneousGesture(TapGesture().onEnded { VectoHaptic.tap() })
     }
 
@@ -1102,8 +1106,13 @@ struct MainTabs: View {
                 .background(VectoTheme.stone, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).font(.system(size: 16, weight: .medium)).foregroundStyle(VectoTheme.ink)
-                Text(subtitle).font(.system(size: 13)).foregroundStyle(VectoTheme.mute).lineLimit(1)
+                Text(subtitle)
+                    .font(.system(size: 13))
+                    .foregroundStyle(VectoTheme.mute)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             Spacer(minLength: 8)
             if let badge, badge > 0 {
                 Text(String(badge))
@@ -1119,12 +1128,11 @@ struct MainTabs: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
-        .frame(minHeight: 56)
+        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
         .overlay(alignment: .bottom) {
             Rectangle().fill(VectoTheme.line).frame(height: 0.5).padding(.leading, 61)
         }
         .contentShape(Rectangle())
-        .compositingGroup()
     }
 
     private func sectionCount(_ tab: SectionTab) -> Int? {
@@ -1494,9 +1502,9 @@ struct MainTabs: View {
                     onSelect: { _ in open(.materials, .open) }
                 ) { row, _ in
                     HStack(spacing: 8) {
-                        TableNameCell(title: row.name, tone: row.quantity <= 0 ? Color.red : VectoTheme.warning)
+                        TableNameCell(title: row.name, tone: row.quantity <= 0 ? VectoTheme.danger : VectoTheme.warning)
                         TableValueCell(text: "\(row.quantity.display) \(row.unit)",
-                                       tone: row.quantity <= 0 ? Color.red : VectoTheme.warning,
+                                       tone: row.quantity <= 0 ? VectoTheme.danger : VectoTheme.warning,
                                        width: VectoTableMetrics.qty)
                     }
                 }
@@ -1585,13 +1593,13 @@ struct MainTabs: View {
                 onSelect: { _ in open(.materials) }
             ) { row, _ in
                 HStack(spacing: 8) {
-                    TableNameCell(title: row.name, tone: row.needsStock(data.minimum) ? VectoTheme.warning : Color.stockOK)
+                    TableNameCell(title: row.name, tone: row.quantity <= 0 ? VectoTheme.danger : (row.needsStock(data.minimum) ? VectoTheme.warning : VectoTheme.ok))
                     TableValueCell(text: "\(row.quantity.display) \(row.unit)", width: VectoTableMetrics.qty)
                 }
             }
             if let total = valuation.total {
                 LabeledContent("Стоимость всех позиций", value: total.money(data.currency))
-                    .font(.subheadline.weight(.semibold))
+                    .font(.subheadline.weight(.semibold).monospacedDigit())
                     .padding(.horizontal, 4)
             }
         }
@@ -2040,7 +2048,9 @@ struct MainTabs: View {
 
     private func purchaseQuantity(_ row: Purchase) -> some View {
         let count = "\(row.quantity.display) \(row.unit ?? "")"
-        return Text(row.price.map { count + " × " + $0.unitPriceAmount(data.currency) } ?? count).foregroundStyle(.secondary)
+        return Text(row.price.map { count + " × " + $0.unitPriceAmount(data.currency) } ?? count)
+            .foregroundStyle(.secondary)
+            .monospacedDigit()
     }
 
     private func stockVisible(_ row: Material, _ threshold: Decimal?) -> Bool {
@@ -2651,7 +2661,7 @@ private struct MovementView: View {
         VStack(alignment: .leading, spacing: 8) {
             LabeledContent(label, value: "\(item.count) док.").font(.headline)
             if item.missing == 0 && !data.currency.isEmpty {
-                Text("\(item.value.money(data.currency))").font(.title2.bold())
+                Text("\(item.value.money(data.currency))").font(.title2.bold().monospacedDigit())
             } else {
                 Text("Недостаточно данных для суммы").foregroundStyle(.secondary)
             }
@@ -2909,12 +2919,13 @@ private struct TillHistory: View {
                 let line = entry.lines[i]
                 LabeledContent(line.name ?? line.itemId,
                                value: "\(line.quantity.display) × \(line.price.unitPriceAmount(currency))")
+                    .monospacedDigit()
             }
-            if entry.discount > 0 { LabeledContent("Скидка", value: entry.discount.display) }
+            if entry.discount > 0 { LabeledContent("Скидка", value: entry.discount.money(currency)).monospacedDigit() }
             ForEach(entry.payments.indices, id: \.self) { i in
                 let part = entry.payments[i]
                 let names = ["cash": "Наличные", "card": "Карта", "transfer": "Перевод", "credit": "В долг", "other": "Прочее"]
-                LabeledContent(names[part.method] ?? part.method, value: part.amount.display)
+                LabeledContent(names[part.method] ?? part.method, value: part.amount.money(currency)).monospacedDigit()
             }
             Text(entry.id).font(.caption2.monospaced()).textSelection(.enabled)
         } label: {
@@ -2928,7 +2939,7 @@ private struct TillHistory: View {
                         .foregroundStyle(VectoTheme.mute)
                 }
                 Spacer(minLength: 8)
-                Text(entry.total.display)
+                Text(entry.total.money(currency))
                     .font(.system(size: 15, weight: .semibold).monospacedDigit())
                     .foregroundStyle(VectoTheme.ink)
             }
@@ -3038,6 +3049,7 @@ private struct TillView: View {
                     if shift == nil || showShift {
                     if let shift {
                         LabeledContent("Расчётная наличность", value: shift.report.expectedCash.money(currency))
+                            .monospacedDigit()
                     }
                     AmountField(title: "Наличные в кассе", value: $cash)
                     Button(shift == nil ? "Открыть смену" : "Закрыть смену") { change = true }

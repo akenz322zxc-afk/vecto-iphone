@@ -113,7 +113,7 @@ struct BulkSaleSheet: View {
             ForEach($lines) { $line in
                 cartLine($line)
             }
-            LabeledContent("Итого", value: total.money(data.currency))
+            LabeledContent("Итого", value: total.money(data.currency)).monospacedDigit()
                 .font(.headline.monospacedDigit()).panel()
         }
     }

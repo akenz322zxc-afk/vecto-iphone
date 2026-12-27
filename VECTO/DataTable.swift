@@ -8,6 +8,8 @@ enum VectoViewMode: String {
 enum VectoTableMetrics {
     static let qty: CGFloat = 98
     static let sum: CGFloat = 88
+    static let stockQty: CGFloat = 92
+    static let stockSum: CGFloat = 84
     static let pill: CGFloat = 94
     static let kind: CGFloat = 96
     static let balance: CGFloat = 92
@@ -16,9 +18,10 @@ enum VectoTableMetrics {
 struct ViewModeToggle: View {
     @Binding var mode: String
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var selection
 
     var body: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 0) {
             modeButton(.table, icon: "tablecells", label: "Таблица")
             modeButton(.cards, icon: "rectangle.grid.1x2", label: "Карточки")
         }
@@ -33,18 +36,22 @@ struct ViewModeToggle: View {
         let selected = (VectoViewMode(rawValue: mode) ?? .table) == value
         return Button {
             VectoHaptic.tap()
-            withAnimation(reduceMotion ? nil : .snappy(duration: 0.22)) {
+            withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.85)) {
                 mode = value.rawValue
             }
         } label: {
             Image(systemName: icon)
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(selected ? Color.white : VectoTheme.toggleIdle)
-                .frame(width: 40, height: 34)
+                .frame(width: 38, height: 30)
                 .background {
-                    if selected { Capsule().fill(VectoTheme.ink) }
+                    if selected {
+                        Capsule()
+                            .fill(VectoTheme.ink)
+                            .matchedGeometryEffect(id: "viewModeSelection", in: selection)
+                    }
                 }
-                .contentShape(Rectangle())
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -102,6 +109,7 @@ struct VectoTable<Item: Identifiable, RowContent: View>: View {
                     .tracking(0.5)
                     .foregroundStyle(VectoTheme.mute)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.85)
                     .frame(maxWidth: column.flexible ? .infinity : nil, alignment: column.alignment)
                     .frame(width: column.width, alignment: column.alignment)
             }
@@ -149,9 +157,10 @@ struct TableNameCell: View {
     var tone: Color? = nil
 
     var body: some View {
-        HStack(alignment: .center, spacing: 8) {
+        HStack(alignment: .top, spacing: 8) {
             if let tone {
                 Circle().fill(tone).frame(width: 6, height: 6)
+                    .padding(.top, 6)
             }
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
@@ -170,6 +179,7 @@ struct TableNameCell: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .layoutPriority(1)
     }
 }
 
@@ -242,6 +252,7 @@ struct DateGroupSection<Content: View>: View {
             }
         }
         .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(VectoTheme.cardLine, lineWidth: 1)
@@ -254,36 +265,40 @@ struct DateGroupSection<Content: View>: View {
             VectoHaptic.tap()
             toggle()
         } label: {
-            HStack(spacing: 10) {
+            HStack(alignment: .center, spacing: 10) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(info.title)
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(VectoTheme.ink)
-                    Text(info.subtitle)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(VectoTheme.muteInk)
+                    HStack(spacing: 6) {
+                        Text(info.subtitle)
+                            .font(.system(size: 13, weight: .medium).monospacedDigit())
+                            .foregroundStyle(VectoTheme.muteInk)
+                        if info.pending {
+                            Text("В работе")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(VectoTheme.warning)
+                                .padding(.horizontal, 8)
+                                .frame(height: 22)
+                                .background(VectoTheme.warning.opacity(0.12), in: Capsule())
+                                .accessibilityLabel("Есть открытые позиции")
+                        } else {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(VectoTheme.ok)
+                                .accessibilityLabel("Все позиции завершены")
+                        }
+                    }
                 }
                 Spacer(minLength: 8)
-                if info.pending {
-                    Text("В работе")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(VectoTheme.warning)
-                        .padding(.horizontal, 8)
-                        .frame(height: 22)
-                        .background(VectoTheme.warning.opacity(0.12), in: Capsule())
-                        .accessibilityLabel("Есть открытые позиции")
-                } else {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(VectoTheme.ok)
-                        .accessibilityLabel("Все позиции завершены")
-                }
                 if let total = info.total, !total.isEmpty {
                     Text(total)
                         .font(.system(size: 15, weight: .semibold).monospacedDigit())
                         .foregroundStyle(VectoTheme.ink)
                         .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
+                        .minimumScaleFactor(0.85)
+                        .multilineTextAlignment(.trailing)
+                        .frame(minWidth: 72, alignment: .trailing)
                 }
                 Image(systemName: "chevron.down")
                     .font(.system(size: 13, weight: .semibold))

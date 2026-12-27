@@ -23,7 +23,7 @@ struct WeightPill: View {
                 }
             }
             .padding(.horizontal, 10)
-            .frame(minWidth: compact ? 96 : nil, minHeight: 36)
+            .frame(minWidth: compact ? 80 : nil, minHeight: 36)
             .background(VectoTheme.pillFill, in: Capsule())
             .overlay(Capsule().strokeBorder(VectoTheme.pillLine, lineWidth: 1))
             .contentShape(Capsule())

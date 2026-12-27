@@ -284,8 +284,8 @@ struct CustomerOrders: View {
         if let days = order.paymentTermDays { LabeledContent("Отсрочка", value: "\(days) дн.") }
         if let deadline = order.paymentDueDate { LabeledContent("Оплатить до", value: WarehouseDate.label(deadline)) }
         if order.status != "cancelled" {
-            LabeledContent("Оплачено", value: order.paid.money(data.currency))
-            LabeledContent("К оплате", value: order.due.money(data.currency)).bold()
+            LabeledContent("Оплачено", value: order.paid.money(data.currency)).monospacedDigit()
+            LabeledContent("К оплате", value: order.due.money(data.currency)).bold().monospacedDigit()
         }
         if working { ProgressView("Проверяем заказ") }
         else if order.revision?.isEmpty != false {
@@ -475,7 +475,7 @@ private struct OrderComposer: View {
                                     .accessibilityLabel("Убрать позицию")
                                 }
                             }
-                            LabeledContent("Итого", value: total.money(data.currency))
+                            LabeledContent("Итого", value: total.money(data.currency)).monospacedDigit()
                                 .font(.headline.monospacedDigit())
                                 .foregroundStyle(VectoTheme.ink)
                         } header: { Text("Позиции · \(String(lines.count))") }
