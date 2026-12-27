@@ -171,7 +171,7 @@ struct Partner: Decodable, Identifiable {
 
     var balanceLabel: String {
         guard let balance else { return "—" }
-        return balance.display
+        return balance.moneyDisplay()
     }
 
     static func decodeList(from data: Data) throws -> [Partner] {
@@ -585,23 +585,113 @@ enum RegisterDefaults {
 }
 
 extension Decimal {
-    private static let displayFormatter: NumberFormatter = {
+    private static func displayFormatter(min: Int, max: Int) -> NumberFormatter {
         let f = NumberFormatter()
         f.locale = Locale(identifier: "ru_RU")
         f.numberStyle = .decimal
-        f.maximumFractionDigits = 9
+        f.minimumFractionDigits = min
+        f.maximumFractionDigits = max
+        f.roundingMode = .halfUp
+        f.usesGroupingSeparator = true
+        f.groupingSeparator = " "
+        f.decimalSeparator = ","
+        f.groupingSize = 3
         return f
-    }()
-    var display: String {
+    }
+
+    private static let quantityFormatter = displayFormatter(min: 0, max: 2)
+    private static let moneyFormatter = displayFormatter(min: 0, max: 2)
+    private static let wholeMoneyFormatter = displayFormatter(min: 0, max: 0)
+    private static let unitPriceFormatter = displayFormatter(min: 2, max: 2)
+    private static let unitPriceFineFormatter = displayFormatter(min: 0, max: 3)
+    private static let percentFormatter = displayFormatter(min: 0, max: 1)
+
+    private func formatted(_ formatter: NumberFormatter) -> String {
         let value = NSDecimalNumber(decimal: self)
-        return Self.displayFormatter.string(from: value) ?? value.stringValue
+        return formatter.string(from: value) ?? value.stringValue
+    }
+
+    /// Weights, quantities and other non-money figures: at most 2 decimals, trailing zeros trimmed.
+    var display: String {
+        var value = self
+        var rounded = Decimal()
+        NSDecimalRound(&rounded, &value, 2, .plain)
+        return rounded.formatted(Self.quantityFormatter)
+    }
+
+    static func isWholeUnitCurrency(_ currency: String) -> Bool {
+        let key = currency.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !key.isEmpty else { return false }
+        if ["uzs", "сум", "sum", "som", "сўм", "сум.", "so'm", "so‘m", "soum"].contains(key) { return true }
+        return key.contains("сум") || key.contains("so'm") || key.contains("so‘m")
+    }
+
+    func moneyDisplay(currency: String = "") -> String {
+        if Self.isWholeUnitCurrency(currency) {
+            var value = self
+            var rounded = Decimal()
+            NSDecimalRound(&rounded, &value, 0, .plain)
+            return rounded.formatted(Self.wholeMoneyFormatter)
+        }
+        var value = self
+        var rounded = Decimal()
+        NSDecimalRound(&rounded, &value, 2, .plain)
+        return rounded.formatted(Self.moneyFormatter)
+    }
+
+    func money(_ currency: String) -> String {
+        let amount = moneyDisplay(currency: currency)
+        let symbol = currency.trimmingCharacters(in: .whitespacesAndNewlines)
+        return symbol.isEmpty ? amount : "\(amount) \(symbol)"
+    }
+
+    var unitPriceDisplay: String {
+        var value = self
+        var fine = Decimal()
+        NSDecimalRound(&fine, &value, 3, .plain)
+        var standard = fine
+        var coarse = Decimal()
+        NSDecimalRound(&coarse, &standard, 2, .plain)
+        if coarse == fine {
+            return coarse.formatted(Self.unitPriceFormatter)
+        }
+        return fine.formatted(Self.unitPriceFineFormatter)
+    }
+
+    func unitPrice(_ currency: String, unit: String) -> String {
+        let price = Self.isWholeUnitCurrency(currency) ? moneyDisplay(currency: currency) : unitPriceDisplay
+        let symbol = currency.trimmingCharacters(in: .whitespacesAndNewlines)
+        if symbol.isEmpty { return "\(price) / \(unit)" }
+        return "\(price) \(symbol) / \(unit)"
+    }
+
+    var percentDisplay: String {
+        var value = self
+        var rounded = Decimal()
+        NSDecimalRound(&rounded, &value, 1, .plain)
+        return "\(rounded.formatted(Self.percentFormatter))%"
     }
 
     static func input(_ value: String) -> Decimal? {
-        let normalized = value.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
+        let normalized = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: " ", with: "")
+            .replacingOccurrences(of: "\u{00a0}", with: "")
+            .replacingOccurrences(of: ",", with: ".")
         guard normalized.range(of: #"^[0-9]{1,15}(\.[0-9]{1,6})?$"#, options: .regularExpression) != nil else { return nil }
         guard let value = Decimal(string: normalized, locale: Locale(identifier: "en_US_POSIX")), !value.isNaN, value >= 0 else { return nil }
         return value
+    }
+}
+
+struct MaterialShortage: Identifiable, Equatable {
+    var id: String { material }
+    let material: String
+    let unit: String
+    let required: Decimal
+    let available: Decimal
+    var deficit: Decimal {
+        let gap = required - available
+        return gap > 0 ? gap : 0
     }
 }
 
@@ -651,6 +741,22 @@ struct ReleasePlan {
             let used = amount == task.quantity ? total : total * amount / task.quantity
             guard used > 0, row.quantity >= used else { throw StockError.short(name) }
             return Line(need: Need(material: name, required: total, unit: row.unit), available: row.quantity, used: used)
+        }
+    }
+
+    static func shortages(task: Production, amount: Decimal, materials: [Material]) -> [MaterialShortage] {
+        guard amount > 0, task.quantity > 0 else { return [] }
+        let stock = Dictionary(grouping: materials, by: \.name)
+        let grouped = Dictionary(grouping: task.ingredients, by: \.material)
+        return grouped.keys.sorted().compactMap { name in
+            guard let items = grouped[name] else { return nil }
+            let total = items.reduce(Decimal.zero) { $0 + $1.quantity }
+            let used = amount == task.quantity ? total : total * amount / task.quantity
+            let row = stock[name]?.count == 1 ? stock[name]?.first : nil
+            let available = row?.quantity ?? 0
+            let unit = row?.unit ?? ""
+            guard used > available else { return nil }
+            return MaterialShortage(material: name, unit: unit, required: used, available: available)
         }
     }
 }
@@ -823,6 +929,28 @@ extension Recipe {
             let quantity = (part.quantity * source.1 / target.1) * amount / outputQuantity
             guard quantity > 0 else { throw StockError.invalid }
             return Production.Ingredient(material: material, quantity: quantity)
+        }
+    }
+
+    func shortages(for amount: Decimal, stock: [Material], replacements: [Int: String] = [:]) -> [MaterialShortage] {
+        guard amount > 0, outputQuantity > 0, !ingredients.isEmpty else { return [] }
+        if let needs = try? requirements(for: amount, stock: stock, replacements: replacements) {
+            let rows = Dictionary(grouping: stock, by: \.name)
+            return needs.compactMap { need in
+                let row = rows[need.material]?.count == 1 ? rows[need.material]?.first : nil
+                let available = row?.quantity ?? 0
+                guard need.quantity > available else { return nil }
+                return MaterialShortage(material: need.material, unit: row?.unit ?? "", required: need.quantity, available: available)
+            }
+        }
+        return ingredients.enumerated().compactMap { index, part in
+            let material = replacements[index] ?? part.material
+            let required = (part.quantity * amount / outputQuantity).weightRounded
+            let matches = stock.filter { $0.name == material }
+            let row = matches.count == 1 ? matches.first : nil
+            let available = row?.quantity ?? 0
+            guard required > available else { return nil }
+            return MaterialShortage(material: material, unit: row?.unit ?? part.unit, required: required, available: available)
         }
     }
 }
@@ -1500,6 +1628,13 @@ struct StockEditDraft {
     var quantity = ""
     var price = ""
 
+    init(original: Material, product: Bool, quantity: String? = nil, price: String? = nil) {
+        self.original = original
+        self.product = product
+        self.quantity = quantity ?? original.quantity.editText
+        self.price = price ?? (product ? original.price : (original.basePrice ?? original.price))?.editText ?? ""
+    }
+
     var oldPrice: Decimal? { product ? original.price : (original.basePrice ?? original.price) }
     func matches(_ current: Material) -> Bool {
         guard let revision = original.revision, !revision.isEmpty else { return false }
@@ -1670,6 +1805,10 @@ extension Decimal {
         var rounded = Decimal()
         NSDecimalRound(&rounded, &original, 6, .plain)
         return NSDecimalNumber(decimal: rounded).stringValue
+    }
+
+    var editText: String {
+        fieldText.replacingOccurrences(of: ".", with: ",")
     }
 
     static func unitPrice(quantity: String, amount: String, totalMode: Bool) -> Decimal? {

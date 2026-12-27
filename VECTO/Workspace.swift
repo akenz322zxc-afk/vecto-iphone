@@ -773,6 +773,67 @@ final class Workspace: ObservableObject {
         }
     }
 
+    func removeDocument(kind: String, id: String, permission: String) async {
+        guard !stale, !busy, let api = sessionAPI, data?.access.allows(permission) == true else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            switch kind {
+            case "recipe": try await api.deleteRecipe(id)
+            case "partner":
+                guard let partner = Int64(id) else { throw StockError.invalid }
+                try await api.deletePartner(partner)
+            case "purchase":
+                guard let purchase = Int64(id) else { throw StockError.invalid }
+                try await api.deletePurchase(purchase)
+            case "sale":
+                guard let sale = Int64(id) else { throw StockError.invalid }
+                try await api.deleteSale(sale)
+            case "production": try await api.deleteProduction(id)
+            default: throw StockError.invalid
+            }
+            try await load()
+            alert = "Запись удалена"
+        } catch {
+            if case StockError.expired = error { handle(error); return }
+            alert = (error as? LocalizedError)?.errorDescription ?? "Не удалось удалить запись."
+        }
+    }
+
+    func savePartner(_ draft: PartnerDraft, id: Int64?) async throws {
+        guard let api = sessionAPI else { throw StockError.unavailable }
+        if let id { try await api.updatePartner(id, draft: draft) }
+        else { try await api.addPartner(draft) }
+        refreshSoon()
+    }
+
+    func recordPayment(partner: Int64, amount: Decimal, note: String?, paidOut: Bool, key: UUID) async throws {
+        guard let api = sessionAPI else { throw StockError.unavailable }
+        try await api.addPayment(partner: partner, amount: amount, note: note, paidOut: paidOut, key: key)
+        refreshSoon()
+    }
+
+    func receiveAll(_ rows: [Purchase]) async {
+        let pending = rows.filter(\.canReceive)
+        guard !pending.isEmpty else { return }
+        for row in pending {
+            await receive(ReceivingPlan(purchase: row))
+            if stale { break }
+        }
+        if pending.count > 1 { alert = "Приёмка списка завершена. Проверьте закупки." }
+    }
+
+    func shipAll(_ rows: [Sale], products: [Material]) async {
+        let pending = rows.filter { !$0.shipped }
+        guard !pending.isEmpty else { return }
+        for row in pending {
+            guard let plan = try? ShipmentPlan(sale: row, products: products) else { continue }
+            await ship(plan)
+            if stale { break }
+        }
+        if pending.count > 1 { alert = "Отгрузка списка завершена. Проверьте продажи." }
+    }
+
     func issue(_ plan: ReleasePlan) async {
         guard !stale else {
             alert = "Сначала обновите данные. Операция не отправлена."

@@ -5,37 +5,46 @@ enum VectoViewMode: String {
     case cards
 }
 
+enum VectoTableMetrics {
+    static let qty: CGFloat = 98
+    static let sum: CGFloat = 88
+    static let pill: CGFloat = 94
+    static let kind: CGFloat = 96
+    static let balance: CGFloat = 92
+}
+
 struct ViewModeToggle: View {
-    @AppStorage("vecto.viewMode") private var stored = VectoViewMode.table.rawValue
+    @Binding var mode: String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        GlassCluster(spacing: 4) {
-            HStack(spacing: 2) {
-                modeButton(.table, icon: "tablecells", label: "Таблица")
-                modeButton(.cards, icon: "rectangle.grid.1x2", label: "Карточки")
-            }
-            .padding(3)
+        HStack(spacing: 2) {
+            modeButton(.table, icon: "tablecells", label: "Таблица")
+            modeButton(.cards, icon: "rectangle.grid.1x2", label: "Карточки")
         }
-        .vectoGlass(Capsule(), interactive: true)
+        .padding(3)
+        .background(VectoTheme.stone, in: Capsule())
+        .overlay(Capsule().strokeBorder(VectoTheme.lineStrong, lineWidth: 1))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Вид списка")
     }
 
-    private func modeButton(_ mode: VectoViewMode, icon: String, label: String) -> some View {
-        let selected = (VectoViewMode(rawValue: stored) ?? .table) == mode
+    private func modeButton(_ value: VectoViewMode, icon: String, label: String) -> some View {
+        let selected = (VectoViewMode(rawValue: mode) ?? .table) == value
         return Button {
             VectoHaptic.tap()
-            stored = mode.rawValue
+            withAnimation(reduceMotion ? nil : .snappy(duration: 0.22)) {
+                mode = value.rawValue
+            }
         } label: {
             Image(systemName: icon)
-                .font(.system(size: 12.5, weight: .medium))
-                .foregroundStyle(selected ? Color.white : VectoTheme.mute)
-                .frame(width: 34, height: 28)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(selected ? Color.white : VectoTheme.toggleIdle)
+                .frame(width: 40, height: 34)
                 .background {
                     if selected { Capsule().fill(VectoTheme.ink) }
                 }
                 .contentShape(Rectangle())
-                .frame(minWidth: 44, minHeight: 44)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -111,9 +120,10 @@ struct VectoTable<Item: Identifiable, RowContent: View>: View {
             .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
             .background(index.isMultiple(of: 2) ? Color.white : VectoTheme.stone.opacity(0.72))
             .contentShape(Rectangle())
-            .onTapGesture { onSelect?(item) }
         VStack(spacing: 0) {
-            content.cardSwipe(
+            content
+            .onTapGesture { onSelect?(item) }
+            .cardSwipe(
                 leading: leadingSwipe?(item) ?? [],
                 trailing: trailingSwipe?(item) ?? []
             )
@@ -175,7 +185,7 @@ struct TableValueCell: View {
             .font(mono ? .system(size: 15, weight: .semibold).monospacedDigit() : .system(size: 15, weight: .semibold))
             .foregroundStyle(tone)
             .lineLimit(1)
-            .fixedSize(horizontal: true, vertical: false)
+            .minimumScaleFactor(0.85)
             .frame(width: width, alignment: alignment)
     }
 }
@@ -184,8 +194,15 @@ struct DateGroupInfo: Identifiable, Hashable {
     let id: String
     let title: String
     let count: Int
+    let pendingCount: Int
     let total: String?
     let pending: Bool
+
+    var subtitle: String {
+        let base = "\(count) поз."
+        if pendingCount > 0 { return "\(base) · \(pendingCount) в работе" }
+        return base
+    }
 }
 
 struct DateExpandToggle: View {
@@ -224,7 +241,12 @@ struct DateGroupSection<Content: View>: View {
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
-        .panel(0)
+        .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(VectoTheme.cardLine, lineWidth: 1)
+        )
+        .shadow(color: Color.black.opacity(0.04), radius: 10, y: 3)
     }
 
     private var header: some View {
@@ -235,19 +257,24 @@ struct DateGroupSection<Content: View>: View {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(info.title)
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(VectoTheme.ink)
-                    Text("\(info.count) поз.")
-                        .font(.system(size: 13, weight: .medium, design: .monospaced))
-                        .foregroundStyle(VectoTheme.mute)
+                    Text(info.subtitle)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(VectoTheme.muteInk)
                 }
                 Spacer(minLength: 8)
                 if info.pending {
-                    Circle().fill(VectoTheme.warning).frame(width: 7, height: 7)
+                    Text("В работе")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(VectoTheme.warning)
+                        .padding(.horizontal, 8)
+                        .frame(height: 22)
+                        .background(VectoTheme.warning.opacity(0.12), in: Capsule())
                         .accessibilityLabel("Есть открытые позиции")
                 } else {
                     Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: 18, weight: .semibold))
                         .foregroundStyle(VectoTheme.ok)
                         .accessibilityLabel("Все позиции завершены")
                 }
@@ -260,15 +287,16 @@ struct DateGroupSection<Content: View>: View {
                 }
                 Image(systemName: "chevron.down")
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(VectoTheme.mute)
+                    .foregroundStyle(VectoTheme.muteInk)
                     .rotationEffect(.degrees(expanded ? 0 : -90))
+                    .animation(.snappy(duration: 0.24), value: expanded)
             }
             .padding(.horizontal, 14)
-            .frame(minHeight: 48)
+            .frame(minHeight: 58)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(info.title), \(info.count) позиций")
+        .accessibilityLabel("\(info.title), \(info.subtitle)")
         .accessibilityValue(expanded ? "Развёрнуто" : "Свёрнуто")
     }
 }
@@ -310,6 +338,7 @@ struct DateGroupedBoard<Item: Identifiable, Rows: View>: View {
                         id: group.key,
                         title: WarehouseDate.sectionTitle(group.key),
                         count: group.items.count,
+                        pendingCount: group.items.filter(pending).count,
                         total: total(group.items),
                         pending: group.items.contains(where: pending)
                     ),

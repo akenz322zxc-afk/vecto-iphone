@@ -28,7 +28,7 @@ struct InventorySummary: View {
                     VStack(alignment: .leading, spacing: 7) {
                         Text("Стоимость сырья").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
                         if let total = valuation.total {
-                            Text("\(total.display) \(data.currency)")
+                            Text(total.money(data.currency))
                                 .font(.system(.title2, design: .rounded, weight: .bold)).monospacedDigit()
                                 .minimumScaleFactor(0.78).fixedSize(horizontal: false, vertical: true)
                             Text(valuation.unpriced > 0 ? "Без цены · \(String(valuation.unpriced)) поз." :
@@ -119,13 +119,13 @@ struct InventoryValue: View {
             HStack(alignment: .top, spacing: 12) {
                 metric("Остаток", "\(selected.quantity.display) \(row.unit)")
                 Spacer(minLength: 0)
-                metric(product ? "Цена" : "Средняя цена", selected.average.map { "\($0.display) \(data.currency)" } ?? "—")
+                metric(product ? "Цена" : "Средняя цена", selected.average.map { $0.money(data.currency) } ?? "—")
             }
             Divider()
             HStack {
                 Text("Стоимость остатка").font(.subheadline).foregroundStyle(.secondary)
                 Spacer(minLength: 8)
-                Text(selected.value.map { "\($0.display) \(data.currency)" } ?? "—")
+                Text(selected.value.map { $0.money(data.currency) } ?? "—")
                     .font(.headline.monospacedDigit()).multilineTextAlignment(.trailing)
             }
             if !product, let lots, let supplier {
@@ -133,7 +133,7 @@ struct InventoryValue: View {
                     HStack {
                         Text("\(entry.element.quantity.display) \(row.unit)").font(.subheadline)
                         Spacer()
-                        Text(entry.element.price.map { "\($0.display) \(data.currency) / \(row.unit)" } ?? "—")
+                        Text(entry.element.price.map { "\($0.unitPrice(data.currency, unit: row.unit))" } ?? "—")
                             .foregroundStyle(.secondary).font(.caption.monospacedDigit())
                     }
                 }
@@ -217,7 +217,7 @@ struct StockEditor: View {
                                 }.frame(minHeight: 44).contentShape(Rectangle())
                             }.buttonStyle(.plain)
                             if let quote = supplierQuote {
-                                LabeledContent(quote.source, value: "\(quote.price.display) \(data.currency)")
+                                LabeledContent(quote.source, value: quote.price.money(data.currency))
                             }
                         }.panel()
                         .onChange(of: priceParty) { _, _ in supplierAmount = supplierQuote?.price.fieldText ?? "" }
@@ -243,7 +243,7 @@ struct StockEditor: View {
                                     LabeledContent("Остаток", value: "\(row.quantity.display) → \((row.quantity + delta).display) \(row.unit)")
                                 }
                                 if let next = change.price ?? change.basePrice, let oldPrice {
-                                    LabeledContent("Цена", value: "\(oldPrice.display) → \(next.display) \(data.currency)")
+                                    LabeledContent("Цена", value: "\(oldPrice.money(data.currency)) → \(next.money(data.currency))")
                                 }
                             }.font(.subheadline.weight(.medium).monospacedDigit()).panel()
                         }
@@ -436,7 +436,7 @@ struct BulkPurchaseEditor: View {
                 if !selecting {
                     if valid {
                         let sum = totals.reduce(Decimal.zero, +)
-                        Text("\(sum.display) \(data.currency)").font(.subheadline.bold().monospacedDigit())
+                        Text(sum.money(data.currency)).font(.subheadline.bold().monospacedDigit())
                     } else {
                         Text("Проверьте строки").font(.footnote).foregroundStyle(Color.copper)
                     }
@@ -474,113 +474,15 @@ private struct PurchaseLineFields: View {
             AmountField(title: line.totalMode ? "Сумма, \(currency)" : "Цена, \(currency)", value: $line.amount)
             if let total = line.total, let price = line.unitPrice {
                 LabeledContent(line.totalMode ? "Цена за \(line.item.unit)" : "Сумма",
-                               value: "\((line.totalMode ? price : total).display) \(currency)")
+                               value: "\((line.totalMode ? price : total).money(currency))")
                     .font(.subheadline.monospacedDigit()).foregroundStyle(price == 0 ? Color.copper : Color.secondary)
             } else if !line.quantity.isEmpty {
                 Text("Проверьте количество и стоимость").font(.footnote).foregroundStyle(.red)
             }
         } footer: {
             if let offer = line.offer, !line.totalMode {
-                Text("\(offer.source) · \(offer.price.display) \(currency) / \(line.item.unit)")
+                Text("\(offer.source) · \(offer.price.unitPrice(currency, unit: line.item.unit))")
             }
-        }
-    }
-}
-
-private struct InlineStockEditor: View {
-    @EnvironmentObject private var store: Workspace
-    @Environment(\.dynamicTypeSize) private var type
-    let current: Material
-    let currency: String
-    let start: StockEditField
-    let finish: (Bool) -> Void
-    @State private var draft: StockEditDraft
-    @FocusState private var focus: StockEditField?
-    @State private var saving = false
-    @State private var request = UUID()
-    @State private var problem: String?
-
-    init(current: Material, product: Bool, currency: String, start: StockEditField, finish: @escaping (Bool) -> Void) {
-        self.current = current
-        self.currency = currency
-        self.start = start
-        self.finish = finish
-        _draft = State(initialValue: StockEditDraft(original: current, product: product))
-    }
-
-    private var warning: String? {
-        if let problem { return problem }
-        if saving { return nil }
-        if !draft.matches(current) { return "Данные изменились. Отмените правку и проверьте новые значения." }
-        if store.stale { return "Нет связи. Обновите склад перед сохранением." }
-        if [draft.quantity, draft.price].contains(where: { !$0.isEmpty && Decimal.input($0) == nil }) {
-            return "Введите число от нуля, до 6 знаков после запятой."
-        }
-        return nil
-    }
-
-    var body: some View {
-        let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Button("Отмена") { finish(false) }
-                    .buttonStyle(.plain).foregroundStyle(.secondary).frame(minHeight: 44).disabled(saving)
-                Spacer(minLength: 0)
-                Button {
-                    guard !saving, warning == nil, !store.busy, let correction = draft.correction(for: current) else { return }
-                    saving = true
-                    focus = nil
-                    Task { await save(correction) }
-                } label: {
-                    Label(saving ? "Сохраняем…" : "Сохранить", systemImage: "checkmark")
-                        .font(.subheadline.weight(.semibold)).padding(.horizontal, 4)
-                }.vectoAction().disabled(warning != nil || saving || store.busy || draft.correction(for: current) == nil)
-            }
-            if let warning { Text(warning).font(.footnote).foregroundStyle(.red) }
-            layout {
-                field(.quantity, "Остаток", draft.original.quantity, draft.original.unit, $draft.quantity)
-                if let price = draft.oldPrice {
-                    field(.price, draft.product ? "Цена" : "Базовая цена", price, currency, $draft.price)
-                }
-            }.disabled(saving || problem != nil || !draft.matches(current))
-            if !draft.product, let average = draft.original.price {
-                Text("Средняя по партиям · \(average.display) \(currency) / \(current.unit)")
-                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-            }
-        }
-        .task { await Task.yield(); if !Task.isCancelled { focus = start } }
-        .vectoKeyboard()
-    }
-
-    private func field(_ key: StockEditField, _ title: String, _ old: Decimal, _ suffix: String, _ input: Binding<String>) -> some View {
-        let active = focus == key
-        let shape = RoundedRectangle(cornerRadius: 13, style: .continuous)
-        return VStack(alignment: .leading, spacing: 3) {
-            Text("\(title) · \(suffix)").font(.caption).foregroundStyle(.secondary)
-            TextField(old.fieldText, text: input)
-                .font(.body.weight(.semibold).monospacedDigit()).keyboardType(.decimalPad)
-                .focused($focus, equals: key).accessibilityLabel("\(title), \(suffix)")
-                .submitLabel(key == .quantity && draft.oldPrice != nil ? .next : .done)
-                .onSubmit {
-                    if key == .quantity, draft.oldPrice != nil { focus = .price }
-                    else { focus = nil; Keyboard.dismiss() }
-                }
-                .frame(minHeight: 32)
-            Text("Было \(old.display)").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
-        }.padding(10).frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.copper.opacity(active ? 0.11 : 0.035), in: shape)
-        .overlay(shape.strokeBorder(active ? Color.copper : Color.primary.opacity(0.12), lineWidth: active ? 1.3 : 0.7))
-        .contentShape(shape).onTapGesture { focus = key }
-    }
-
-    private func save(_ change: StockCorrection) async {
-        defer { saving = false }
-        do {
-            try await store.correct(change, product: draft.product, key: request)
-            request = UUID()
-            finish(true)
-        } catch {
-            problem = (error as? StockError)?.errorDescription ?? "Нет подтверждения. Сверьте остаток и цену перед повтором."
         }
     }
 }
@@ -590,8 +492,8 @@ struct StockRegisterCard: View {
     let data: Workspace.Snapshot
     let product: Bool
     let canEdit: Bool
+    var siblings: [Material] = []
     let details: () -> Void
-    @State private var editing: StockEditField?
     @State private var saved = false
     @State private var weighing = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -611,26 +513,17 @@ struct StockRegisterCard: View {
                     }
                 }
                 Spacer(minLength: 2)
-                if editing == nil {
-                    if saved {
-                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.stockOK)
-                            .accessibilityLabel("Сохранено")
-                    }
-                    WeightPill(quantity: row.quantity, unit: row.unit, editable: canEdit) {
-                        VectoHaptic.tap()
-                        weighing = true
-                    }
+                if saved {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.stockOK)
+                        .accessibilityLabel("Сохранено")
+                }
+                WeightPill(quantity: row.quantity, unit: row.unit, editable: canEdit) {
+                    VectoHaptic.tap()
+                    weighing = true
                 }
             }
-            if let editing {
-                InlineStockEditor(current: row, product: product, currency: data.currency, start: editing) { success in
-                    self.editing = nil
-                    saved = success
-                }
-            } else {
-                figures
-            }
-            if expanded && editing == nil {
+            figures
+            if expanded {
                 InventoryValue(row: row, data: data, product: product, supplier: $supplier)
                 if canEdit && !product && data.supplierPrices != nil && data.access.allows("purchases") {
                     Button(action: details) {
@@ -649,7 +542,7 @@ struct StockRegisterCard: View {
         )
         .sensoryFeedback(.success, trigger: saved) { _, newValue in newValue }
         .sheet(isPresented: $weighing) {
-            QuickWeightEditor(row: row, product: product, data: data)
+            InlineStockEditor(current: row, items: siblings.isEmpty ? [row] : siblings, product: product, data: data)
         }
         .task(id: saved) {
             guard saved else { return }
@@ -661,14 +554,14 @@ struct StockRegisterCard: View {
     @ViewBuilder private var figures: some View {
         let price = product ? row.price : (row.basePrice ?? row.price)
         HStack(alignment: .center, spacing: 8) {
-            Button { editing = .price } label: {
-                value(product ? "Цена" : "Базовая цена", price.map { "\($0.display) \(data.currency)" } ?? "—",
+            Button { details() } label: {
+                value(product ? "Цена" : "Базовая цена", price.map { $0.money(data.currency) } ?? "—",
                       editable: canEdit && price != nil)
             }.buttonStyle(.plain).disabled(!canEdit || price == nil)
                 .accessibilityLabel("Изменить цену \(row.name)")
             if !product, let average = row.price {
                 Divider().frame(height: 30)
-                value("Средняя", "\(average.display) \(data.currency)", editable: false)
+                value("Средняя", average.money(data.currency), editable: false)
             }
             Button {
                 withAnimation(reduceMotion ? nil : .snappy(duration: 0.24)) { expanded.toggle() }
@@ -703,8 +596,8 @@ struct StockTable: View {
         VectoTable(
             columns: [
                 VectoTableColumn(id: "name", title: product ? "Продукция" : "Материал", flexible: true),
-                VectoTableColumn(id: "qty", title: "Остаток", alignment: .trailing),
-                VectoTableColumn(id: "sum", title: data.currency.isEmpty ? "Сумма" : "Сумма, \(data.currency)", alignment: .trailing)
+                VectoTableColumn(id: "qty", title: "Остаток", alignment: .trailing, width: VectoTableMetrics.qty),
+                VectoTableColumn(id: "sum", title: data.currency.isEmpty ? "Сумма" : "Сумма, \(data.currency)", alignment: .trailing, width: VectoTableMetrics.sum)
             ],
             items: items,
             onSelect: open,
@@ -721,7 +614,7 @@ struct StockTable: View {
             stockRow(row)
         }
         .sheet(item: $weighing) { row in
-            QuickWeightEditor(row: row, product: product, data: data)
+            InlineStockEditor(current: row, items: items, product: product, data: data)
         }
     }
 
@@ -730,7 +623,7 @@ struct StockTable: View {
         let low = row.needsStock(threshold)
         let price = product ? row.price : (row.basePrice ?? row.price)
         let sum = price.map { row.quantity * $0 }
-        let priceText = price.map { "\($0.display) / \(row.unit)" } ?? "Без цены"
+        let priceText = price.map { $0.unitPrice(data.currency, unit: row.unit) } ?? "Без цены"
         return HStack(alignment: .center, spacing: 10) {
             TableNameCell(
                 title: row.name,
@@ -741,7 +634,8 @@ struct StockTable: View {
                 VectoHaptic.tap()
                 weighing = row
             }
-            TableValueCell(text: sum?.display ?? "—")
+            .frame(width: VectoTableMetrics.qty, alignment: .trailing)
+            TableValueCell(text: sum?.moneyDisplay(currency: data.currency) ?? "—", width: VectoTableMetrics.sum)
         }
     }
 }

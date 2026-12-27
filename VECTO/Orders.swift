@@ -63,7 +63,7 @@ struct CustomerOrders: View {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack(spacing: 8) {
                             SearchCapsule(prompt: "Покупатель, номер или товар", text: $query)
-                            ViewModeToggle()
+                            ViewModeToggle(mode: $viewMode)
                         }
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 8) {
@@ -100,7 +100,7 @@ struct CustomerOrders: View {
                         pending: { orderOpen($0) },
                         total: { rows in
                             let sum = rows.reduce(Decimal.zero) { $0 + $1.total }
-                            return data.currency.isEmpty ? sum.display : "\(sum.display) \(data.currency)"
+                            return sum.money(data.currency)
                         }
                     ) { rows in
                         if (VectoViewMode(rawValue: viewMode) ?? .table) == .table {
@@ -158,7 +158,7 @@ struct CustomerOrders: View {
             }
             Button("Назад", role: .cancel) {}
         } message: { change in
-            Text("\(buyer(change.order)) · \(change.order.number)\nСумма заказа \(change.order.total.display) \(data.currency)")
+            Text("\(buyer(change.order)) · \(change.order.number)\nСумма заказа \(change.order.total.money(data.currency))")
         }
         .alert("Заказ", isPresented: Binding(get: { !message.isEmpty }, set: { if !$0 { message = "" } })) {
             Button("Понятно") {}
@@ -182,7 +182,7 @@ struct CustomerOrders: View {
         VStack(alignment: .leading, spacing: 8) {
             Label("Проверьте отправку", systemImage: "clock.arrow.circlepath").font(.headline)
             Text(data.index.partnerNames[String(saved.draft.partyId)] ?? "Покупатель №\(saved.draft.partyId)")
-            LabeledContent("\(String(saved.draft.lines.count)) поз.", value: "\(saved.total.display) \(data.currency)")
+            LabeledContent("\(String(saved.draft.lines.count)) поз.", value: "\(saved.total.money(data.currency))")
             Text(WarehouseDate.clock(saved.created)).font(.caption)
             Text("Нет подтверждения от склада. Сначала сверьте заказ со списком.").font(.footnote)
             if canCreate && saved.mayRetry(at: Date()) {
@@ -230,8 +230,8 @@ struct CustomerOrders: View {
         VectoTable(
             columns: [
                 VectoTableColumn(id: "name", title: "Заказ", flexible: true),
-                VectoTableColumn(id: "sum", title: data.currency.isEmpty ? "Сумма" : "Сумма, \(data.currency)", alignment: .trailing),
-                VectoTableColumn(id: "due", title: "Долг", alignment: .trailing)
+                VectoTableColumn(id: "sum", title: data.currency.isEmpty ? "Сумма" : "Сумма, \(data.currency)", alignment: .trailing, width: VectoTableMetrics.sum),
+                VectoTableColumn(id: "due", title: "Долг", alignment: .trailing, width: VectoTableMetrics.sum)
             ],
             items: items,
             chrome: false,
@@ -245,8 +245,8 @@ struct CustomerOrders: View {
                 TableNameCell(title: order.number,
                               subtitle: "\(buyer(order)) · \(order.overdue == true ? "Просрочен" : order.stage)",
                               tone: order.overdue == true ? VectoTheme.danger : (orderOpen(order) ? VectoTheme.warning : VectoTheme.ok))
-                TableValueCell(text: order.total.display)
-                TableValueCell(text: order.due.display, tone: order.due > 0 ? VectoTheme.warning : VectoTheme.ok)
+                TableValueCell(text: order.total.moneyDisplay(currency: data.currency), width: VectoTableMetrics.sum)
+                TableValueCell(text: order.due.moneyDisplay(currency: data.currency), tone: order.due > 0 ? VectoTheme.warning : VectoTheme.ok, width: VectoTableMetrics.sum)
             }
         }
     }
@@ -273,7 +273,7 @@ struct CustomerOrders: View {
     }
 
     private func amount(_ order: CustomerOrder) -> some View {
-        Text("\(order.total.display) \(data.currency)").font(.headline).monospacedDigit()
+        Text(order.total.money(data.currency)).font(.headline).monospacedDigit()
     }
 
     @ViewBuilder private func details(_ order: CustomerOrder) -> some View {
@@ -284,8 +284,8 @@ struct CustomerOrders: View {
         if let days = order.paymentTermDays { LabeledContent("Отсрочка", value: "\(days) дн.") }
         if let deadline = order.paymentDueDate { LabeledContent("Оплатить до", value: WarehouseDate.label(deadline)) }
         if order.status != "cancelled" {
-            LabeledContent("Оплачено", value: "\(order.paid.display) \(data.currency)")
-            LabeledContent("К оплате", value: "\(order.due.display) \(data.currency)").bold()
+            LabeledContent("Оплачено", value: order.paid.money(data.currency))
+            LabeledContent("К оплате", value: order.due.money(data.currency)).bold()
         }
         if working { ProgressView("Проверяем заказ") }
         else if order.revision?.isEmpty != false {
@@ -304,7 +304,7 @@ struct CustomerOrders: View {
                         ActionPill(title: "Вся сумма") { payment = NSDecimalNumber(decimal: order.due).stringValue }
                         ActionPill(title: "Принять оплату", filled: true) {
                             if let value = Decimal.input(payment) {
-                                ask(order, .pay, "Принять \(value.display) \(data.currency)?", value)
+                                ask(order, .pay, "Принять \(value.money(data.currency))?", value)
                             }
                         }
                         .disabled(!order.permits(.pay, amount: Decimal.input(payment)))
@@ -331,7 +331,7 @@ struct CustomerOrders: View {
             actions.append(CardSwipeAction("Оплата", icon: "banknote", run: {
                 selected = order.id
                 payment = NSDecimalNumber(decimal: order.due).stringValue
-                ask(order, .pay, "Принять \(order.due.display) \(data.currency)?", order.due)
+                ask(order, .pay, "Принять \(order.due.money(data.currency)?", order.due)
             }))
         }
         if order.permits(.cancel) {
@@ -411,7 +411,7 @@ private struct OrderLineView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(line.name).font(.subheadline.weight(.medium))
-            Text("\(line.quantity.display) \(line.unit) × \(line.price.display) = \(line.subtotal.display) \(currency)")
+            Text("\(line.quantity.display) \(line.unit) × \(line.price.display) = \(line.subtotal.money(currency))")
                 .font(.footnote).foregroundStyle(.secondary).monospacedDigit()
         }
     }
@@ -475,7 +475,7 @@ private struct OrderComposer: View {
                                     .accessibilityLabel("Убрать позицию")
                                 }
                             }
-                            LabeledContent("Итого", value: "\(total.display) \(data.currency)")
+                            LabeledContent("Итого", value: total.money(data.currency))
                                 .font(.headline.monospacedDigit())
                                 .foregroundStyle(VectoTheme.ink)
                         } header: { Text("Позиции · \(String(lines.count))") }
@@ -503,7 +503,7 @@ private struct OrderComposer: View {
             .alert("Создать заказ?", isPresented: $confirm) {
                 Button("Создать") { Task { await create() } }
                 Button("Назад", role: .cancel) {}
-            } message: { Text("\(buyerName)\n\(total.display) \(data.currency) · \(String(lines.count)) поз.") }
+            } message: { Text("\(buyerName)\n\(total.money(data.currency)) · \(String(lines.count)) поз.") }
             .alert("Заказ", isPresented: Binding(get: { !message.isEmpty }, set: { if !$0 { message = "" } })) {
                 Button("Понятно") {}
             } message: { Text(message) }

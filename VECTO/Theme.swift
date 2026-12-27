@@ -14,6 +14,12 @@ enum VectoTheme {
     static let pillLine = Color(red: 0.839, green: 0.831, blue: 0.816) // #D6D4D0
     static let mute = Color(red: 0.467, green: 0.443, blue: 0.412)
     static let muteSoft = Color(red: 0.647, green: 0.624, blue: 0.592)
+    static let muteInk = Color(red: 0.478, green: 0.455, blue: 0.424) // #7A746C
+    static let toggleIdle = Color(red: 0.420, green: 0.396, blue: 0.369) // #6B655E
+    static let cardLine = Color(red: 0.910, green: 0.894, blue: 0.871) // #E8E4DE
+    static let fieldFill = Color(red: 0.961, green: 0.953, blue: 0.945) // #F5F3F1
+    static let fieldLine = Color(red: 0.886, green: 0.867, blue: 0.839) // #E2DDD6
+    static let disabledFill = Color(red: 0.925, green: 0.918, blue: 0.902) // #ECEAE6
     static let honey = ink
     static let honeyInk = Color.white
     static let night = ink
@@ -221,6 +227,8 @@ struct PageHeader: View {
     var subtitle: String? = nil
     var actionTitle: String? = nil
     var action: (() -> Void)? = nil
+    var secondaryTitle: String? = nil
+    var secondaryAction: (() -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -240,9 +248,15 @@ struct PageHeader: View {
                     }
                 }
                 Spacer(minLength: 8)
-                if let actionTitle, let action {
-                    ActionPill(title: compactAction(actionTitle), icon: "plus", filled: true, action: action)
-                        .fixedSize()
+                HStack(spacing: 8) {
+                    if let secondaryTitle, let secondaryAction {
+                        ActionPill(title: secondaryTitle, icon: "square.stack.3d.up", filled: false, action: secondaryAction)
+                            .fixedSize()
+                    }
+                    if let actionTitle, let action {
+                        ActionPill(title: compactAction(actionTitle), icon: "plus", filled: true, action: action)
+                            .fixedSize()
+                    }
                 }
             }
         }
@@ -370,12 +384,11 @@ struct HoneyButton: View {
                 else if let icon { Image(systemName: icon).font(.system(size: 15, weight: .medium)) }
                 Text(title).font(.system(size: 15.5, weight: .medium))
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(enabled && !busy ? Color.white : VectoTheme.muteInk)
             .padding(.horizontal, 18)
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .background(VectoTheme.ink, in: Capsule())
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .background(enabled && !busy ? VectoTheme.ink : VectoTheme.disabledFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }.buttonStyle(.plain).disabled(busy)
-            .opacity(busy || !enabled ? 0.38 : 1)
     }
 }
 
@@ -483,12 +496,11 @@ struct InlineField: View {
                 .font(.system(size: 16, weight: .semibold).monospacedDigit())
                 .submitLabel(.done)
                 .padding(.horizontal, 13)
-                .padding(.vertical, 11)
-                .frame(maxWidth: .infinity, minHeight: 42, alignment: .leading)
-                .background(VectoTheme.stone, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+                .background(VectoTheme.fieldFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(VectoTheme.line, lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(VectoTheme.fieldLine, lineWidth: 1)
                 )
                 .accessibilityLabel(title)
         }
@@ -513,10 +525,9 @@ struct GlassField: View {
                 .submitLabel(submit)
                 .onSubmit { onSubmit?() }
                 .padding(.horizontal, 13)
-                .padding(.vertical, 11)
-                .frame(minHeight: 42)
-                .background(VectoTheme.stone, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(VectoTheme.line, lineWidth: 1))
+                .frame(minHeight: 46)
+                .background(VectoTheme.fieldFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(VectoTheme.fieldLine, lineWidth: 1))
         }
     }
 }
@@ -565,6 +576,88 @@ struct SummaryToggle: View {
             .foregroundStyle(VectoTheme.ink)
             .frame(minHeight: 44)
         }.buttonStyle(.plain)
+    }
+}
+
+struct MenuField<Selection: Hashable, Content: View>: View {
+    let title: String
+    let value: String
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(VectoTheme.mute)
+            Menu {
+                content()
+            } label: {
+                HStack(spacing: 8) {
+                    Text(value.isEmpty ? "Выбрать" : value)
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(value.isEmpty ? VectoTheme.mute : VectoTheme.ink)
+                        .lineLimit(1)
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(VectoTheme.mute)
+                }
+                .padding(.horizontal, 13)
+                .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+                .background(VectoTheme.fieldFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(VectoTheme.fieldLine, lineWidth: 1)
+                )
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+}
+
+struct ChoiceField: View {
+    let title: String
+    let value: String
+    var placeholder = "Выбрать"
+    let action: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(VectoTheme.mute)
+            Button(action: action) {
+                HStack(spacing: 8) {
+                    Text(value.isEmpty ? placeholder : value)
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(value.isEmpty ? VectoTheme.mute : VectoTheme.ink)
+                        .lineLimit(1)
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(VectoTheme.mute)
+                }
+                .padding(.horizontal, 13)
+                .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+                .background(VectoTheme.fieldFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(VectoTheme.fieldLine, lineWidth: 1)
+                )
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+}
+
+struct PressScaleStyle: ButtonStyle {
+    var scale: CGFloat = 0.97
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? scale : 1)
+            .animation(.snappy(duration: 0.24, extraBounce: 0.04), value: configuration.isPressed)
     }
 }
 

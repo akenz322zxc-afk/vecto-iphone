@@ -127,10 +127,9 @@ struct ChainGlassField<Focus: Hashable>: View {
                 .submitLabel(submit)
                 .onSubmit(onSubmit)
                 .padding(.horizontal, 13)
-                .padding(.vertical, 11)
-                .frame(minHeight: 42)
-                .background(VectoTheme.stone, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(VectoTheme.line, lineWidth: 1))
+                .frame(minHeight: 46)
+                .background(VectoTheme.fieldFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(VectoTheme.fieldLine, lineWidth: 1))
         }
     }
 }
