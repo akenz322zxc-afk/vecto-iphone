@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct WeightPill: View {
     let quantity: Decimal
@@ -11,20 +12,20 @@ struct WeightPill: View {
         Button(action: action) {
             HStack(spacing: 5) {
                 Text("\(quantity.display) \(unit)")
-                    .font(.system(size: compact ? 13.5 : 15, weight: .semibold).monospacedDigit())
+                    .font(.system(size: compact ? 14.5 : 15, weight: .semibold).monospacedDigit())
                     .foregroundStyle(VectoTheme.ink)
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
                 if editable {
                     Image(systemName: "pencil")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(VectoTheme.muteSoft)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(VectoTheme.mute)
                 }
             }
-            .padding(.horizontal, compact ? 10 : 12)
-            .frame(height: compact ? 32 : 36)
-            .background(VectoTheme.stone, in: Capsule())
-            .overlay(Capsule().strokeBorder(VectoTheme.line, lineWidth: 0.5))
+            .padding(.horizontal, 11)
+            .frame(minHeight: 36)
+            .background(VectoTheme.pillFill, in: Capsule())
+            .overlay(Capsule().strokeBorder(VectoTheme.pillLine, lineWidth: 1))
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -40,11 +41,10 @@ struct QuickWeightEditor: View {
     @EnvironmentObject private var store: Workspace
     @Environment(\.dismiss) private var dismiss
     @State private var draft: QuickWeightDraft
-    @State private var noteOpen = false
-    @State private var note = ""
     @State private var saving = false
     @State private var problem = ""
-    @FocusState private var focused: Bool
+    @State private var chipTick = 0
+    @State private var selectAll = true
 
     init(row: Material, product: Bool, data: Workspace.Snapshot) {
         self.row = row
@@ -62,114 +62,149 @@ struct QuickWeightEditor: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    header
-                    SegmentedTrack(options: [(QuickWeightDraft.Mode.set, "Установить остаток"),
-                                             (.delta, "Добавить / Списать")], value: $draft.mode)
-                        .onChange(of: draft.mode) { _, mode in
-                            draft.input = mode == .set ? live.quantity.fieldText : "0"
-                        }
-                    quantityField
-                    stepGrid
-                    preview
-                    noteToggle
-                    if noteOpen {
-                        GlassField(title: "Заметка", hint: "Необязательно", text: $note, axis: .vertical)
-                    }
-                    if !problem.isEmpty { Text(problem).font(.footnote).foregroundStyle(VectoTheme.danger) }
-                    if store.stale { Label("Нет связи со складом", systemImage: "wifi.slash").font(.footnote) }
-                }.padding(20)
-            }
-            .vectoKeyboardChrome()
-            .background(Backdrop())
-            .navigationTitle("Быстрый остаток")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() }.disabled(saving) }
-            }
-            .safeAreaInset(edge: .bottom) {
-                StickySaveBar(title: "Сохранить", busy: saving, enabled: draft.correction(for: live) != nil && !store.stale) {
-                    Task { await save() }
+            VStack(alignment: .leading, spacing: 12) {
+                header
+                quantityRow
+                chipRow
+                if !problem.isEmpty {
+                    Text(problem).font(.system(size: 13, weight: .medium)).foregroundStyle(VectoTheme.danger)
+                }
+                if store.stale {
+                    Label("Нет связи со складом", systemImage: "wifi.slash")
+                        .font(.system(size: 13, weight: .medium))
                 }
             }
-            .onAppear { focused = true }
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .background(Backdrop())
+            .toolbar(.hidden, for: .navigationBar)
+            .vectoKeyboard(submitTitle: "Готово") {
+                Task { await save() }
+            }
         }
-        .presentationDetents([.medium, .large])
-        .vectoSheetChrome()
+        .onAppear { selectAll = true }
+        .sensoryFeedback(.impact(weight: .light), trigger: chipTick)
+        .presentationDetents([.height(270)])
+        .presentationDragIndicator(.visible)
+        .presentationBackground(.ultraThinMaterial)
     }
 
     private var header: some View {
-        HStack(spacing: 12) {
-            SectionGlyph(symbol: product ? "shippingbox" : "square.3.layers.3d")
+        HStack(alignment: .top, spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(row.name).font(.title3.bold())
-                Text("Сейчас \(live.quantity.display) \(row.unit)")
-                    .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                Text(row.name)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(VectoTheme.ink)
+                    .lineLimit(1)
+                Text("Сейчас: \(live.quantity.display) \(row.unit)")
+                    .font(.system(size: 13, weight: .medium).monospacedDigit())
+                    .foregroundStyle(VectoTheme.mute)
             }
+            Spacer(minLength: 8)
+            Button("Закрыть") { dismiss() }
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(VectoTheme.mute)
+                .disabled(saving)
         }
     }
 
-    private var quantityField: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(draft.mode == .set ? "Новый остаток, \(row.unit)" : "Изменение, \(row.unit)")
-                .font(.caption.weight(.medium)).foregroundStyle(.secondary)
-            TextField("0", text: $draft.input)
-                .font(.system(size: 34, weight: .semibold, design: .rounded).monospacedDigit())
-                .keyboardType(draft.mode == .delta ? .numbersAndPunctuation : .decimalPad)
-                .focused($focused)
-                .submitLabel(.done)
-                .padding(14)
-                .background(VectoTheme.stone, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(VectoTheme.line, lineWidth: 1))
-        }
-    }
-
-    private var stepGrid: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
-            ForEach(QuickWeightDraft.steps(for: row.unit), id: \.self) { step in
-                Button {
-                    VectoHaptic.tap()
-                    draft = draft.applying(step)
-                } label: {
-                    Text(stepLabel(step))
-                        .font(.headline.monospacedDigit())
-                        .frame(maxWidth: .infinity, minHeight: 46)
-                        .background(VectoTheme.stone, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(VectoTheme.line, lineWidth: 0.5))
-                }.buttonStyle(.plain)
+    private var quantityRow: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 8) {
+                SelectAllDecimalField(text: $draft.input, selectAll: $selectAll)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                Text(row.unit)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(VectoTheme.mute)
+                    .padding(.horizontal, 8)
+                    .frame(height: 28)
+                    .background(VectoTheme.stoneDeep, in: Capsule())
+                if !draft.input.isEmpty {
+                    Button {
+                        draft.input = ""
+                        selectAll = false
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(VectoTheme.muteSoft)
+                            .frame(width: 32, height: 32)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Очистить")
+                }
             }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(VectoTheme.stone, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(VectoTheme.lineStrong, lineWidth: 1)
+            )
+            Button {
+                Task { await save() }
+            } label: {
+                Text(saving ? "…" : "Сохранить")
+                    .font(.system(size: 14.5, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14)
+                    .frame(height: 44)
+                    .background(VectoTheme.ink, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(saving || store.stale || draft.correction(for: live) == nil)
+            .opacity(saving || store.stale || draft.correction(for: live) == nil ? 0.38 : 1)
         }
     }
 
-    @ViewBuilder private var preview: some View {
-        if let target = draft.target {
-            LabeledContent("Будет на складе", value: "\(target.display) \(row.unit)")
-                .font(.subheadline.weight(.semibold).monospacedDigit())
-                .panel()
-        } else if !draft.input.isEmpty {
-            Text("Введите число. Остаток не может стать отрицательным.")
-                .font(.footnote).foregroundStyle(VectoTheme.danger)
+    private var chipRow: some View {
+        HStack(spacing: 8) {
+            ForEach(QuickWeightDraft.quickAdjustments, id: \.self) { step in
+                chip(step > 0 ? "+\(step.display)" : step.display) {
+                    applyChip(step)
+                }
+            }
+            chip("0") { applyZero() }
         }
     }
 
-    private var noteToggle: some View {
-        Button {
-            withAnimation(.snappy(duration: 0.2)) { noteOpen.toggle() }
-        } label: {
-            Label(noteOpen ? "Скрыть заметку" : "Заметка, если нужна", systemImage: "text.alignleft")
-                .font(.subheadline.weight(.medium))
-        }.buttonStyle(.plain).foregroundStyle(VectoTheme.ink)
+    private func chip(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 15, weight: .semibold).monospacedDigit())
+                .foregroundStyle(VectoTheme.ink)
+                .frame(maxWidth: .infinity, minHeight: 40)
+                .background(VectoTheme.pillFill, in: Capsule())
+                .overlay(Capsule().strokeBorder(VectoTheme.pillLine, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .disabled(saving || store.stale)
     }
 
-    private func stepLabel(_ step: Decimal) -> String {
-        let value = step.display
-        return step > 0 ? "+\(value)" : value
+    private func applyChip(_ step: Decimal) {
+        chipTick += 1
+        VectoHaptic.tap()
+        var next = QuickWeightDraft(original: live, product: product)
+        next.input = (Decimal.input(draft.input) ?? live.quantity).fieldText
+        draft = next.applying(step)
+        Task { await save() }
+    }
+
+    private func applyZero() {
+        chipTick += 1
+        VectoHaptic.tap()
+        var next = QuickWeightDraft(original: live, product: product)
+        draft = next.zeroed()
+        Task { await save() }
     }
 
     private func save() async {
         guard let change = draft.correction(for: live), !saving else { return }
+        if draft.target == live.quantity {
+            dismiss()
+            return
+        }
         saving = true
         defer { saving = false }
         VectoHaptic.confirm()
@@ -181,6 +216,60 @@ struct QuickWeightEditor: View {
             if case StockError.changed = err { problem = "Запись изменилась. Откройте форму снова." }
             else if case StockError.forbidden = err { problem = "Для редактирования нужны права сотрудника." }
             else { problem = "Сохранение не подтверждено. Проверьте остаток перед повтором." }
+        }
+    }
+}
+
+private struct SelectAllDecimalField: UIViewRepresentable {
+    @Binding var text: String
+    @Binding var selectAll: Bool
+
+    func makeCoordinator() -> Coordinator { Coordinator(text: $text, selectAll: $selectAll) }
+
+    func makeUIView(context: Context) -> UITextField {
+        let field = UITextField()
+        field.keyboardType = .decimalPad
+        field.font = .monospacedDigitSystemFont(ofSize: 25, weight: .semibold)
+        field.textColor = UIColor(red: 0.043, green: 0.043, blue: 0.047, alpha: 1)
+        field.adjustsFontSizeToFitWidth = true
+        field.minimumFontSize = 18
+        field.delegate = context.coordinator
+        field.addTarget(context.coordinator, action: #selector(Coordinator.changed), for: .editingChanged)
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        DispatchQueue.main.async {
+            field.becomeFirstResponder()
+            field.selectAll(nil)
+        }
+        return field
+    }
+
+    func updateUIView(_ field: UITextField, context: Context) {
+        context.coordinator.text = $text
+        context.coordinator.selectAll = $selectAll
+        if field.text != text { field.text = text }
+        if !field.isFirstResponder {
+            DispatchQueue.main.async { field.becomeFirstResponder() }
+        }
+        if selectAll {
+            DispatchQueue.main.async {
+                field.selectAll(nil)
+                if context.coordinator.selectAll.wrappedValue {
+                    context.coordinator.selectAll.wrappedValue = false
+                }
+            }
+        }
+    }
+
+    final class Coordinator: NSObject, UITextFieldDelegate {
+        var text: Binding<String>
+        var selectAll: Binding<Bool>
+        init(text: Binding<String>, selectAll: Binding<Bool>) {
+            self.text = text
+            self.selectAll = selectAll
+        }
+
+        @objc func changed(_ field: UITextField) {
+            text.wrappedValue = field.text ?? ""
         }
     }
 }

@@ -431,7 +431,26 @@ weight = weight.applying(10)
 precondition(weight.input == "5" && weight.target == 25)
 weight.input = "-30"
 precondition(weight.target == nil)
+let scarce = Material(itemId: nil, name: "Сахар", unit: "кг", quantity: 5, price: 100, revision: "rev-2")
+var clamp = QuickWeightDraft(original: scarce, product: false)
+clamp.input = scarce.quantity.fieldText
+let clamped = clamp.applying(-10)
+precondition(clamped.target == 0 && clamped.input == Decimal.zero.fieldText)
+let precise = Material(itemId: nil, name: "Мука", unit: "кг", quantity: Decimal(string: "12.125")!, price: 6800, revision: "rev-3")
+var preciseDraft = QuickWeightDraft(original: precise, product: true)
+preciseDraft.input = "12,125"
+let bumped = preciseDraft.applying(1)
+precondition(bumped.target == Decimal(string: "13.125"))
+let trimmed = preciseDraft.applying(-1)
+precondition(trimmed.target == Decimal(string: "11.125"))
+let zeroed = preciseDraft.zeroed()
+precondition(zeroed.target == 0)
+precondition(QuickWeightDraft.quickAdjustments == [-10, -1, 1, 10])
 print("Flexible JSON numbers, comma decimals and quick weight draft passed")
+precondition(RegisterDefaults.scope(activeCount: 4) == .open)
+precondition(RegisterDefaults.scope(activeCount: 1) == .open)
+precondition(RegisterDefaults.scope(activeCount: 0) == .all)
+print("Smart default register filter passed")
 
 let groupingNow = WarehouseDate.formatter("yyyy-MM-dd").date(from: "2026-12-27")!
 precondition(WarehouseDate.sectionTitle("2026-12-27", now: groupingNow) == "Сегодня")

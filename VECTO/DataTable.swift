@@ -76,7 +76,7 @@ struct VectoTable<Item: Identifiable, RowContent: View>: View {
     }
 
     private var tableBody: some View {
-        VStack(spacing: 0) {
+        LazyVStack(spacing: 0) {
             header
             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                 tableRow(item, index: index)
@@ -88,7 +88,7 @@ struct VectoTable<Item: Identifiable, RowContent: View>: View {
         HStack(spacing: 10) {
             ForEach(columns) { column in
                 Text(column.title)
-                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                    .font(.system(size: 12, weight: .semibold, design: .monospaced))
                     .textCase(.uppercase)
                     .tracking(0.5)
                     .foregroundStyle(VectoTheme.mute)
@@ -107,9 +107,9 @@ struct VectoTable<Item: Identifiable, RowContent: View>: View {
     @ViewBuilder private func tableRow(_ item: Item, index: Int) -> some View {
         let content = row(item, index)
             .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-            .background(index.isMultiple(of: 2) ? Color.clear : VectoTheme.stone.opacity(0.55))
+            .padding(.vertical, 13)
+            .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+            .background(index.isMultiple(of: 2) ? Color.white : VectoTheme.stone.opacity(0.72))
             .contentShape(Rectangle())
             .onTapGesture { onSelect?(item) }
         VStack(spacing: 0) {
@@ -145,14 +145,14 @@ struct TableNameCell: View {
             }
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
-                    .font(.system(size: 14.5, weight: .medium))
+                    .font(.system(size: 16, weight: .medium))
                     .foregroundStyle(VectoTheme.ink)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                 if let subtitle, !subtitle.isEmpty {
                     Text(subtitle)
-                        .font(.system(size: 11.5, weight: .medium).monospacedDigit())
+                        .font(.system(size: 13, weight: .medium).monospacedDigit())
                         .foregroundStyle(VectoTheme.mute)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
@@ -172,7 +172,7 @@ struct TableValueCell: View {
 
     var body: some View {
         Text(text)
-            .font(mono ? .system(size: 13, weight: .medium).monospacedDigit() : .system(size: 13, weight: .medium))
+            .font(mono ? .system(size: 15, weight: .semibold).monospacedDigit() : .system(size: 15, weight: .semibold))
             .foregroundStyle(tone)
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
@@ -198,10 +198,10 @@ struct DateExpandToggle: View {
             action()
         } label: {
             Text(expandedAll ? "Свернуть все" : "Развернуть все")
-                .font(.system(size: 12.5, weight: .medium))
+                .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(VectoTheme.ink)
                 .padding(.horizontal, 12)
-                .frame(height: 30)
+                .frame(height: 36)
         }
         .buttonStyle(.plain)
         .vectoGlass(Capsule(), interactive: true)
@@ -238,7 +238,7 @@ struct DateGroupSection<Content: View>: View {
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(VectoTheme.ink)
                     Text("\(info.count) поз.")
-                        .font(.system(size: 11, weight: .medium, design: .monospaced))
+                        .font(.system(size: 13, weight: .medium, design: .monospaced))
                         .foregroundStyle(VectoTheme.mute)
                 }
                 Spacer(minLength: 8)
@@ -253,13 +253,13 @@ struct DateGroupSection<Content: View>: View {
                 }
                 if let total = info.total, !total.isEmpty {
                     Text(total)
-                        .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                        .font(.system(size: 15, weight: .semibold).monospacedDigit())
                         .foregroundStyle(VectoTheme.ink)
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
                 }
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(VectoTheme.mute)
                     .rotationEffect(.degrees(expanded ? 0 : -90))
             }
@@ -291,11 +291,11 @@ struct DateGroupedBoard<Item: Identifiable, Rows: View>: View {
         let grouped = groups
         let keys = grouped.map(\.key)
         let pendingKeys = Set(grouped.filter { $0.items.contains(where: pending) }.map(\.key))
-        VStack(alignment: .leading, spacing: 10) {
+        LazyVStack(alignment: .leading, spacing: 10) {
             HStack {
                 Spacer(minLength: 0)
                 DateExpandToggle(expandedAll: !keys.isEmpty && keys.allSatisfy { expanded.contains($0) }) {
-                    withAnimation(.snappy(duration: 0.24)) {
+                    withAnimation(.spring(duration: 0.28, bounce: 0.08)) {
                         if keys.allSatisfy({ expanded.contains($0) }) {
                             expanded = []
                         } else {
@@ -315,7 +315,7 @@ struct DateGroupedBoard<Item: Identifiable, Rows: View>: View {
                     ),
                     expanded: expanded.contains(group.key),
                     toggle: {
-                        withAnimation(.snappy(duration: 0.24)) {
+                        withAnimation(.spring(duration: 0.28, bounce: 0.08)) {
                             if expanded.contains(group.key) { expanded.remove(group.key) }
                             else { expanded.insert(group.key) }
                         }

@@ -41,8 +41,10 @@ struct RecipesBoard: View {
             } else if (VectoViewMode(rawValue: viewMode) ?? .table) == .table {
                 recipeTable(items)
             } else {
-                ForEach(items) { recipe in
-                    recipeCard(recipe)
+                LazyVStack(spacing: 12) {
+                    ForEach(items) { recipe in
+                        recipeCard(recipe)
+                    }
                 }
             }
         }
@@ -90,9 +92,9 @@ struct RecipesBoard: View {
 
     private func kpi(_ title: String, _ value: String, _ note: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.system(size: 12.5, weight: .medium)).foregroundStyle(.secondary)
-            Text(value).font(.system(size: 20, weight: .semibold).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
-            Text(note).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(2)
+            Text(title).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(.secondary)
+            Text(value).font(.system(size: 22, weight: .semibold).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
+            Text(note).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(2)
         }.panel()
     }
 
@@ -103,9 +105,9 @@ struct RecipesBoard: View {
             HStack(alignment: .top, spacing: 12) {
                 SectionGlyph(symbol: "book.closed")
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(recipe.name).font(.headline).fixedSize(horizontal: false, vertical: true)
+                    Text(recipe.name).font(.system(size: 16, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
                     Text("\(String(recipe.ingredients.count)) поз. сырья")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                        .font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 8)
                 StatusBadge(text: "Выход \(recipe.outputQuantity.display) \(recipe.outputUnit)")
@@ -228,9 +230,9 @@ private struct RecipeDetailSheet: View {
     private var ingredientTable: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("Сырьё").font(.system(size: 11, weight: .medium, design: .monospaced)).textCase(.uppercase).tracking(0.5).foregroundStyle(VectoTheme.mute)
+                Text("Сырьё").font(.system(size: 12, weight: .semibold, design: .monospaced)).textCase(.uppercase).tracking(0.5).foregroundStyle(VectoTheme.mute)
                 Spacer()
-                Text("Кол-во").font(.system(size: 11, weight: .medium, design: .monospaced)).textCase(.uppercase).tracking(0.5).foregroundStyle(VectoTheme.mute)
+                Text("Кол-во").font(.system(size: 12, weight: .semibold, design: .monospaced)).textCase(.uppercase).tracking(0.5).foregroundStyle(VectoTheme.mute)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
@@ -454,8 +456,10 @@ struct PartnersBoard: View {
             } else if (VectoViewMode(rawValue: viewMode) ?? .table) == .table {
                 partnerTable(items)
             } else {
-                ForEach(items, id: \.id) { partner in
-                    partnerCard(partner)
+                LazyVStack(spacing: 12) {
+                    ForEach(items, id: \.id) { partner in
+                        partnerCard(partner)
+                    }
                 }
             }
         }
@@ -496,7 +500,7 @@ struct PartnersBoard: View {
         HStack(spacing: 12) {
             AvatarMark(name: partner.name, size: 42)
             VStack(alignment: .leading, spacing: 6) {
-                Text(partner.name).font(.headline).fixedSize(horizontal: false, vertical: true)
+                Text(partner.name).font(.system(size: 16, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 14) {
                     if data.access.allows("purchases") {
                         Label("В пути \(String(data.index.inTransit[String(partner.id), default: 0]))", systemImage: "truck.box")
@@ -504,7 +508,7 @@ struct PartnersBoard: View {
                     if data.sales != nil {
                         Label("К отгрузке \(String(data.index.toShip[String(partner.id), default: 0]))", systemImage: "arrow.up.right")
                     }
-                }.font(.caption).foregroundStyle(.secondary)
+                }.font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
             }
         }.panel()
         .cardSwipe(trailing: [CardSwipeAction("Скопировать", icon: "doc.on.doc", run: {
@@ -599,7 +603,7 @@ struct ReportsHub: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            LazyVStack(alignment: .leading, spacing: 12) {
                 PageHeader(title: "Отчёты", subtitle: "Остатки, закупки, продажи, прибыль и производство")
                 SummaryToggle(expanded: $summaryOpen)
                 if summaryOpen {

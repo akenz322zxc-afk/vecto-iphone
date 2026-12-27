@@ -364,20 +364,28 @@ enum WarehouseDate {
     }
 
     static func eventDay(_ source: String) -> String {
-        if let time = instant(source) { return key(time) }
-        return String(source.prefix(10))
+        if let cached = dayCache[source] { return cached }
+        let value = instant(source).map(key) ?? String(source.prefix(10))
+        dayCache[source] = value
+        return value
     }
 
     static func label(_ source: String) -> String {
+        if let cached = labelCache[source] { return cached }
+        let value: String
         if let date = instant(source) {
-            return timeLabel.string(from: date)
+            value = timeLabel.string(from: date)
+        } else if let date = dayKey.date(from: String(source.prefix(10))) {
+            value = dateLabel.string(from: date)
+        } else {
+            value = "—"
         }
-        if let date = dayKey.date(from: String(source.prefix(10))) {
-            return dateLabel.string(from: date)
-        }
-        return "—"
+        labelCache[source] = value
+        return value
     }
 
+    private static var labelCache: [String: String] = [:]
+    private static var dayCache: [String: String] = [:]
     private static let calendar: Calendar = {
         var value = Calendar(identifier: .gregorian)
         value.timeZone = TimeZone(identifier: "Asia/Tashkent") ?? .gmt
@@ -420,6 +428,17 @@ enum WarehouseDate {
 
     static func defaultExpandedDates(keys: [String], pending: Set<String>) -> Set<String> {
         Set(keys.filter { pending.contains($0) })
+    }
+}
+
+enum RegisterScope: String, Equatable {
+    case all, open, finished
+}
+
+enum RegisterDefaults {
+    /// Open the active filter only when something is actually waiting; otherwise show every record.
+    static func scope(activeCount: Int) -> RegisterScope {
+        activeCount > 0 ? .open : .all
     }
 }
 
@@ -1415,11 +1434,20 @@ struct QuickWeightDraft {
         return StockCorrection(row: original, product: product, quantity: target.fieldText, amount: "")
     }
 
+    static let quickAdjustments: [Decimal] = [-10, -1, 1, 10]
+
     static func steps(for unit: String) -> [Decimal] {
         let key = unit.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if ["шт", "pcs", "pc", "уп"].contains(key) { return [-10, -5, -1, 1, 5, 10] }
         if ["г", "гр", "ml", "мл"].contains(key) { return [-100, -50, -10, 10, 50, 100] }
         return [-10, -5, -1, 1, 5, 10]
+    }
+
+    func zeroed() -> QuickWeightDraft {
+        var next = self
+        next.mode = .set
+        next.input = Decimal.zero.fieldText
+        return next
     }
 
     private func signedInput(_ value: String) -> Decimal? {
