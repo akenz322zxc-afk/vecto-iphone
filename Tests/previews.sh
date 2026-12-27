@@ -304,6 +304,130 @@ extension Workspace.Snapshot {
     }
 }
 SWIFT
+# Blank launch frames compress to tiny PNGs; real UI screenshots are larger and have pixel variance.
+screenshot_is_blank() {
+  python3 - "$1" <<'PY'
+import os, struct, sys, zlib
+
+path = sys.argv[1]
+try:
+    size = os.path.getsize(path)
+except OSError:
+    raise SystemExit(0)
+if size < 90000:
+    raise SystemExit(0)
+
+def paeth(a, b, c):
+    p = a + b - c
+    pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+    if pa <= pb and pa <= pc:
+        return a
+    if pb <= pc:
+        return b
+    return c
+
+def decode_png(data):
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        return None
+    pos = 8
+    width = height = bit_depth = color_type = None
+    idat = bytearray()
+    while pos + 8 <= len(data):
+        length = struct.unpack(">I", data[pos:pos + 4])[0]
+        tag = data[pos + 4:pos + 8]
+        chunk = data[pos + 8:pos + 8 + length]
+        pos += 12 + length
+        if tag == b"IHDR":
+            width, height, bit_depth, color_type, compression, filter_method, interlace = struct.unpack(">IIBBBBB", chunk)
+            if compression or filter_method or interlace or bit_depth != 8:
+                return None
+        elif tag == b"IDAT":
+            idat.extend(chunk)
+        elif tag == b"IEND":
+            break
+    if not width or not height or color_type not in (2, 6) or not idat:
+        return None
+    bpp = 3 if color_type == 2 else 4
+    raw = zlib.decompress(bytes(idat))
+    stride = width * bpp
+    expected = height * (1 + stride)
+    if len(raw) < expected:
+        return None
+    rows = []
+    prev = bytearray(stride)
+    offset = 0
+    for _ in range(height):
+        filter_type = raw[offset]
+        scan = bytearray(raw[offset + 1:offset + 1 + stride])
+        offset += 1 + stride
+        if filter_type == 1:
+            for i in range(stride):
+                left = scan[i - bpp] if i >= bpp else 0
+                scan[i] = (scan[i] + left) & 255
+        elif filter_type == 2:
+            for i in range(stride):
+                scan[i] = (scan[i] + prev[i]) & 255
+        elif filter_type == 3:
+            for i in range(stride):
+                left = scan[i - bpp] if i >= bpp else 0
+                scan[i] = (scan[i] + ((left + prev[i]) // 2)) & 255
+        elif filter_type == 4:
+            for i in range(stride):
+                left = scan[i - bpp] if i >= bpp else 0
+                up = prev[i]
+                up_left = prev[i - bpp] if i >= bpp else 0
+                scan[i] = (scan[i] + paeth(left, up, up_left)) & 255
+        elif filter_type != 0:
+            return None
+        rows.append(scan)
+        prev = scan
+    return width, height, bpp, rows
+
+def low_variance(path):
+    decoded = decode_png(open(path, "rb").read())
+    if decoded is None:
+        return False
+    width, height, bpp, rows = decoded
+    step_x = max(1, width // 48)
+    step_y = max(1, height // 48)
+    samples = []
+    for y in range(0, height, step_y):
+        row = rows[y]
+        for x in range(0, width, step_x):
+            i = x * bpp
+            samples.append((row[i] + row[i + 1] + row[i + 2]) / 3)
+    if len(samples) < 8:
+        return False
+    mean = sum(samples) / len(samples)
+    variance = sum((value - mean) ** 2 for value in samples) / len(samples)
+    return variance < 18
+
+try:
+    if low_variance(path):
+        raise SystemExit(0)
+except SystemExit:
+    raise
+except Exception:
+    pass
+raise SystemExit(1)
+PY
+}
+
+capture_screen() {
+  local dest="$1"
+  local attempt
+  sleep 4.5
+  with_timeout 30 xcrun simctl io "$phone" screenshot "$dest"
+  for attempt in 1 2; do
+    if ! screenshot_is_blank "$dest"; then
+      return 0
+    fi
+    echo "blank launch frame at $dest; waiting 4s and recapturing (${attempt}/2)" >&2
+    sleep 4
+    with_timeout 30 xcrun simctl io "$phone" screenshot "$dest"
+  done
+}
+
 with_timeout 1200 xcodebuild -quiet -project VECTO.xcodeproj -scheme VECTO -configuration Debug -destination "platform=iOS Simulator,id=$phone" -destination-timeout 180 -derivedDataPath "$work/build" CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=YES build
 with_timeout 300 xcrun simctl bootstatus "$phone" -b
 with_timeout 120 xcrun simctl install "$phone" "$work/build/Build/Products/Debug-iphonesimulator/VECTO.app"
@@ -312,6 +436,7 @@ for mode in dark light; do
     for screen in Обзор Аналитика Компактный Меню Склад Правка Карточка Уведомления Профиль Действия Закупки Производство Продукция Рецепты Продажи Контрагенты Заказы Новый-заказ Касса Закупка Задание Выпуск Частично Продажа Приёмка Чат Задачи Календарь Отчёты Настройки Сотрудники Напоминание Движение История Вход; do
         with_timeout 30 xcrun simctl launch --terminate-running-process "$phone" uz.vectoapp.warehouse "preview-$mode" "$screen"
         if [ "$screen" = Обзор ]; then
+            sleep 4
             container=$(with_timeout 30 xcrun simctl get_app_container "$phone" uz.vectoapp.warehouse data)
             frames="$container/Documents/frames.txt"
             waited=0
@@ -327,10 +452,8 @@ for mode in dark light; do
             else
                 echo "$mode dock frames.txt unavailable after 10s; continuing screenshot capture" >&2
             fi
-        else
-            sleep 2.4
         fi
-        with_timeout 30 xcrun simctl io "$phone" screenshot "$out/$mode-$screen.png"
+        capture_screen "$out/$mode-$screen.png"
         test -s "$out/$mode-$screen.png"
     done
 done

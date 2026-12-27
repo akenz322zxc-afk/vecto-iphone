@@ -968,7 +968,7 @@ struct MainTabs: View {
         if !store.drafts.isEmpty {
             Button { actions = true } label: {
                 HStack {
-                    Label("Черновики · \(store.drafts.count)", systemImage: "doc.on.doc")
+                    Label("Черновики · \(String(store.drafts.count))", systemImage: "doc.on.doc")
                     Spacer()
                     Text(store.drafts.contains(where: \.uncertain) ? "Сверить" : "Открыть")
                     Image(systemName: "chevron.right")
@@ -1174,7 +1174,7 @@ struct MainTabs: View {
                             .tint(i == 0 ? Color.copper : Color.stockOK)
                     }
                 }
-                Text("В оценке \(values.count) из \(data.stock.count) позиций").font(.caption).foregroundStyle(.secondary)
+                Text("В оценке \(String(values.count)) из \(String(data.stock.count)) позиций").font(.caption).foregroundStyle(.secondary)
             }.panel()
         }.buttonStyle(.plain)
         tile(.materials, "Мало или нет в наличии", data.attention.shortages, .open)
@@ -1549,7 +1549,7 @@ private struct CreateDocument: View {
                     }
                 }
                 if !records.isEmpty {
-                    Section("В списке · \(records.count) из 100") {
+                    Section("В списке · \(String(records.count)) из 100") {
                         ForEach(records, id: \.operation) { entry in
                             VStack(alignment: .leading, spacing: 5) {
                                 Text(entry.payload.name ?? entry.payload.materialName ?? entry.payload.productName ?? "").font(.headline)
@@ -1710,7 +1710,7 @@ private struct CreateDocument: View {
                         Task { await store.submit(batch, addition: addition) }
                     }
                 }
-                Button(additionFor(batch) == nil ? "Создать · \(batch.records.count)" : "Отдельный заказ") {
+                Button(additionFor(batch) == nil ? "Создать · \(String(batch.records.count))" : "Отдельный заказ") {
                     guard persist(batch.records) else { return }
                     dismiss()
                     Task { await store.submit(batch) }
@@ -1885,7 +1885,7 @@ private struct MovementView: View {
                         }
                     }.panel()
                 }
-                Text("По загруженным документам на дату приёмки, отгрузки или выпуска. Без даты исключено: \(report.missingDates).")
+                Text("По загруженным документам на дату приёмки, отгрузки или выпуска. Без даты исключено: \(String(report.missingDates)).")
                     .font(.footnote).foregroundStyle(.secondary)
             }.monospacedDigit().padding()
         }.scrollDismissesKeyboard(.interactively)
@@ -1991,7 +1991,7 @@ private struct StaffView: View {
         }
     }
     private func fetch() async {
-        guard let api = store.sessionAPI else { status = "Список сотрудников недоступен"; return }
+        guard let api = store.sessionAPI else { return }
         do {
             let accounts = try await api.staff()
             if !Task.isCancelled { rows = accounts.filter { $0.deleted != true }; status = "" }

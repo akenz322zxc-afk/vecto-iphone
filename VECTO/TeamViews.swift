@@ -587,7 +587,7 @@ struct CalendarBoard: View {
             HStack {
                 Button { shift(-1) } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }
                 Spacer()
-                Text("\(MonthGrid.months[grid.month - 1]) \(grid.year)").font(.system(size: 17, weight: .semibold))
+                Text("\(MonthGrid.months[grid.month - 1]) \(String(grid.year))").font(.system(size: 17, weight: .semibold))
                 Spacer()
                 Button { shift(1) } label: { Image(systemName: "chevron.right").frame(width: 44, height: 44) }
                 Button("Сегодня") {
@@ -610,7 +610,7 @@ struct CalendarBoard: View {
                         }
                     } label: {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("\(cell.number)")
+                            Text(String(cell.number))
                                 .font(.system(size: 13, weight: .semibold))
                                 .foregroundStyle(cell.day == WarehouseDate.key(Date()) ? VectoTheme.honeyInk : Color.primary)
                                 .frame(width: 24, height: 24)
@@ -646,7 +646,7 @@ struct CalendarBoard: View {
                 Button {
                     creating = true
                 } label: {
-                    Label("+ Событие", systemImage: "plus")
+                    Label("Событие", systemImage: "plus")
                         .font(.subheadline.weight(.semibold))
                 }.buttonStyle(.plain).foregroundStyle(Color.copper)
             }

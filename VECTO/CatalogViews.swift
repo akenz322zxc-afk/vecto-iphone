@@ -67,7 +67,7 @@ struct RecipesBoard: View {
                 SectionGlyph(symbol: "book.closed")
                 VStack(alignment: .leading, spacing: 4) {
                     Text(recipe.name).font(.headline).fixedSize(horizontal: false, vertical: true)
-                    Text("\(recipe.ingredients.count) поз. сырья")
+                    Text("\(String(recipe.ingredients.count)) поз. сырья")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 8)
@@ -376,10 +376,10 @@ struct PartnersBoard: View {
                             Text(partner.name).font(.headline).fixedSize(horizontal: false, vertical: true)
                             HStack(spacing: 14) {
                                 if data.access.allows("purchases") {
-                                    Label("В пути \(data.index.inTransit[String(partner.id), default: 0])", systemImage: "truck.box")
+                                    Label("В пути \(String(data.index.inTransit[String(partner.id), default: 0]))", systemImage: "truck.box")
                                 }
                                 if data.sales != nil {
-                                    Label("К отгрузке \(data.index.toShip[String(partner.id), default: 0])", systemImage: "arrow.up.right")
+                                    Label("К отгрузке \(String(data.index.toShip[String(partner.id), default: 0]))", systemImage: "arrow.up.right")
                                 }
                             }.font(.caption).foregroundStyle(.secondary)
                         }

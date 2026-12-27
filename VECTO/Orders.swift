@@ -124,7 +124,7 @@ struct CustomerOrders: View {
         VStack(alignment: .leading, spacing: 8) {
             Label("Проверьте отправку", systemImage: "clock.arrow.circlepath").font(.headline)
             Text(data.index.partnerNames[String(saved.draft.partyId)] ?? "Покупатель №\(saved.draft.partyId)")
-            LabeledContent("\(saved.draft.lines.count) поз.", value: "\(saved.total.display) \(data.currency)")
+            LabeledContent("\(String(saved.draft.lines.count)) поз.", value: "\(saved.total.display) \(data.currency)")
             Text(saved.created, style: .time).font(.caption)
             Text("Нет подтверждения от склада. Сначала сверьте заказ со списком.").font(.footnote)
             if canCreate && saved.mayRetry(at: Date()) {
@@ -355,7 +355,7 @@ private struct OrderComposer: View {
                                 OrderLineView(line: lines[index], currency: data.currency)
                             }.onDelete { lines.remove(atOffsets: $0) }
                             LabeledContent("Итого", value: "\(total.display) \(data.currency)").bold()
-                        } header: { Text("Позиции · \(lines.count)") }
+                        } header: { Text("Позиции · \(String(lines.count))") }
                         Section {
                             Button { confirm = true } label: {
                                 Text("Создать заказ").frame(maxWidth: .infinity)
@@ -380,7 +380,7 @@ private struct OrderComposer: View {
             .alert("Создать заказ?", isPresented: $confirm) {
                 Button("Создать") { Task { await create() } }
                 Button("Назад", role: .cancel) {}
-            } message: { Text("\(buyerName)\n\(total.display) \(data.currency) · \(lines.count) поз.") }
+            } message: { Text("\(buyerName)\n\(total.display) \(data.currency) · \(String(lines.count)) поз.") }
             .alert("Заказ", isPresented: Binding(get: { !message.isEmpty }, set: { if !$0 { message = "" } })) {
                 Button("Понятно") {}
             } message: { Text(message) }
