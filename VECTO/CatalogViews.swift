@@ -238,7 +238,7 @@ private struct RecipeDetailSheet: View {
                         }
                         Spacer(minLength: 0)
                     }
-                    if data.access.allows("recipes"), let key = recipe.serverId {
+                    if data.access.allows("recipes"), recipe.serverId != nil {
                         Button("Удалить рецепт", role: .destructive) { confirmDelete = true }
                             .font(.system(size: 15, weight: .semibold))
                     }

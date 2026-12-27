@@ -76,7 +76,7 @@ final class Workspace: ObservableObject {
     private var authenticating = false
     private var biometrics: LAContext?
     private var unlockWork: Task<Void, Never>?
-    private var stockWrite: Task<Void, Error>?
+    private var stockWrite: Task<Void, Never>?
     private struct PendingStockWrite {
         let key: UUID
         let payload: StockCorrection
