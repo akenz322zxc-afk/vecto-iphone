@@ -6,6 +6,8 @@ struct CustomerOrders: View {
     @State private var rows: [CustomerOrder] = []
     @State private var selected: String?
     @State private var query = ""
+    @State private var scope = RegisterScope.all
+    @State private var scopePinned = false
     @State private var composing = false
     @State private var pending: PendingOrder?
     @State private var retrying = false
@@ -34,16 +36,23 @@ struct CustomerOrders: View {
 
     private var visible: [CustomerOrder] {
         let term = query.trimmingCharacters(in: .whitespaces)
-        return rows.filter {
-            term.isEmpty || buyer($0).localizedStandardContains(term) || $0.number.localizedStandardContains(term)
-                || ($0.invoiceNumber ?? "").localizedStandardContains(term)
-                || $0.lines.contains { $0.name.localizedStandardContains(term) }
+        return rows.filter { order in
+            let matchesQuery = term.isEmpty || buyer(order).localizedStandardContains(term) || order.number.localizedStandardContains(term)
+                || (order.invoiceNumber ?? "").localizedStandardContains(term)
+                || order.lines.contains { $0.name.localizedStandardContains(term) }
+            let matchesScope: Bool
+            switch scope {
+            case .all: matchesScope = true
+            case .open: matchesScope = orderOpen(order)
+            case .finished: matchesScope = !orderOpen(order)
+            }
+            return matchesQuery && matchesScope
         }
     }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            LazyVStack(alignment: .leading, spacing: 12) {
                 PageHeader(title: "Заказы покупателей", subtitle: "Статусы, отгрузка, счета и оплата",
                            actionTitle: canCreate ? "Новый заказ" : nil) {
                     if !(working || loading || store.stale || !readError.isEmpty || store.draftKey == nil) {
@@ -51,9 +60,18 @@ struct CustomerOrders: View {
                     }
                 }
                 GlassCluster(spacing: 8) {
-                    HStack(spacing: 8) {
-                        SearchCapsule(prompt: "Покупатель, номер или товар", text: $query)
-                        ViewModeToggle()
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 8) {
+                            SearchCapsule(prompt: "Покупатель, номер или товар", text: $query)
+                            ViewModeToggle()
+                        }
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                FilterChip(title: "Все", selected: scope == .all) { scope = .all; scopePinned = true }
+                                FilterChip(title: "В работе", selected: scope == .open) { scope = .open; scopePinned = true }
+                                FilterChip(title: "Закрытые", selected: scope == .finished) { scope = .finished; scopePinned = true }
+                            }
+                        }
                     }
                 }
                 if !readError.isEmpty || store.stale {
@@ -72,7 +90,8 @@ struct CustomerOrders: View {
                 }
                 if rows.isEmpty && loading { LoadingGlass(text: "Загружаем заказы") }
                 else if visible.isEmpty && readError.isEmpty {
-                    EmptyGlass(icon: "doc.text", title: "Заказов нет", text: query.isEmpty ? "Создайте первый заказ покупателя." : "Ничего не найдено.")
+                    EmptyGlass(icon: "doc.text", title: rows.isEmpty ? "Заказов нет" : "Ничего не найдено",
+                               text: rows.isEmpty ? "Создайте первый заказ покупателя." : "Измените поиск или фильтр.")
                 }
                 if !visible.isEmpty {
                     DateGroupedBoard(
@@ -94,7 +113,7 @@ struct CustomerOrders: View {
                                 .padding(12)
                             }
                         } else {
-                            VStack(spacing: 0) {
+                            LazyVStack(spacing: 0) {
                                 ForEach(Array(rows.enumerated()), id: \.element.id) { index, order in
                                     VStack(alignment: .leading, spacing: 10) {
                                         Button {
@@ -235,7 +254,7 @@ struct CustomerOrders: View {
     private func summary(_ order: CustomerOrder) -> some View {
         VStack(alignment: .leading, spacing: 7) {
             Text("\(order.number)  ·  \(WarehouseDate.label(order.date))")
-                .font(.system(size: 12, weight: .medium))
+                .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(VectoTheme.mute)
             Text(buyer(order))
                 .font(.system(size: 16, weight: .semibold))
@@ -334,6 +353,7 @@ struct CustomerOrders: View {
         guard !working, !store.stale, let api = store.sessionAPI else { return }
         guard rows.contains(change.order) else { message = StockError.changed.localizedDescription; return }
         working = true
+        defer { working = false }
         readID = UUID()
         loading = false
         VectoHaptic.confirm()
@@ -341,14 +361,22 @@ struct CustomerOrders: View {
             let updated = try await api.changeOrder(change.order, action: change.action,
                                                     amount: change.amount, key: change.id)
             accept(updated)
+        } catch let notice as OrderNotice {
+            payment = ""
+            message = notice.error
+            await store.refresh()
         } catch let err {
             payment = ""
-            readError = "Сверьте статус перед повтором."
-            message = err.localizedDescription + "\nСверьте статус перед повтором."
+            if (err as? StockError)?.isConflict == true {
+                message = err.localizedDescription
+                await store.refresh()
+            } else {
+                readError = "Сверьте статус перед повтором."
+                message = err.localizedDescription + "\nСверьте статус перед повтором."
+            }
         }
-        working = false
         await reload()
-        await store.reconcile()
+        store.refreshSoon()
     }
 
     private func reload() async {
@@ -365,6 +393,9 @@ struct CustomerOrders: View {
                 payment = ""
             }
             rows = list
+            if !scopePinned {
+                scope = RegisterDefaults.scope(activeCount: list.filter(orderOpen).count)
+            }
             readError = ""
         } catch let err {
             if ticket == readID && !Task.isCancelled {

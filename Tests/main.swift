@@ -13,15 +13,20 @@ let now = WarehouseDate.formatter("yyyy-MM-dd").date(from: "2026-12-18")!
 let tomorrow = now.addingTimeInterval(86400)
 let release = try ReleasePlan(task: job, amount: 400, day: tomorrow, materials: stock, now: now)
 precondition(release.remaining == 300 && release.lines.count == 1)
+precondition(release.operation == release.operation)
 precondition(release.lines[0].used == 20 && release.lines[0].available == 25)
 precondition(release.payload.needs[0].required == 35 && release.payload.day == "2026-12-19")
 let payload = try JSONSerialization.jsonObject(with: JSONEncoder().encode(release.payload)) as! [String: Any]
 precondition(payload["expected"] as? Int == 700 && payload["amount"] as? Int == 400)
 precondition(job.id == "701")
 precondition(Decimal.input("2,125") == Decimal(2125) / 1000)
-for invalid in ["-", "-1", "1,2.3", "1e20", "NaN", "2.5abc", ""] {
+precondition(Decimal.input("2.125") == Decimal(2125) / 1000)
+precondition(Decimal.input("12,5") == Decimal(string: "12.5"))
+for invalid in ["-", "-1", "1,2.3", "1e20", "NaN", "nan", "2.5abc", "", "inf"] {
     precondition(Decimal.input(invalid) == nil)
 }
+precondition((Decimal(string: "10.125")! * Decimal(string: "1.5")!).moneyRounded == Decimal(string: "15.19"))
+precondition(Decimal(string: "1.2345678")!.weightRounded == Decimal(string: "1.234568"))
 for invalid in [-1, 0, 501, 700, 701] {
     precondition((try? ReleasePlan(task: job, amount: Decimal(invalid), day: tomorrow, materials: stock, now: now)) == nil)
 }
@@ -366,6 +371,7 @@ precondition(RussianPlural.form(21, "задача", "задачи", "задач"
 let openTask = try decoder.decode(TeamTask.self, from: Data(#"{"id":11,"title":"Сверить муку","note":"Склад","due":"2026-12-20","assignee":"Анна","author":"admin","status":"open"}"#.utf8))
 precondition(openTask.open && openTask.overdue(on: "2026-12-25") && openTask.canChange(username: "admin", role: "storekeeper"))
 precondition(!openTask.canChange(username: "other", role: "manager"))
+precondition(openTask.canChange(username: "Анна", role: "storekeeper"))
 precondition(openTask.canChange(username: "other", role: "admin"))
 let doneTask = try decoder.decode(TeamTask.self, from: Data(#"{"id":"12","title":"Готово","status":"done"}"#.utf8))
 precondition(doneTask.done && !doneTask.overdue(on: "2026-12-25"))
@@ -392,6 +398,8 @@ print("Calendar events, plan labels and 42-day month grid passed")
 
 let chat = try decoder.decode(TeamMessage.self, from: Data(#"{"id":"18","author":"anna","author_name":"Анна","body":"Поставка принята","created":"2026-12-18T10:30:00Z"}"#.utf8))
 precondition(chat.id == 18 && chat.displayName == "Анна" && chat.mine(username: "anna"))
+let outgoing = TeamMessage(id: 19, author_name: "Вы", body: "Принято", created: "2026-12-18T10:31:00Z")
+precondition(outgoing.mine(username: nil) && outgoing.mine(username: "other", name: "Кладовщик"))
 precondition(chat.canDelete(username: "anna", role: "storekeeper", peer: nil))
 precondition(!chat.canDelete(username: "petr", role: "manager", peer: nil))
 precondition(chat.canDelete(username: "petr", role: "admin", peer: nil))
@@ -406,11 +414,32 @@ precondition((try? RecipeDraft(name: "Хлеб", outputUnit: "шт", outputQuant
 let partnerDraft = try PartnerDraft(name: "Нурли Савдо", kind: "supplier", city: "Ташкент", address: "", phone: "")
 precondition(partnerDraft.city == "Ташкент" && partnerDraft.phones == nil)
 precondition((try? PartnerDraft(name: "", kind: "both", city: "", address: "", phone: "")) == nil)
+let partnerRows = try Partner.decodeList(from: Data(#"""
+[{"id":7,"name":"  Нурли  ","kind":"supplier","phone":"+99890","balance":"1200.50"},
+ {"id":"8","name":"Покупатель","type":"buyer","phones":["90111"],"debt":300},
+ {"id":"partner-x","name":"","kind":"both"},
+ {"name":"Без кода"},
+ {"id":9}]
+"""#.utf8))
+precondition(partnerRows.count == 4)
+precondition(partnerRows[0].id == 7 && partnerRows[0].name == "Нурли" && partnerRows[0].kindLabel == "Поставщик")
+precondition(partnerRows[0].phone == "+99890" && partnerRows[0].balance == Decimal(string: "1200.50"))
+precondition(partnerRows[1].id == 8 && partnerRows[1].kindLabel == "Покупатель" && partnerRows[1].phone == "90111")
+precondition(partnerRows[2].name == "Контрагент" && partnerRows[2].kindLabel == "Оба")
+precondition(partnerRows[3].id == 9 && partnerRows[3].name == "Контрагент")
+let wrappedPartners = try Partner.decodeList(from: Data(#"{"counterparties":[{"id":11,"name":"Склад","kind":"both"}]}"#.utf8))
+precondition(wrappedPartners.map(\.id) == [11])
 let settingsDraft = try SettingsDraft(companyName: "Ширин", currency: "UZS", threshold: "10")
 precondition(settingsDraft.lowStockThreshold == 10)
 precondition((try? SettingsDraft(companyName: "Ширин", currency: "TOO-LONG", threshold: "10")) == nil)
 let catalog = try decoder.decode(ReportCatalog.self, from: Data(#"{"reports":[{"id":"stock","title":"Остатки","description":"Склад"}]}"#.utf8))
 precondition(catalog.reports.first?.id == "stock")
+let profit = try decoder.decode(ReportTable.self, from: Data(#"{"title":"Прибыль","currency":"UZS","columns":[{"id":"name","label":"Товар"}],"groups":[{"label":"Хлеб","rows":[{"name":"Хлеб белый"}],"subtotal":"1500"}],"subtotal":1500}"#.utf8))
+precondition(profit.groups.first?.rows.count == 1 && profit.groups.first?.subtotal == 1500 && profit.subtotal == 1500)
+precondition(TeamAPI.tasks == "team/tasks" && TeamAPI.calendar == "team/calendar" && TeamAPI.plans == "team/plans")
+precondition(TeamAPI.chat == "team/chat" && TeamAPI.chatPeople == "team/chat/people" && TeamAPI.chatRead == "team/chat/read")
+precondition(TeamAPI.chatQuery(peer: "anna", after: 18) == "team/chat?with=anna&after=18")
+precondition(TeamAPI.task(11) == "team/tasks/11" && TeamAPI.message(18) == "team/chat/18")
 print("Chat identity, recipe catalog, partners, settings and reports passed")
 
 let flexibleStock = try decoder.decode([Material].self, from: Data(#"[{"name":"Мука","unit":"кг","quantity":"12,5","price":"6800","itemId":15}]"#.utf8))
@@ -431,7 +460,31 @@ weight = weight.applying(10)
 precondition(weight.input == "5" && weight.target == 25)
 weight.input = "-30"
 precondition(weight.target == nil)
+let scarce = Material(itemId: nil, name: "Сахар", unit: "кг", quantity: 5, price: 100, revision: "rev-2")
+var clamp = QuickWeightDraft(original: scarce, product: false)
+clamp.input = scarce.quantity.fieldText
+let clamped = clamp.applying(-10)
+precondition(clamped.target == 0 && clamped.input == Decimal.zero.fieldText)
+let precise = Material(itemId: nil, name: "Мука", unit: "кг", quantity: Decimal(string: "12.125")!, price: 6800, revision: "rev-3")
+var preciseDraft = QuickWeightDraft(original: precise, product: true)
+preciseDraft.input = "12,125"
+let bumped = preciseDraft.applying(1)
+precondition(bumped.target == Decimal(string: "13.125"))
+let trimmed = preciseDraft.applying(-1)
+precondition(trimmed.target == Decimal(string: "11.125"))
+let zeroed = preciseDraft.zeroed()
+precondition(zeroed.target == 0)
+precondition(QuickWeightDraft.quickAdjustments == [-10, -1, 1, 10])
 print("Flexible JSON numbers, comma decimals and quick weight draft passed")
+precondition(SyncPolicy.sseDebounceMilliseconds == 500)
+precondition(SyncPolicy.conflictFallback == "Данные уже изменил другой сотрудник — экран обновлён.")
+precondition(StockError.changed.errorDescription == SyncPolicy.conflictFallback)
+precondition(StockError.conflict("Ревизия устарела").errorDescription == "Ревизия устарела")
+precondition(StockError.changed.isConflict && StockError.conflict("x").isConflict && !StockError.failed.isConflict)
+precondition(RegisterDefaults.scope(activeCount: 4) == .open)
+precondition(RegisterDefaults.scope(activeCount: 1) == .open)
+precondition(RegisterDefaults.scope(activeCount: 0) == .all)
+print("Smart default register filter passed")
 
 let groupingNow = WarehouseDate.formatter("yyyy-MM-dd").date(from: "2026-12-27")!
 precondition(WarehouseDate.sectionTitle("2026-12-27", now: groupingNow) == "Сегодня")

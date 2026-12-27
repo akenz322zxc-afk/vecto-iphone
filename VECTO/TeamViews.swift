@@ -139,7 +139,8 @@ struct ChatView: View {
     }
 
     private func bubble(_ row: TeamMessage) -> some View {
-        let mine = row.mine(username: store.webSession?.account.username)
+        let mine = row.mine(username: store.webSession?.account.username,
+                            name: store.displayName ?? store.webSession?.account.fullName)
         return HStack(alignment: .bottom, spacing: 8) {
             if mine { Spacer(minLength: 40) }
             if !mine { AvatarMark(name: row.displayName, size: 28) }
@@ -175,7 +176,7 @@ struct ChatView: View {
             .background {
                 UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: mine ? 16 : 4,
                                        bottomTrailingRadius: mine ? 4 : 16, topTrailingRadius: 16)
-                    .fill(mine ? VectoTheme.ink : VectoTheme.stone)
+                    .fill(mine ? Color(red: 0.043, green: 0.043, blue: 0.047) : VectoTheme.stone)
             }
             .frame(maxWidth: 320, alignment: mine ? .trailing : .leading)
             if !mine { Spacer(minLength: 40) }
@@ -298,7 +299,7 @@ struct TasksView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            LazyVStack(alignment: .leading, spacing: 12) {
                 PageHeader(title: "Задачи",
                            subtitle: loading ? "Загружаем…" : subtitle,
                            actionTitle: "Новая задача") { creating = true }
@@ -386,11 +387,11 @@ struct TasksView: View {
             }.buttonStyle(.plain).disabled(toggling == task.id)
             Button { if canChange { editing = task } } label: {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(task.title).font(.system(size: 14, weight: .semibold))
+                    Text(task.title).font(.system(size: 16, weight: .semibold))
                         .strikethrough(task.done)
                         .foregroundStyle(task.done ? VectoTheme.mute : VectoTheme.ink)
                     if let note = task.note, !note.isEmpty {
-                        Text(note).font(.system(size: 12.5)).foregroundStyle(.secondary)
+                        Text(note).font(.system(size: 13)).foregroundStyle(.secondary)
                     }
                     HStack(spacing: 6) {
                         if let assignee = task.assignee, !assignee.isEmpty { badge(assignee, late: false) }
@@ -406,8 +407,12 @@ struct TasksView: View {
                 }.buttonStyle(.plain).foregroundStyle(.secondary)
             }
         }
-        .padding(.horizontal, 10).padding(.vertical, 8)
-        .vectoGlass(RoundedRectangle(cornerRadius: 16, style: .continuous), interactive: true)
+        .padding(.horizontal, 12).padding(.vertical, 12)
+        .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(VectoTheme.line, lineWidth: 0.5)
+        )
         .cardSwipe(
             leading: [CardSwipeAction(task.done ? "Вернуть" : "Готово", icon: task.done ? "arrow.uturn.backward" : "checkmark", run: {
                 Task { await toggle(task) }
@@ -422,7 +427,7 @@ struct TasksView: View {
     private func badge(_ text: String, late: Bool) -> some View {
         HStack(spacing: 5) {
             if late { Circle().fill(VectoTheme.danger).frame(width: 6, height: 6) }
-            Text(text).font(.system(size: 11.5, weight: .semibold))
+            Text(text).font(.system(size: 12.5, weight: .semibold))
         }
         .padding(.horizontal, 8).frame(minHeight: 26)
         .background((late ? VectoTheme.danger : VectoTheme.ink).opacity(late ? 0.14 : 0.08), in: Capsule())
@@ -535,9 +540,9 @@ private struct TaskSheet: View {
         do {
             let draft = try TaskDraft(title: title, note: note, due: hasDue ? WarehouseDate.key(due) : "", assignee: assignee)
             try await api.saveTask(draft, id: task?.id)
-            await saved()
             dismiss()
-        } catch { problem = "Напишите, что нужно сделать" }
+            await saved()
+        } catch { problem = (error as? LocalizedError)?.errorDescription ?? "Напишите, что нужно сделать" }
     }
 }
 
@@ -669,7 +674,9 @@ struct CalendarBoard: View {
                            text: "Запишите событие или напоминание. Плановые даты закупок, продаж и производства появятся здесь сами.",
                            actionTitle: "Добавить") { creating = true }
             } else {
-                ForEach(items) { item in eventRow(item) }
+                LazyVStack(spacing: 8) {
+                    ForEach(items) { item in eventRow(item) }
+                }
             }
         }
         .padding(12)
@@ -705,9 +712,9 @@ struct CalendarBoard: View {
                 }
             } label: {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(item.title).font(.system(size: 14, weight: .semibold))
+                    Text(item.title).font(.system(size: 16, weight: .semibold))
                         .strikethrough(item.done).opacity(item.done ? 0.55 : 1)
-                    Text(item.detail).font(.system(size: 12.5)).foregroundStyle(.secondary)
+                    Text(item.detail).font(.system(size: 13)).foregroundStyle(.secondary)
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }.buttonStyle(.plain)
             if case .event(let event) = item,
@@ -869,11 +876,12 @@ private struct EventSheet: View {
         do {
             let draft = try EventDraft(title: title, day: WarehouseDate.key(date), time: time, kind: kind, note: note)
             try await api.saveEvent(draft, id: event?.id)
-            await saved()
             dismiss()
+            await saved()
         } catch {
-            problem = title.trimmingCharacters(in: .whitespaces).isEmpty ? "Назовите событие" :
-                (time.isEmpty ? "Укажите дату" : "Время в виде 09:30")
+            problem = (error as? LocalizedError)?.errorDescription
+                ?? (title.trimmingCharacters(in: .whitespaces).isEmpty ? "Назовите событие" :
+                    (time.isEmpty ? "Укажите дату" : "Время в виде 09:30"))
         }
     }
 }

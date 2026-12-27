@@ -306,7 +306,8 @@ struct StockEditor: View {
             dismiss()
         } catch {
             stopped = true
-            if case StockError.changed = error { problem = "Запись изменилась. Откройте форму снова." }
+            if case StockError.changed = error { problem = SyncPolicy.conflictFallback }
+            else if case StockError.conflict(let message) = error { problem = message }
             else if case StockError.forbidden = error { problem = "Для редактирования нужны права сотрудника." }
             else { problem = "Сохранение не подтверждено. Проверьте данные перед повтором." }
         }
@@ -574,7 +575,7 @@ private struct InlineStockEditor: View {
     private func save(_ change: StockCorrection) async {
         defer { saving = false }
         do {
-            try await store.correct(change, product: draft.product, key: UUID())
+            try await store.correct(change, product: draft.product, key: request)
             finish(true)
         } catch {
             problem = (error as? StockError)?.errorDescription ?? "Нет подтверждения. Сверьте остаток и цену перед повтором."
@@ -601,10 +602,10 @@ struct StockRegisterCard: View {
             HStack(alignment: .center, spacing: 10) {
                 SectionGlyph(symbol: product ? "shippingbox" : "square.3.layers.3d")
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(row.name).font(.headline)
+                    Text(row.name).font(.system(size: 16, weight: .semibold))
                     HStack(spacing: 5) {
                         Circle().fill(low ? VectoTheme.warning : Color.stockOK).frame(width: 6, height: 6)
-                        Text(status).font(.caption).foregroundStyle(low ? VectoTheme.warning : Color.stockOK)
+                        Text(status).font(.system(size: 13, weight: .medium)).foregroundStyle(low ? VectoTheme.warning : Color.stockOK)
                     }
                 }
                 Spacer(minLength: 2)
@@ -668,7 +669,7 @@ struct StockRegisterCard: View {
                 value("Средняя", "\(average.display) \(data.currency)", editable: false)
             }
             Button {
-                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { expanded.toggle() }
+                withAnimation(reduceMotion ? nil : .snappy(duration: 0.24)) { expanded.toggle() }
             } label: {
                 Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption.weight(.semibold))
                     .frame(width: 44, height: 44).contentShape(Rectangle())
@@ -679,10 +680,10 @@ struct StockRegisterCard: View {
     private func value(_ title: String, _ amount: String, editable: Bool) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 4) {
-                Text(title).font(.caption).foregroundStyle(.secondary)
-                if editable { Image(systemName: "pencil").font(.caption2).foregroundStyle(Color.copper) }
+                Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
+                if editable { Image(systemName: "pencil").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.copper) }
             }
-            Text(amount).font(.subheadline.weight(.semibold).monospacedDigit())
+            Text(amount).font(.system(size: 15, weight: .semibold).monospacedDigit())
                 .fixedSize(horizontal: false, vertical: true)
         }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
     }

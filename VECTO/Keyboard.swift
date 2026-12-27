@@ -119,14 +119,16 @@ struct ChainGlassField<Focus: Hashable>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.system(size: 12.5, weight: .medium)).foregroundStyle(.secondary)
+            Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
             TextField(hint ?? title, text: $text, axis: axis)
+                .font(.system(size: 16))
                 .keyboardType(keyboard)
                 .focused(focus, equals: Optional(equals))
                 .submitLabel(submit)
                 .onSubmit(onSubmit)
-                .padding(.horizontal, 12)
-                .frame(minHeight: 46)
+                .padding(.horizontal, 13)
+                .padding(.vertical, 11)
+                .frame(minHeight: 42)
                 .background(VectoTheme.stone, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(VectoTheme.line, lineWidth: 1))
         }

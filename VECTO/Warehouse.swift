@@ -3,11 +3,15 @@ import Foundation
 enum Flex {
     static func decimal<K: CodingKey>(_ values: KeyedDecodingContainer<K>, _ key: K) throws -> Decimal {
         if let value = try? values.decode(Decimal.self, forKey: key) { return value }
-        if let value = try? values.decode(Double.self, forKey: key) { return Decimal(value) }
+        if let value = try? values.decode(Double.self, forKey: key) {
+            guard value.isFinite else { throw StockError.invalid }
+            return Decimal(value)
+        }
         if let value = try? values.decode(Int64.self, forKey: key) { return Decimal(value) }
         if let text = try? values.decode(String.self, forKey: key) {
             let normalized = text.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ",", with: ".")
-            if let value = Decimal(string: normalized, locale: Locale(identifier: "en_US_POSIX")) { return value }
+            if ["nan", "inf", "-inf", "+inf"].contains(normalized.lowercased()) { throw StockError.invalid }
+            if let value = Decimal(string: normalized, locale: Locale(identifier: "en_US_POSIX")), !value.isNaN { return value }
         }
         throw StockError.invalid
     }
@@ -127,19 +131,136 @@ struct SettingsSummary: Decodable {
 struct Partner: Decodable, Identifiable {
     let id: Int64
     let name: String
+    let kind: String?
+    let phone: String?
+    let balance: Decimal?
 
-    private enum CodingKeys: String, CodingKey { case id, name }
+    private enum CodingKeys: String, CodingKey {
+        case id, name, kind, type, phone, phones, balance, debt
+    }
 
-    init(id: Int64, name: String) {
+    init(id: Int64, name: String, kind: String? = nil, phone: String? = nil, balance: Decimal? = nil) {
         self.id = id
         self.name = name
+        self.kind = kind
+        self.phone = phone
+        self.balance = balance
     }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        id = try Flex.int64(values, .id)
-        name = Flex.string(values, .name) ?? ""
-        guard !name.isEmpty else { throw StockError.invalid }
+        id = try Partner.decodeID(values)
+        let rawName = (Flex.string(values, .name) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        name = rawName.isEmpty ? "Контрагент" : rawName
+        let rawKind = (Flex.string(values, .kind) ?? Flex.string(values, .type) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        kind = rawKind.isEmpty ? nil : rawKind
+        phone = Partner.decodePhone(values)
+        balance = Flex.decimalIfPresent(values, .balance) ?? Flex.decimalIfPresent(values, .debt)
+    }
+
+    var kindLabel: String {
+        switch (kind ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "supplier", "поставщик": return "Поставщик"
+        case "buyer", "customer", "покупатель": return "Покупатель"
+        case "both", "оба": return "Оба"
+        case "": return "Контрагент"
+        default: return kind ?? "Контрагент"
+        }
+    }
+
+    var balanceLabel: String {
+        guard let balance else { return "—" }
+        return balance.display
+    }
+
+    static func decodeList(from data: Data) throws -> [Partner] {
+        try JSONDecoder().decode(PartnerList.self, from: data).rows
+    }
+
+    private static func decodeID(_ values: KeyedDecodingContainer<CodingKeys>) throws -> Int64 {
+        if let value = Flex.int64IfPresent(values, .id) { return value }
+        if let text = Flex.string(values, .id)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
+            return Partner.stableID(text)
+        }
+        throw StockError.invalid
+    }
+
+    private static func decodePhone(_ values: KeyedDecodingContainer<CodingKeys>) -> String? {
+        if let phone = Flex.string(values, .phone)?.trimmingCharacters(in: .whitespacesAndNewlines), !phone.isEmpty {
+            return phone
+        }
+        if let phones = try? values.decode([String].self, forKey: .phones) {
+            let first = phones.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.first { !$0.isEmpty }
+            if let first { return first }
+        }
+        if let phone = Flex.string(values, .phones)?.trimmingCharacters(in: .whitespacesAndNewlines), !phone.isEmpty {
+            return phone
+        }
+        return nil
+    }
+
+    private static func stableID(_ text: String) -> Int64 {
+        var hash: UInt64 = 5381
+        for byte in text.utf8 { hash = ((hash << 5) &+ hash) &+ UInt64(byte) }
+        let value = Int64(bitPattern: hash == 0 ? 1 : hash)
+        return value == 0 ? 1 : value
+    }
+}
+
+struct PartnerList: Decodable {
+    let rows: [Partner]
+
+    init(from decoder: Decoder) throws {
+        if var unkeyed = try? decoder.unkeyedContainer() {
+            rows = PartnerList.drain(&unkeyed)
+            return
+        }
+        let keyed = try decoder.container(keyedBy: PartnerListKey.self)
+        for name in ["counterparties", "partners", "items", "data"] {
+            if let key = PartnerListKey(stringValue: name), var nested = try? keyed.nestedUnkeyedContainer(forKey: key) {
+                rows = PartnerList.drain(&nested)
+                return
+            }
+        }
+        rows = []
+    }
+
+    private static func drain(_ container: inout UnkeyedDecodingContainer) -> [Partner] {
+        var rows: [Partner] = []
+        while !container.isAtEnd {
+            if let partner = try? container.decode(Partner.self) {
+                rows.append(partner)
+            } else if (try? container.decode(SkipJSON.self)) == nil {
+                break
+            }
+        }
+        return rows
+    }
+}
+
+private struct PartnerListKey: CodingKey {
+    var stringValue: String
+    var intValue: Int? { nil }
+    init?(stringValue: String) { self.stringValue = stringValue }
+    init?(intValue: Int) { return nil }
+}
+
+private struct SkipJSON: Decodable {
+    init(from decoder: Decoder) throws {
+        if var unkeyed = try? decoder.unkeyedContainer() {
+            while !unkeyed.isAtEnd { _ = try? unkeyed.decode(SkipJSON.self) }
+            return
+        }
+        if let keyed = try? decoder.container(keyedBy: PartnerListKey.self) {
+            for key in keyed.allKeys { _ = try? keyed.decode(SkipJSON.self, forKey: key) }
+            return
+        }
+        let single = try decoder.singleValueContainer()
+        if single.decodeNil() { return }
+        if (try? single.decode(Bool.self)) != nil { return }
+        if (try? single.decode(Double.self)) != nil { return }
+        _ = try? single.decode(String.self)
     }
 }
 
@@ -180,6 +301,11 @@ struct Material: Decodable, Identifiable {
         revision = Flex.string(values, .revision)
         guard !name.isEmpty else { throw StockError.invalid }
     }
+
+    func replacing(quantity: Decimal?, price: Decimal?) -> Material {
+        Material(itemId: itemId, name: name, unit: unit, quantity: quantity ?? self.quantity,
+                 price: price ?? self.price, basePrice: price ?? basePrice, revision: revision)
+    }
 }
 
 struct Purchase: Decodable, Identifiable, Equatable {
@@ -194,7 +320,7 @@ struct Purchase: Decodable, Identifiable, Equatable {
     let counterpartyId: PartnerID?
     var canReceive: Bool { !received && id > 0 && quantity > 0 && (price ?? -1) >= 0 }
     var total: Decimal? = nil
-    var amount: Decimal? { total ?? price.map { $0 * quantity } }
+    var amount: Decimal? { total ?? price.map { ($0 * quantity).moneyRounded } }
     var eventDate: String { received ? (receivedDate ?? "") : date }
 
     private enum CodingKeys: String, CodingKey {
@@ -322,18 +448,34 @@ struct Production: Decodable, Identifiable {
 
 enum StockError: LocalizedError {
     case invalid, short(String), changed, expired, forbidden, unavailable, credentials, failed
+    case server(String)
+    case conflict(String)
     var errorDescription: String? {
         switch self {
         case .invalid: return "Проверьте количество и дату продолжения."
         case .short(let name): return "Не хватает сырья. Проверьте «\(name)»."
-        case .changed: return "Данные изменились. Проверьте обновлённый список."
+        case .changed: return SyncPolicy.conflictFallback
         case .expired: return "Сеанс завершён. Войдите снова."
         case .forbidden: return "Для этой операции нет доступа."
         case .credentials: return "Проверьте данные входа и код подтверждения."
         case .unavailable: return "Не удалось связаться со складом."
         case .failed: return "Склад не подтвердил действие. Обновите список."
+        case .server(let message): return message
+        case .conflict(let message): return message
         }
     }
+
+    var isConflict: Bool {
+        switch self {
+        case .changed, .conflict: return true
+        default: return false
+        }
+    }
+}
+
+enum SyncPolicy {
+    static let sseDebounceMilliseconds = 500
+    static let conflictFallback = "Данные уже изменил другой сотрудник — экран обновлён."
 }
 
 enum WarehouseDate {
@@ -364,20 +506,28 @@ enum WarehouseDate {
     }
 
     static func eventDay(_ source: String) -> String {
-        if let time = instant(source) { return key(time) }
-        return String(source.prefix(10))
+        if let cached = dayCache[source] { return cached }
+        let value = instant(source).map(key) ?? String(source.prefix(10))
+        dayCache[source] = value
+        return value
     }
 
     static func label(_ source: String) -> String {
+        if let cached = labelCache[source] { return cached }
+        let value: String
         if let date = instant(source) {
-            return timeLabel.string(from: date)
+            value = timeLabel.string(from: date)
+        } else if let date = dayKey.date(from: String(source.prefix(10))) {
+            value = dateLabel.string(from: date)
+        } else {
+            value = "—"
         }
-        if let date = dayKey.date(from: String(source.prefix(10))) {
-            return dateLabel.string(from: date)
-        }
-        return "—"
+        labelCache[source] = value
+        return value
     }
 
+    private static var labelCache: [String: String] = [:]
+    private static var dayCache: [String: String] = [:]
     private static let calendar: Calendar = {
         var value = Calendar(identifier: .gregorian)
         value.timeZone = TimeZone(identifier: "Asia/Tashkent") ?? .gmt
@@ -423,6 +573,17 @@ enum WarehouseDate {
     }
 }
 
+enum RegisterScope: String, Equatable {
+    case all, open, finished
+}
+
+enum RegisterDefaults {
+    /// Open the active filter only when something is actually waiting; otherwise show every record.
+    static func scope(activeCount: Int) -> RegisterScope {
+        activeCount > 0 ? .open : .all
+    }
+}
+
 extension Decimal {
     private static let displayFormatter: NumberFormatter = {
         let f = NumberFormatter()
@@ -439,7 +600,8 @@ extension Decimal {
     static func input(_ value: String) -> Decimal? {
         let normalized = value.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
         guard normalized.range(of: #"^[0-9]{1,15}(\.[0-9]{1,6})?$"#, options: .regularExpression) != nil else { return nil }
-        return Decimal(string: normalized, locale: Locale(identifier: "en_US_POSIX"))
+        guard let value = Decimal(string: normalized, locale: Locale(identifier: "en_US_POSIX")), !value.isNaN, value >= 0 else { return nil }
+        return value
     }
 }
 
@@ -467,6 +629,7 @@ struct ReleasePlan {
     let amount: Decimal
     let day: String
     let lines: [Line]
+    let operation = UUID()
     var remaining: Decimal { task.quantity - amount }
     var payload: Payload {
         Payload(amount: amount, expected: task.quantity, day: day, name: task.name, unit: task.unit, needs: lines.map(\.need))
@@ -1099,14 +1262,14 @@ struct TillReceipt: Encodable {
         let method: String
         let amount: Decimal
     }
-    let opId = UUID()
+    let opId: UUID
     let warehouseId = "main"
     let lines: [Line]
     let payments: [Payment]
     let discount: Decimal
     let total: Decimal
 
-    init(lines: [Line], method: String, stock: [Material], discount: Decimal = 0, cashPart: Decimal? = nil) throws {
+    init(lines: [Line], method: String, stock: [Material], discount: Decimal = 0, cashPart: Decimal? = nil, opId: UUID = UUID()) throws {
         guard !lines.isEmpty, ["cash","card","transfer","split"].contains(method),
               Set(lines.map(\.itemId)).count == lines.count else { throw StockError.invalid }
         var sum = Decimal.zero
@@ -1115,17 +1278,18 @@ struct TillReceipt: Encodable {
             guard !line.itemId.isEmpty, match.count == 1, let row = match.first,
                   row.price == line.price, line.quantity > 0, line.price > 0, line.quantity <= row.quantity
             else { throw StockError.changed }
-            sum += line.quantity * line.price
+            sum += (line.quantity * line.price).moneyRounded
         }
         guard sum > 0, sum <= Decimal(9_007_199_254_740_991) else { throw StockError.invalid }
+        self.opId = opId
         self.lines = lines
         guard discount >= 0, discount < sum else { throw StockError.invalid }
-        self.discount = discount
-        let due = sum - discount
+        self.discount = discount.moneyRounded
+        let due = (sum - self.discount).moneyRounded
         total = due
         if method == "split" {
             guard let cashPart, cashPart > 0, cashPart < due else { throw StockError.invalid }
-            payments = [Payment(method: "cash", amount: cashPart), Payment(method: "card", amount: due - cashPart)]
+            payments = [Payment(method: "cash", amount: cashPart.moneyRounded), Payment(method: "card", amount: (due - cashPart).moneyRounded)]
         } else {
             guard cashPart == nil else { throw StockError.invalid }
             payments = [Payment(method: method, amount: due)]
@@ -1415,11 +1579,20 @@ struct QuickWeightDraft {
         return StockCorrection(row: original, product: product, quantity: target.fieldText, amount: "")
     }
 
+    static let quickAdjustments: [Decimal] = [-10, -1, 1, 10]
+
     static func steps(for unit: String) -> [Decimal] {
         let key = unit.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if ["шт", "pcs", "pc", "уп"].contains(key) { return [-10, -5, -1, 1, 5, 10] }
         if ["г", "гр", "ml", "мл"].contains(key) { return [-100, -50, -10, 10, 50, 100] }
         return [-10, -5, -1, 1, 5, 10]
+    }
+
+    func zeroed() -> QuickWeightDraft {
+        var next = self
+        next.mode = .set
+        next.input = Decimal.zero.fieldText
+        return next
     }
 
     private func signedInput(_ value: String) -> Decimal? {
@@ -1482,6 +1655,13 @@ extension Decimal {
         var value = self
         var rounded = Decimal()
         NSDecimalRound(&rounded, &value, 2, .plain)
+        return rounded
+    }
+
+    var weightRounded: Decimal {
+        var value = self
+        var rounded = Decimal()
+        NSDecimalRound(&rounded, &value, 6, .plain)
         return rounded
     }
 

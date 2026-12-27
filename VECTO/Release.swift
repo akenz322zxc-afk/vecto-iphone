@@ -9,17 +9,17 @@ struct ProductionCard: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top) {
                 SectionGlyph(symbol: "flask", hue: task.status == "completed" ? .stockOK : .copper)
-                Text(task.name).font(.headline).padding(.top, 6)
+                Text(task.name).font(.system(size: 16, weight: .semibold)).padding(.top, 6)
                 Spacer()
                 Text(task.status == "completed" ? "Готово" : task.status == "pending" ? "В работе" : "Другое")
-                    .font(.caption.bold()).foregroundStyle(task.status == "completed" ? Color.stockOK : VectoTheme.warning)
+                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(task.status == "completed" ? Color.stockOK : VectoTheme.warning)
                     .padding(.horizontal, 10).padding(.vertical, 6).background(.primary.opacity(0.06), in: Capsule())
                     .fixedSize(horizontal: true, vertical: false)
             }
             let day = WarehouseDate.eventDay(task.date)
             let overdue = task.status == "pending" && day.count == 10 && day < WarehouseDate.key(Date())
             Text((overdue ? "С прошлых дней · " : "") + WarehouseDate.label(task.completedDate ?? task.date))
-                .font(.footnote).foregroundStyle(overdue ? Color.red : Color.secondary)
+                .font(.system(size: 13, weight: .medium)).foregroundStyle(overdue ? Color.red : Color.secondary)
             if task.status == "pending", let total = task.planQuantity, total > task.quantity, task.quantity > 0 {
                 let done = total - task.quantity
                 let ratio = NSDecimalNumber(decimal: done / total).doubleValue

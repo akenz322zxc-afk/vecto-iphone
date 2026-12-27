@@ -22,7 +22,7 @@ struct VectoApp: App {
                             .task {
                                 while !Task.isCancelled {
                                     try? await Task.sleep(for: .seconds(45))
-                                    if !Task.isCancelled { await store.reconcile() }
+                                    if !Task.isCancelled { await store.pollIfDisconnected() }
                                 }
                             }
                     } else if store.restoring || (store.busy && store.hasSavedSession && !store.locked) {
@@ -321,7 +321,7 @@ private struct WarehouseDock: View {
                             .frame(width: width, height: 42)
                             .allowsHitTesting(false)
                             .offset(x: x - width / 2)
-                            .animation(reduced || touch != nil ? nil : .snappy(duration: 0.22), value: x)
+                            .animation(reduced || touch != nil ? nil : .spring(duration: 0.28, bounce: 0.08), value: x)
                     }
                     HStack(spacing: 0) {
                         ForEach(tabs, id: \.self) { tab in
@@ -352,7 +352,7 @@ private struct WarehouseDock: View {
                 .accessibilityLabel("Быстрые действия")
             }
             Button(action: more) {
-                Image(systemName: "square.grid.3x3.fill").font(.system(size: 15, weight: .medium))
+                Image(systemName: "square.grid.3x3.fill").font(.system(size: 18, weight: .medium))
                     .foregroundStyle(menuActive ? Color.white : VectoTheme.ink)
                     .frame(width: 46, height: 46).contentShape(Circle())
                     .background {
@@ -368,8 +368,8 @@ private struct WarehouseDock: View {
         let count = tab == .purchases ? purchases : tab == .production ? jobs : 0
         return Button { if touch == nil { choose(tab) } } label: {
             VStack(spacing: 3) {
-                Image(systemName: tab.icon).font(.system(size: 16, weight: .medium))
-                    .frame(height: 18)
+                Image(systemName: tab.icon).font(.system(size: 18.5, weight: .medium))
+                    .frame(height: 20)
                     .overlay(alignment: .topTrailing) {
                         if count > 0 {
                             Text(count > 99 ? "99+" : String(count))
@@ -385,7 +385,7 @@ private struct WarehouseDock: View {
                     }
                 if width >= 53 && !type.isAccessibilitySize {
                     Text(tab == .production ? "Выпуск" : tab.rawValue)
-                        .font(.system(size: 10, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.85)
+                        .font(.system(size: 11, weight: .medium)).lineLimit(1).minimumScaleFactor(0.85)
                 }
             }.foregroundStyle(tab == selected && !menuActive ? Color.white : VectoTheme.ink)
                 .frame(width: width, height: 42).contentShape(Rectangle())
@@ -419,6 +419,7 @@ struct MainTabs: View {
     @State private var noticeSize: PresentationDetent = .height(366)
     @State private var menu = false
     @State private var filter = Filter.all
+    @State private var filterPinned = false
     @State private var query = ""
     @State private var job: Production?
     @State private var order: Purchase?
@@ -439,13 +440,42 @@ struct MainTabs: View {
         return result
     }
 
-    private func open(_ tab: SectionTab, _ scope: Filter = .all) {
+    private func open(_ tab: SectionTab, _ scope: Filter? = nil) {
         actions = false
         menu = false
         query = ""
-        filter = scope
-        stockScope = (tab == .materials || tab == .products) && scope == .open ? .attention : .all
         selected = tabs.contains(tab) ? tab : .overview
+        if tab == .materials || tab == .products {
+            filter = .all
+            filterPinned = false
+            stockScope = scope == .open ? .attention : .all
+        } else if let scope {
+            filter = scope
+            filterPinned = true
+            stockScope = .all
+        } else {
+            filterPinned = false
+            filter = defaultFilter(for: selected)
+            stockScope = .all
+        }
+    }
+
+    private func defaultFilter(for tab: SectionTab) -> Filter {
+        RegisterDefaults.scope(activeCount: activeCount(for: tab)) == .open ? .open : .all
+    }
+
+    private func activeCount(for tab: SectionTab) -> Int {
+        switch tab {
+        case .purchases: return data.waiting.count
+        case .production: return data.pending.count
+        case .sales: return data.attention.shipments
+        default: return 0
+        }
+    }
+
+    private func refreshSmartFilter() {
+        guard !filterPinned else { return }
+        filter = defaultFilter(for: selected)
     }
 
     private var primary: [SectionTab] {
@@ -464,7 +494,7 @@ struct MainTabs: View {
             WarehouseDock(tabs: primary, selected: selected, purchases: data.waiting.count,
                           jobs: data.pending.count, offersActions: offersActions,
                           menuActive: menu || !primary.contains(selected),
-                          choose: { open($0, $0 == .production || $0 == .purchases ? .open : .all) },
+                          choose: { open($0) },
                           create: { actions = true }, more: { menu = true })
             .padding(.bottom, -min(12, viewport.safeAreaInsets.bottom * 0.42))
         }
@@ -507,9 +537,9 @@ struct MainTabs: View {
                 if selected == .sales {
                     NavigationLink { CustomerOrders(data: data) } label: {
                         Label("Заказы", systemImage: "doc.text")
-                            .font(.system(size: 13.5, weight: .medium))
+                            .font(.system(size: 15, weight: .medium))
                             .padding(.horizontal, 15)
-                            .frame(height: 36)
+                            .frame(height: 40)
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(VectoTheme.ink)
@@ -556,6 +586,10 @@ struct MainTabs: View {
                     .id(selected)
                     .vectoKeyboardChrome()
                     .refreshable { await store.refresh() }
+                    .onAppear { refreshSmartFilter() }
+                    .onChange(of: data.waiting.count) { _, _ in refreshSmartFilter() }
+                    .onChange(of: data.pending.count) { _, _ in refreshSmartFilter() }
+                    .onChange(of: data.attention.shipments) { _, _ in refreshSmartFilter() }
                 }
             }
             .navigationTitle(selected == .overview ? "Обзор" : "")
@@ -664,7 +698,7 @@ struct MainTabs: View {
                     .lineLimit(2)
                 HStack(spacing: 8) {
                     Text(roleName)
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.system(size: 13, weight: .medium))
                         .padding(.horizontal, 10)
                         .frame(height: 26)
                         .background(VectoTheme.stone, in: Capsule())
@@ -673,7 +707,7 @@ struct MainTabs: View {
                             .fill(store.stale ? VectoTheme.warning : VectoTheme.ok)
                             .frame(width: 7, height: 7)
                         Text(store.stale ? "Нет связи" : "На связи")
-                            .font(.system(size: 12, weight: .medium))
+                            .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(VectoTheme.mute)
                     }
                 }
@@ -700,7 +734,7 @@ struct MainTabs: View {
     private func menuGroup<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title)
-                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                .font(.system(size: 12.5, weight: .semibold))
                 .textCase(.uppercase)
                 .tracking(0.7)
                 .foregroundStyle(VectoTheme.mute)
@@ -712,9 +746,9 @@ struct MainTabs: View {
     @ViewBuilder private var operationsMenu: some View {
         if canTill { menuLink("Касса", "Смена, чеки и оплата", "creditcard") { TillView(currency: data.currency) } }
         if data.access.allows("sales") { menuLink("Заказы", "Счета, отгрузка и оплата", "doc.text", badge: nil) { CustomerOrders(data: data) } }
-        if tabs.contains(.sales) { menuJumpRow("Продажи", "Отгрузки готовой продукции", "chart.line.uptrend.xyaxis", badge: data.attention.shipments) { open(.sales, .open) } }
-        if tabs.contains(.purchases) { menuJumpRow("Закупки", "Поставки в пути и приёмка", "truck.box", badge: data.waiting.count) { open(.purchases, .open) } }
-        if tabs.contains(.production) { menuJumpRow("Производство", "План выпуска и задания", "flask", badge: data.pending.count) { open(.production, .open) } }
+        if tabs.contains(.sales) { menuJumpRow("Продажи", "Отгрузки готовой продукции", "chart.line.uptrend.xyaxis", badge: data.attention.shipments) { open(.sales) } }
+        if tabs.contains(.purchases) { menuJumpRow("Закупки", "Поставки в пути и приёмка", "truck.box", badge: data.waiting.count) { open(.purchases) } }
+        if tabs.contains(.production) { menuJumpRow("Производство", "План выпуска и задания", "flask", badge: data.pending.count) { open(.production) } }
         menuLink("Движение", "Приёмка, отгрузка и выпуск", "arrow.left.arrow.right") { MovementView(data: data) }
     }
 
@@ -754,25 +788,31 @@ struct MainTabs: View {
     private func menuJump(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Label(title, systemImage: icon)
-                .font(.system(size: 13, weight: .medium))
+                .font(.system(size: 14, weight: .medium))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .padding(.horizontal, 12)
-                .frame(height: 34)
+                .frame(height: 38)
         }
         .buttonStyle(.plain)
         .foregroundStyle(VectoTheme.ink)
         .vectoGlass(Capsule(), interactive: true)
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     private func menuPill<Dest: View>(_ title: String, _ icon: String, @ViewBuilder destination: () -> Dest) -> some View {
         NavigationLink(destination: destination) {
             Label(title, systemImage: icon)
-                .font(.system(size: 13, weight: .medium))
+                .font(.system(size: 14, weight: .medium))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .padding(.horizontal, 12)
-                .frame(height: 34)
+                .frame(height: 38)
         }
         .buttonStyle(.plain)
         .foregroundStyle(VectoTheme.ink)
         .vectoGlass(Capsule(), interactive: true)
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     private func menuJumpRow(_ title: String, _ subtitle: String, _ icon: String, badge: Int?, action: @escaping () -> Void) -> some View {
@@ -792,31 +832,31 @@ struct MainTabs: View {
     private func menuRowLabel(_ title: String, _ subtitle: String, _ icon: String, badge: Int?) -> some View {
         HStack(spacing: 12) {
             Image(systemName: icon)
-                .font(.system(size: 13, weight: .medium))
+                .font(.system(size: 17.5, weight: .medium))
                 .foregroundStyle(VectoTheme.ink)
-                .frame(width: 30, height: 30)
-                .background(VectoTheme.stone, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 15, weight: .semibold)).foregroundStyle(VectoTheme.ink)
-                Text(subtitle).font(.system(size: 12)).foregroundStyle(VectoTheme.mute).lineLimit(1)
+                .frame(width: 37, height: 37)
+                .background(VectoTheme.stone, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.system(size: 16, weight: .medium)).foregroundStyle(VectoTheme.ink)
+                Text(subtitle).font(.system(size: 13)).foregroundStyle(VectoTheme.mute).lineLimit(1)
             }
             Spacer(minLength: 8)
             if let badge, badge > 0 {
                 Text(String(badge))
-                    .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                    .font(.system(size: 13, weight: .semibold).monospacedDigit())
                     .foregroundStyle(VectoTheme.ink)
                     .padding(.horizontal, 8)
-                    .frame(height: 22)
+                    .frame(height: 24)
                     .background(VectoTheme.stone, in: Capsule())
             }
             Image(systemName: "chevron.right")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(VectoTheme.muteSoft)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(VectoTheme.mute)
         }
         .padding(.horizontal, 12)
-        .frame(minHeight: 50)
+        .frame(minHeight: 56)
         .overlay(alignment: .bottom) {
-            Rectangle().fill(VectoTheme.line).frame(height: 0.5).padding(.leading, 54)
+            Rectangle().fill(VectoTheme.line).frame(height: 0.5).padding(.leading, 61)
         }
         .contentShape(Rectangle())
     }
@@ -1087,15 +1127,15 @@ struct MainTabs: View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
-                    Text(title).font(.system(size: 12.5, weight: .medium))
+                    Text(title).font(.system(size: 13.5, weight: .semibold))
                     Spacer()
-                    Image(systemName: "arrow.up.right").font(.caption).foregroundStyle(.secondary)
+                    Image(systemName: "arrow.up.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
                         .frame(width: 32, height: 32)
                         .overlay(Circle().strokeBorder(.primary.opacity(0.2)))
                 }
-                Text(value).font(.system(size: 20, weight: .semibold).monospacedDigit()).foregroundStyle(warn ? VectoTheme.warning : Color.primary)
+                Text(value).font(.system(size: 22, weight: .semibold).monospacedDigit()).foregroundStyle(warn ? VectoTheme.warning : Color.primary)
                     .minimumScaleFactor(0.7).lineLimit(1)
-                Text(note).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(2)
+                Text(note).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(2)
             }.panel(15, interactive: true)
         }.buttonStyle(.plain)
     }
@@ -1154,7 +1194,7 @@ struct MainTabs: View {
                 VectoTable(
                     columns: [
                         VectoTableColumn(id: "name", title: "Материал", flexible: true),
-                        VectoTableColumn(id: "qty", title: "Остаток", alignment: .trailing, width: 108)
+                        VectoTableColumn(id: "qty", title: "Остаток", alignment: .trailing, width: 118)
                     ],
                     items: Array(low.prefix(6)),
                     onSelect: { _ in open(.materials, .open) }
@@ -1163,7 +1203,7 @@ struct MainTabs: View {
                         TableNameCell(title: row.name, tone: row.quantity <= 0 ? Color.red : VectoTheme.warning)
                         TableValueCell(text: "\(row.quantity.display) \(row.unit)",
                                        tone: row.quantity <= 0 ? Color.red : VectoTheme.warning,
-                                       width: 108)
+                                       width: 118)
                     }
                 }
             }
@@ -1186,12 +1226,12 @@ struct MainTabs: View {
                         Button { open(item.tab, item.open ? .open : .all) } label: {
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(item.kind).font(.caption).foregroundStyle(.secondary)
-                                    Text(item.name).font(.subheadline.weight(.semibold))
-                                    Text(WarehouseDate.label(item.date)).font(.caption).foregroundStyle(.secondary)
+                                    Text(item.kind).font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
+                                    Text(item.name).font(.system(size: 16, weight: .medium))
+                                    Text(WarehouseDate.label(item.date)).font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
                                 }
                                 Spacer()
-                                Text(item.status).font(.caption.weight(.semibold))
+                                Text(item.status).font(.system(size: 13, weight: .semibold))
                                     .foregroundStyle(item.open ? VectoTheme.warning : Color.stockOK)
                             }
                             .padding(.horizontal, 12)
@@ -1230,14 +1270,14 @@ struct MainTabs: View {
             VectoTable(
                 columns: [
                     VectoTableColumn(id: "name", title: "Материал", flexible: true),
-                    VectoTableColumn(id: "qty", title: "Остаток", alignment: .trailing, width: 108)
+                    VectoTableColumn(id: "qty", title: "Остаток", alignment: .trailing, width: 118)
                 ],
                 items: preview,
                 onSelect: { _ in open(.materials) }
             ) { row, _ in
                 HStack(spacing: 8) {
                     TableNameCell(title: row.name, tone: row.needsStock(data.minimum) ? VectoTheme.warning : Color.stockOK)
-                    TableValueCell(text: "\(row.quantity.display) \(row.unit)", width: 108)
+                    TableValueCell(text: "\(row.quantity.display) \(row.unit)", width: 118)
                 }
             }
             if let total = valuation.total {
@@ -1252,9 +1292,9 @@ struct MainTabs: View {
         Button { open(tab, .open) } label: {
             HStack(spacing: 12) {
                 SectionGlyph(symbol: tab.icon, hue: hue)
-                Text(label).font(.subheadline.weight(.semibold))
+                Text(label).font(.system(size: 16, weight: .medium))
                 Spacer(minLength: 0)
-                Text(count.map { String($0) } ?? "—").font(.headline.monospacedDigit())
+                Text(count.map { String($0) } ?? "—").font(.system(size: 16, weight: .semibold).monospacedDigit())
                 Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
             }.frame(minHeight: 52).contentShape(Rectangle())
         }.buttonStyle(.plain)
@@ -1420,7 +1460,10 @@ struct MainTabs: View {
                     warehouseSummary
                     stockFilters
                 } else if selected != .partners && selected != .recipes {
-                    SegmentedTrack(options: filterOptions, value: $filter)
+                    SegmentedTrack(options: filterOptions, value: Binding(
+                        get: { filter },
+                        set: { filter = $0; filterPinned = true }
+                    ))
                 }
             }
         }
@@ -1441,10 +1484,10 @@ struct MainTabs: View {
                 stockScope = stockScope == .attention ? .all : .attention
             } label: {
                 Text(summary.low == 0 ? "Норма" : "Мало · \(summary.low)")
-                    .font(.system(size: 12.5, weight: .semibold).monospacedDigit())
+                    .font(.system(size: 14, weight: .semibold).monospacedDigit())
                     .foregroundStyle(summary.low > 0 ? VectoTheme.ink : VectoTheme.mute)
                     .padding(.horizontal, 12)
-                    .frame(height: 32)
+                    .frame(height: 40)
                     .background(stockScope == .attention ? VectoTheme.stoneDeep : VectoTheme.stone, in: Capsule())
                     .overlay(Capsule().strokeBorder(VectoTheme.line, lineWidth: 0.5))
             }
@@ -1455,10 +1498,10 @@ struct MainTabs: View {
 
     private func summaryChip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Text(title)
-            .font(.system(size: 12.5, weight: .medium).monospacedDigit())
+            .font(.system(size: 14, weight: .medium).monospacedDigit())
             .foregroundStyle(VectoTheme.ink)
             .padding(.horizontal, 12)
-            .frame(height: 32)
+            .frame(height: 40)
             .background(VectoTheme.stone, in: Capsule())
             .overlay(Capsule().strokeBorder(VectoTheme.line, lineWidth: 0.5))
     }
@@ -1515,6 +1558,7 @@ struct MainTabs: View {
         if screen == "Приёмка" {
             selected = .purchases
             filter = .open
+            filterPinned = true
             order = data.waiting.first
         }
         if screen == "Правка" {
@@ -1562,7 +1606,9 @@ struct MainTabs: View {
                                    canEdit: { row in !store.stale && !store.busy && row.revision?.isEmpty == false },
                                    open: { editing = $0 })
                     } else {
-                        ForEach(items) { row in materialCard(row, threshold) }
+                        LazyVStack(spacing: 12) {
+                            ForEach(items) { row in materialCard(row, threshold) }
+                        }
                     }
                 }
             } else {
@@ -1667,7 +1713,7 @@ struct MainTabs: View {
     }
 
     private func groupedCards<Item: Identifiable, Card: View>(_ items: [Item], @ViewBuilder card: @escaping (Item) -> Card) -> some View {
-        VStack(spacing: 0) {
+        LazyVStack(spacing: 0) {
             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                 card(item)
                 if index < items.count - 1 {
@@ -1686,8 +1732,8 @@ struct MainTabs: View {
             HStack(spacing: 12) {
                 SectionGlyph(symbol: row.received ? "checkmark" : "truck.box", hue: row.received ? .stockOK : .copper)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(row.materialName).font(.headline)
-                    Text(data.supplier(row)).font(.subheadline).foregroundStyle(.secondary)
+                    Text(row.materialName).font(.system(size: 16, weight: .semibold))
+                    Text(data.supplier(row)).font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
                 if row.canReceive {
@@ -1706,10 +1752,10 @@ struct MainTabs: View {
                     purchaseQuantity(row)
                     if row.price != nil { Text(money(row.amount)).bold() }
                 }
-            }.font(.subheadline.monospacedDigit())
+            }.font(.system(size: 15, weight: .semibold).monospacedDigit())
             Text(row.received ? "Принято · \(row.receivedDate.map(WarehouseDate.label) ?? "дата не указана")" :
                     "В пути · \(WarehouseDate.label(row.date))")
-                .font(.caption.weight(.medium)).foregroundStyle(row.received ? Color.stockOK : VectoTheme.warning)
+                .font(.system(size: 13, weight: .medium)).foregroundStyle(row.received ? Color.stockOK : VectoTheme.warning)
         }
         .padding(embedded ? 12 : 0)
         .modifier(EmbeddedCardChrome(embedded: embedded))
@@ -1751,16 +1797,16 @@ struct MainTabs: View {
             HStack(spacing: 12) {
                 SectionGlyph(symbol: "arrow.up.right", hue: row.shipped ? .stockOK : .copper)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(row.productName).font(.headline)
-                    Text(customer(row)).font(.subheadline).foregroundStyle(.secondary)
+                    Text(row.productName).font(.system(size: 16, weight: .semibold))
+                    Text(customer(row)).font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
                 }
             }
             Divider()
             LabeledContent("\(row.quantity.display) \(row.unit ?? "")", value: money(row.price.map { $0 * row.quantity }))
-                .font(.headline.monospacedDigit())
+                .font(.system(size: 15, weight: .semibold).monospacedDigit())
             Text(row.shipped ? "Отгружено · \(row.shippedDate.map(WarehouseDate.label) ?? "дата не указана")" :
                     "К отгрузке · \(WarehouseDate.label(row.date))")
-                .font(.subheadline).foregroundStyle(row.shipped ? Color.stockOK : VectoTheme.warning)
+                .font(.system(size: 13, weight: .medium)).foregroundStyle(row.shipped ? Color.stockOK : VectoTheme.warning)
             if !row.shipped, let products = data.products {
                 if let plan = try? ShipmentPlan(sale: row, products: products) {
                     ActionPill(title: "Отгрузить", icon: "truck.box", filled: true) { shipment = plan }
@@ -2288,7 +2334,7 @@ private struct StaffView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            LazyVStack(alignment: .leading, spacing: 12) {
                 PageHeader(title: "Сотрудники", subtitle: "Роли, доступ и приглашения",
                            actionTitle: "Добавить сотрудника") { creating = true }
                 SearchCapsule(prompt: "Имя или логин", text: $query)
@@ -2308,8 +2354,8 @@ private struct StaffView: View {
                         HStack(spacing: 12) {
                             AvatarMark(name: person.displayName, size: 42)
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(person.displayName).font(.headline)
-                                Text(person.username).font(.caption).foregroundStyle(.secondary)
+                                Text(person.displayName).font(.system(size: 16, weight: .semibold))
+                                Text(person.username).font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
                             }
                             Spacer()
                             StatusBadge(text: person.disabled == true ? "Закрыт" : "Активен",
@@ -2457,7 +2503,7 @@ private struct TillHistory: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            LazyVStack(alignment: .leading, spacing: 14) {
                 PageHeader(title: "История кассы", subtitle: "Чеки выбранного дня")
                 DatePicker("Дата чека", selection: $date, displayedComponents: .date)
                     .environment(\.timeZone, TimeZone(identifier: "Asia/Tashkent") ?? .current)
@@ -2478,7 +2524,7 @@ private struct TillHistory: View {
                             return currency.isEmpty ? sum.display : "\(sum.display) \(currency)"
                         }
                     ) { rows in
-                        VStack(spacing: 0) {
+                        LazyVStack(spacing: 0) {
                             ForEach(Array(rows.enumerated()), id: \.element.id) { index, entry in
                                 receiptRow(entry)
                                 if index < rows.count - 1 {
@@ -2532,19 +2578,19 @@ private struct TillHistory: View {
             HStack(alignment: .center, spacing: 10) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text((entry.isReturn ? "Возврат" : "Чек") + " №" + (entry.number ?? "—"))
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(VectoTheme.ink)
                     Text(entry.date.map(WarehouseDate.label) ?? "Без даты")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(VectoTheme.mute)
                 }
                 Spacer(minLength: 8)
                 Text(entry.total.display)
-                    .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                    .font(.system(size: 15, weight: .semibold).monospacedDigit())
                     .foregroundStyle(VectoTheme.ink)
             }
             .padding(.horizontal, 14)
-            .padding(.vertical, 10)
+            .padding(.vertical, 13)
         }
     }
 }
@@ -2590,12 +2636,13 @@ private struct TillView: View {
         customer = nil
     }
     @State private var version = UUID()
+    @State private var checkoutKey = UUID()
 
     private var item: Material? { stock.first { $0.name == selected } }
     private var receipt: TillReceipt? {
         guard let reduction = Decimal.input(discount.isEmpty ? "0" : discount) else { return nil }
         return try? TillReceipt(lines: lines, method: method, stock: stock, discount: reduction,
-                                cashPart: method == "split" ? Decimal.input(cashPart) : nil)
+                                cashPart: method == "split" ? Decimal.input(cashPart) : nil, opId: checkoutKey)
     }
     private var payable: Bool { ready && !store.stale && shift != nil && !working && !currency.isEmpty }
     private var updatedLines: [TillReceipt.Line]? {
@@ -2883,6 +2930,7 @@ private struct TillView: View {
             guard try LocalLists.till(owner) == saved else { return }
             try LocalLists.saveTill(nil, owner: owner)
             clearCheck()
+            checkoutKey = UUID()
             status = "Проведено · \(receipt.total.display) \(currency)"
             await store.reconcile()
         } catch {
