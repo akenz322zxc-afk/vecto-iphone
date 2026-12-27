@@ -358,22 +358,18 @@ private struct WarehouseDock: View {
     let choose: (SectionTab) -> Void
     let create: () -> Void
     let more: () -> Void
-    @Namespace private var tabSelection
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dynamicTypeSize) private var type
     @GestureState private var touch: CGFloat?
 
     private let dockHeight: CGFloat = 58
-    private var slide: Animation { .spring(response: 0.32, dampingFraction: 0.82) }
+    private var pillFade: Animation { .easeOut(duration: 0.18) }
 
     var body: some View {
-        GlassCluster(spacing: 10) { controls }
+        controls
         .buttonStyle(.plain)
-        .compositingGroup()
         .frame(maxWidth: 540)
         .padding(.horizontal, 16).padding(.vertical, 6)
-        .animation(reduced ? nil : slide, value: selected)
-        .animation(reduced ? nil : slide, value: menuActive)
     }
 
     private var controls: some View {
@@ -450,7 +446,7 @@ private struct WarehouseDock: View {
                         .frame(width: 46, height: 48)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(PressScaleStyle(scale: 0.92))
+                .buttonStyle(DockPressStyle())
                 .accessibilityLabel("Быстрые действия")
 
                 Rectangle()
@@ -467,15 +463,15 @@ private struct WarehouseDock: View {
                     .foregroundStyle(DockInk.active)
                     .frame(width: 46, height: 48)
                     .background {
-                        if menuActive {
-                            selectionPill
-                                .padding(.horizontal, 4)
-                                .padding(.vertical, 5)
-                        }
+                        selectionPill
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 5)
+                            .opacity(menuActive ? 1 : 0)
+                            .animation(reduced ? nil : pillFade, value: menuActive)
                     }
                     .contentShape(Rectangle())
             }
-            .buttonStyle(PressScaleStyle(scale: 0.92))
+            .buttonStyle(DockPressStyle())
             .accessibilityLabel("Меню")
             .accessibilityAddTraits(menuActive ? .isSelected : [])
         }
@@ -489,8 +485,8 @@ private struct WarehouseDock: View {
         return Button { if touch == nil { choose(tab) } } label: {
             VStack(spacing: 2) {
                 Image(systemName: active ? tab.filledIcon : tab.icon)
-                    .font(.system(size: 18, weight: active ? .semibold : .medium))
-                    .frame(height: 20)
+                    .font(.system(size: 18, weight: .medium))
+                    .frame(width: 22, height: 20)
                     .overlay(alignment: .topTrailing) {
                         if count > 0 {
                             Text(count > 99 ? "99+" : String(count))
@@ -504,22 +500,22 @@ private struct WarehouseDock: View {
                                 .offset(x: 11, y: -7)
                         }
                     }
-                if width >= 50 && !type.isAccessibilitySize {
+                if !type.isAccessibilitySize {
                     Text(tab == .production ? "Выпуск" : tab.rawValue)
                         .font(.system(size: 10, weight: .medium))
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
+                        .frame(maxWidth: .infinity)
                 }
             }
             .foregroundStyle(active ? DockInk.active : DockInk.idle)
             .frame(width: width, height: dockHeight)
             .background {
-                if active && touch == nil {
-                    selectionPill
-                        .padding(.horizontal, 3)
-                        .padding(.vertical, 4)
-                        .matchedGeometryEffect(id: "dockTab", in: tabSelection)
-                }
+                selectionPill
+                    .padding(.horizontal, 3)
+                    .padding(.vertical, 4)
+                    .opacity(active && touch == nil ? 1 : 0)
+                    .animation(reduced ? nil : pillFade, value: active)
             }
             .contentShape(Rectangle())
         }
@@ -641,13 +637,8 @@ struct MainTabs: View {
             sections
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
-                .presentationBackground(.ultraThinMaterial)
+                .presentationBackground(VectoTheme.canvas)
                 .presentationCornerRadius(28)
-                .transaction { transaction in
-                    if !UIAccessibility.isReduceMotionEnabled {
-                        transaction.animation = .spring(response: 0.34, dampingFraction: 0.86, blendDuration: 0)
-                    }
-                }
         }
         .sheet(isPresented: $profile) {
             NavigationStack {
@@ -1086,14 +1077,14 @@ struct MainTabs: View {
         } label: {
             menuRowLabel(title, subtitle, icon, badge: badge)
         }
-        .buttonStyle(MenuRowPressStyle())
+        .buttonStyle(.plain)
     }
 
     private func menuLink<Dest: View>(_ title: String, _ subtitle: String, _ icon: String, badge: Int? = nil, @ViewBuilder destination: () -> Dest) -> some View {
         NavigationLink(destination: destination) {
             menuRowLabel(title, subtitle, icon, badge: badge)
         }
-        .buttonStyle(MenuRowPressStyle())
+        .buttonStyle(.plain)
         .simultaneousGesture(TapGesture().onEnded { VectoHaptic.tap() })
     }
 

@@ -221,7 +221,7 @@ struct SolidCardChrome: ViewModifier {
         content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.white, in: shape)
+            .background(Color.white)
             .clipShape(shape)
             .overlay(
                 shape.strokeBorder(VectoTheme.cardLine, lineWidth: 1)
@@ -231,11 +231,10 @@ struct SolidCardChrome: ViewModifier {
     }
 }
 
-struct MenuRowPressStyle: ButtonStyle {
+struct DockPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(configuration.isPressed ? VectoTheme.stone.opacity(0.85) : Color.clear)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .opacity(configuration.isPressed ? 0.55 : 1)
     }
 }
 
