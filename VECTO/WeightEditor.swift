@@ -45,6 +45,7 @@ struct QuickWeightEditor: View {
     @State private var problem = ""
     @State private var chipTick = 0
     @State private var selectAll = true
+    @State private var request = UUID()
 
     init(row: Material, product: Bool, data: Workspace.Snapshot) {
         self.row = row
@@ -208,14 +209,15 @@ struct QuickWeightEditor: View {
         saving = true
         defer { saving = false }
         VectoHaptic.confirm()
+        dismiss()
         do {
-            try await store.correct(change, product: product, key: UUID())
+            try await store.correct(change, product: product, key: request)
             VectoHaptic.success()
-            dismiss()
         } catch let err {
-            if case StockError.changed = err { problem = "Запись изменилась. Откройте форму снова." }
-            else if case StockError.forbidden = err { problem = "Для редактирования нужны права сотрудника." }
-            else { problem = "Сохранение не подтверждено. Проверьте остаток перед повтором." }
+            if case StockError.changed = err { store.alert = SyncPolicy.conflictFallback }
+            else if case StockError.conflict(let message) = err { store.alert = message }
+            else if case StockError.forbidden = err { store.alert = "Для редактирования нужны права сотрудника." }
+            else { store.alert = (err as? LocalizedError)?.errorDescription ?? "Сохранение не подтверждено. Проверьте остаток перед повтором." }
         }
     }
 }

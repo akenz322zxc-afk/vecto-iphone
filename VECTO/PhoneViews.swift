@@ -306,7 +306,8 @@ struct StockEditor: View {
             dismiss()
         } catch {
             stopped = true
-            if case StockError.changed = error { problem = "Запись изменилась. Откройте форму снова." }
+            if case StockError.changed = error { problem = SyncPolicy.conflictFallback }
+            else if case StockError.conflict(let message) = error { problem = message }
             else if case StockError.forbidden = error { problem = "Для редактирования нужны права сотрудника." }
             else { problem = "Сохранение не подтверждено. Проверьте данные перед повтором." }
         }
@@ -574,7 +575,7 @@ private struct InlineStockEditor: View {
     private func save(_ change: StockCorrection) async {
         defer { saving = false }
         do {
-            try await store.correct(change, product: draft.product, key: UUID())
+            try await store.correct(change, product: draft.product, key: request)
             finish(true)
         } catch {
             problem = (error as? StockError)?.errorDescription ?? "Нет подтверждения. Сверьте остаток и цену перед повтором."

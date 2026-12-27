@@ -46,7 +46,7 @@ struct TeamTask: Decodable, Identifiable, Equatable {
     }
 
     func canChange(username: String?, role: String?) -> Bool {
-        role == "admin" || (username != nil && username == author)
+        role == "admin" || (username != nil && (username == author || username == assignee))
     }
 }
 
@@ -263,12 +263,58 @@ struct ReportTable: Decodable {
         let label: String?
         let count: Int?
         let rows: [[String: ReportValue]]
+        let subtotal: Decimal?
+
+        private enum CodingKeys: String, CodingKey { case label, count, rows, subtotal }
+
+        init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            label = try values.decodeIfPresent(String.self, forKey: .label)
+            count = try values.decodeIfPresent(Int.self, forKey: .count)
+            rows = (try? values.decode([[String: ReportValue]].self, forKey: .rows)) ?? []
+            subtotal = Flex.decimalIfPresent(values, .subtotal)
+        }
     }
     let title: String?
     let count: Int?
     let currency: String?
     let columns: [Column]
     let groups: [Group]
+    let subtotal: Decimal?
+
+    private enum CodingKeys: String, CodingKey { case title, count, currency, columns, groups, subtotal }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        title = try values.decodeIfPresent(String.self, forKey: .title)
+        count = try values.decodeIfPresent(Int.self, forKey: .count)
+        currency = try values.decodeIfPresent(String.self, forKey: .currency)
+        columns = (try? values.decode([Column].self, forKey: .columns)) ?? []
+        groups = (try? values.decode([Group].self, forKey: .groups)) ?? []
+        subtotal = Flex.decimalIfPresent(values, .subtotal)
+    }
+}
+
+enum TeamAPI {
+    static let tasks = "team/tasks"
+    static let calendar = "team/calendar"
+    static let plans = "team/plans"
+    static let chat = "team/chat"
+    static let chatPeople = "team/chat/people"
+    static let chatRead = "team/chat/read"
+
+    static func chatQuery(peer: String?, after: Int64?) -> String {
+        var parts: [String] = []
+        if let peer, !peer.isEmpty {
+            parts.append("with=\(peer.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? peer)")
+        }
+        if let after, after > 0 { parts.append("after=\(after)") }
+        return parts.isEmpty ? chat : chat + "?" + parts.joined(separator: "&")
+    }
+
+    static func task(_ id: Int64) -> String { "\(tasks)/\(id)" }
+    static func event(_ id: Int64) -> String { "\(calendar)/\(id)" }
+    static func message(_ id: Int64) -> String { "\(chat)/\(id)" }
 }
 
 enum ReportValue: Decodable, Equatable {
@@ -372,9 +418,11 @@ extension Recipe {
 
 extension TeamMessage {
     var displayName: String { author_name ?? author ?? "Сотрудник" }
-    func mine(username: String?) -> Bool {
-        guard let username, !username.isEmpty else { return false }
-        return author == username
+    func mine(username: String?, name: String? = nil) -> Bool {
+        if author_name == "Вы" || author == "Вы" { return true }
+        if let username, !username.isEmpty, author == username || author_name == username { return true }
+        if let name, !name.isEmpty, author == name || author_name == name { return true }
+        return false
     }
     func canDelete(username: String?, role: String?, peer: String?) -> Bool {
         mine(username: username) || (peer == nil && role == "admin")

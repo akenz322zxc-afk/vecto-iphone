@@ -139,7 +139,8 @@ struct ChatView: View {
     }
 
     private func bubble(_ row: TeamMessage) -> some View {
-        let mine = row.mine(username: store.webSession?.account.username)
+        let mine = row.mine(username: store.webSession?.account.username,
+                            name: store.displayName ?? store.webSession?.account.fullName)
         return HStack(alignment: .bottom, spacing: 8) {
             if mine { Spacer(minLength: 40) }
             if !mine { AvatarMark(name: row.displayName, size: 28) }
@@ -175,7 +176,7 @@ struct ChatView: View {
             .background {
                 UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: mine ? 16 : 4,
                                        bottomTrailingRadius: mine ? 4 : 16, topTrailingRadius: 16)
-                    .fill(mine ? VectoTheme.ink : VectoTheme.stone)
+                    .fill(mine ? Color(red: 0.043, green: 0.043, blue: 0.047) : VectoTheme.stone)
             }
             .frame(maxWidth: 320, alignment: mine ? .trailing : .leading)
             if !mine { Spacer(minLength: 40) }
@@ -539,9 +540,9 @@ private struct TaskSheet: View {
         do {
             let draft = try TaskDraft(title: title, note: note, due: hasDue ? WarehouseDate.key(due) : "", assignee: assignee)
             try await api.saveTask(draft, id: task?.id)
-            await saved()
             dismiss()
-        } catch { problem = "Напишите, что нужно сделать" }
+            await saved()
+        } catch { problem = (error as? LocalizedError)?.errorDescription ?? "Напишите, что нужно сделать" }
     }
 }
 
@@ -875,11 +876,12 @@ private struct EventSheet: View {
         do {
             let draft = try EventDraft(title: title, day: WarehouseDate.key(date), time: time, kind: kind, note: note)
             try await api.saveEvent(draft, id: event?.id)
-            await saved()
             dismiss()
+            await saved()
         } catch {
-            problem = title.trimmingCharacters(in: .whitespaces).isEmpty ? "Назовите событие" :
-                (time.isEmpty ? "Укажите дату" : "Время в виде 09:30")
+            problem = (error as? LocalizedError)?.errorDescription
+                ?? (title.trimmingCharacters(in: .whitespaces).isEmpty ? "Назовите событие" :
+                    (time.isEmpty ? "Укажите дату" : "Время в виде 09:30"))
         }
     }
 }

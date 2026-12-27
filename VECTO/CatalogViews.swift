@@ -413,16 +413,17 @@ private struct RecipeSheet: View {
             let draft = try RecipeDraft(name: name, outputUnit: unit, outputQuantity: output,
                                         ingredients: parts.map { ($0.material, $0.quantity, $0.unit) })
             try await api.saveRecipe(draft, existing: recipe)
-            await store.refresh()
             dismiss()
+            store.refreshSoon()
         } catch {
-            problem = "Проверьте название, выход и состав."
+            problem = (error as? LocalizedError)?.errorDescription ?? "Проверьте название, выход и состав."
         }
     }
 }
 
 struct PartnersBoard: View {
     let data: Workspace.Snapshot
+    @EnvironmentObject private var store: Workspace
     @State private var query = ""
     @State private var creating = false
     @State private var summaryOpen = true
@@ -449,9 +450,16 @@ struct PartnersBoard: View {
                     partnerKpi("Найдено", "\(items.count)")
                 }
             }
-            if data.partners == nil {
+            if let partnersError = data.partnersError {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(partnersError)
+                    Button("Повторить") { Task { await store.refresh() } }
+                        .font(.subheadline.weight(.semibold))
+                }.panel()
+            }
+            if data.partners == nil && data.partnersError == nil {
                 Text("Не удалось загрузить контрагентов. Потяните вниз для обновления.").panel()
-            } else if items.isEmpty {
+            } else if items.isEmpty && data.partners != nil {
                 EmptyGlass(icon: "person.2", title: "Контрагентов нет", text: "Добавьте поставщика или покупателя.")
             } else if (VectoViewMode(rawValue: viewMode) ?? .table) == .table {
                 partnerTable(items)
@@ -477,7 +485,7 @@ struct PartnersBoard: View {
         VectoTable(
             columns: [
                 VectoTableColumn(id: "name", title: "Контрагент", flexible: true),
-                VectoTableColumn(id: "kind", title: "Тип", alignment: .trailing, width: 86),
+                VectoTableColumn(id: "kind", title: "Тип", alignment: .trailing, width: 96),
                 VectoTableColumn(id: "balance", title: "Баланс", alignment: .trailing, width: 92)
             ],
             items: items,
@@ -489,9 +497,9 @@ struct PartnersBoard: View {
             }
         ) { partner, _ in
             HStack(spacing: 8) {
-                TableNameCell(title: partner.name)
-                TableValueCell(text: partnerKind(partner), mono: false, width: 86)
-                TableValueCell(text: partnerBalance(partner), width: 92)
+                TableNameCell(title: partner.name, subtitle: partner.phone)
+                TableValueCell(text: partner.kindLabel, mono: false, width: 96)
+                TableValueCell(text: partner.balanceLabel, width: 92)
             }
         }
     }
@@ -501,14 +509,12 @@ struct PartnersBoard: View {
             AvatarMark(name: partner.name, size: 42)
             VStack(alignment: .leading, spacing: 6) {
                 Text(partner.name).font(.system(size: 16, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 14) {
-                    if data.access.allows("purchases") {
-                        Label("В пути \(String(data.index.inTransit[String(partner.id), default: 0]))", systemImage: "truck.box")
-                    }
-                    if data.sales != nil {
-                        Label("К отгрузке \(String(data.index.toShip[String(partner.id), default: 0]))", systemImage: "arrow.up.right")
-                    }
-                }.font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
+                HStack(spacing: 10) {
+                    Text(partner.kindLabel)
+                    if let phone = partner.phone { Text(phone) }
+                    Text(partner.balanceLabel).monospacedDigit()
+                }
+                .font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
             }
         }.panel()
         .cardSwipe(trailing: [CardSwipeAction("Скопировать", icon: "doc.on.doc", run: {
@@ -583,9 +589,9 @@ private struct PartnerSheet: View {
         defer { working = false }
         do {
             try await api.addPartner(try PartnerDraft(name: name, kind: kind, city: city, address: address, phone: phone))
-            await store.refresh()
             dismiss()
-        } catch { problem = "Введите название контрагента" }
+            store.refreshSoon()
+        } catch { problem = (error as? LocalizedError)?.errorDescription ?? "Введите название контрагента" }
     }
 }
 
@@ -705,6 +711,10 @@ struct ReportsHub: View {
                         let group = table.groups[index]
                         VStack(alignment: .leading, spacing: 8) {
                             if let label = group.label { Text(label).font(.headline) }
+                            if let subtotal = group.subtotal {
+                                LabeledContent("Итого", value: subtotal.display)
+                                    .font(.footnote.weight(.semibold).monospacedDigit())
+                            }
                             ForEach(group.rows.indices, id: \.self) { row in
                                 VStack(alignment: .leading, spacing: 4) {
                                     ForEach(table.columns) { column in
@@ -714,6 +724,11 @@ struct ReportsHub: View {
                                 }.panel()
                             }
                         }
+                    }
+                    if let subtotal = table.subtotal {
+                        LabeledContent("Итого", value: table.currency.map { "\(subtotal.display) \($0)" } ?? subtotal.display)
+                            .font(.subheadline.weight(.semibold).monospacedDigit())
+                            .panel()
                     }
                     if table.groups.isEmpty { Text("За выбранный период строк нет").foregroundStyle(.secondary) }
                 }
@@ -913,9 +928,9 @@ struct WarehouseSettings: View {
         defer { working = false }
         do {
             try await api.saveSettings(try SettingsDraft(companyName: company, currency: currency, threshold: threshold))
-            await store.refresh()
+            store.refreshSoon()
             saved = true
             problem = ""
-        } catch { problem = "Проверьте название, валюту и порог." }
+        } catch { problem = (error as? LocalizedError)?.errorDescription ?? "Проверьте название, валюту и порог." }
     }
 }

@@ -353,6 +353,7 @@ struct CustomerOrders: View {
         guard !working, !store.stale, let api = store.sessionAPI else { return }
         guard rows.contains(change.order) else { message = StockError.changed.localizedDescription; return }
         working = true
+        defer { working = false }
         readID = UUID()
         loading = false
         VectoHaptic.confirm()
@@ -360,14 +361,22 @@ struct CustomerOrders: View {
             let updated = try await api.changeOrder(change.order, action: change.action,
                                                     amount: change.amount, key: change.id)
             accept(updated)
+        } catch let notice as OrderNotice {
+            payment = ""
+            message = notice.error
+            await store.refresh()
         } catch let err {
             payment = ""
-            readError = "Сверьте статус перед повтором."
-            message = err.localizedDescription + "\nСверьте статус перед повтором."
+            if (err as? StockError)?.isConflict == true {
+                message = err.localizedDescription
+                await store.refresh()
+            } else {
+                readError = "Сверьте статус перед повтором."
+                message = err.localizedDescription + "\nСверьте статус перед повтором."
+            }
         }
-        working = false
         await reload()
-        await store.reconcile()
+        store.refreshSoon()
     }
 
     private func reload() async {

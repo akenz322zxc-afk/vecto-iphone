@@ -22,7 +22,7 @@ struct VectoApp: App {
                             .task {
                                 while !Task.isCancelled {
                                     try? await Task.sleep(for: .seconds(45))
-                                    if !Task.isCancelled { await store.reconcile() }
+                                    if !Task.isCancelled { await store.pollIfDisconnected() }
                                 }
                             }
                     } else if store.restoring || (store.busy && store.hasSavedSession && !store.locked) {
@@ -789,24 +789,30 @@ struct MainTabs: View {
         Button(action: action) {
             Label(title, systemImage: icon)
                 .font(.system(size: 14, weight: .medium))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .padding(.horizontal, 12)
                 .frame(height: 38)
         }
         .buttonStyle(.plain)
         .foregroundStyle(VectoTheme.ink)
         .vectoGlass(Capsule(), interactive: true)
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     private func menuPill<Dest: View>(_ title: String, _ icon: String, @ViewBuilder destination: () -> Dest) -> some View {
         NavigationLink(destination: destination) {
             Label(title, systemImage: icon)
                 .font(.system(size: 14, weight: .medium))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .padding(.horizontal, 12)
                 .frame(height: 38)
         }
         .buttonStyle(.plain)
         .foregroundStyle(VectoTheme.ink)
         .vectoGlass(Capsule(), interactive: true)
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     private func menuJumpRow(_ title: String, _ subtitle: String, _ icon: String, badge: Int?, action: @escaping () -> Void) -> some View {
@@ -2630,12 +2636,13 @@ private struct TillView: View {
         customer = nil
     }
     @State private var version = UUID()
+    @State private var checkoutKey = UUID()
 
     private var item: Material? { stock.first { $0.name == selected } }
     private var receipt: TillReceipt? {
         guard let reduction = Decimal.input(discount.isEmpty ? "0" : discount) else { return nil }
         return try? TillReceipt(lines: lines, method: method, stock: stock, discount: reduction,
-                                cashPart: method == "split" ? Decimal.input(cashPart) : nil)
+                                cashPart: method == "split" ? Decimal.input(cashPart) : nil, opId: checkoutKey)
     }
     private var payable: Bool { ready && !store.stale && shift != nil && !working && !currency.isEmpty }
     private var updatedLines: [TillReceipt.Line]? {
@@ -2923,6 +2930,7 @@ private struct TillView: View {
             guard try LocalLists.till(owner) == saved else { return }
             try LocalLists.saveTill(nil, owner: owner)
             clearCheck()
+            checkoutKey = UUID()
             status = "Проведено · \(receipt.total.display) \(currency)"
             await store.reconcile()
         } catch {

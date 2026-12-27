@@ -292,6 +292,7 @@ struct ActionPill: View {
     var icon: String? = nil
     var filled = false
     let action: () -> Void
+    @Environment(\.isEnabled) private var enabled
 
     var body: some View {
         Button {
@@ -307,34 +308,44 @@ struct ActionPill: View {
                     .font(.system(size: 15, weight: .medium))
                     .lineLimit(1)
             }
-            .foregroundStyle(filled ? Color.white : VectoTheme.ink)
+            .foregroundStyle(labelColor)
             .padding(.horizontal, 15)
             .frame(height: 40)
             .background {
-                if filled { Capsule().fill(VectoTheme.ink) }
+                if filled || !enabled {
+                    Capsule().fill(fillColor)
+                }
+            }
+            .overlay {
+                if !enabled {
+                    Capsule().strokeBorder(Color(red: 0.831, green: 0.824, blue: 0.808), lineWidth: 1)
+                }
             }
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .modifier(ActionPillChrome(filled: filled))
-        .modifier(DisabledChrome())
+        .modifier(ActionPillChrome(filled: filled, enabled: enabled))
         .frame(minHeight: 44)
         .fixedSize(horizontal: true, vertical: false)
     }
-}
 
-private struct DisabledChrome: ViewModifier {
-    @Environment(\.isEnabled) private var enabled
-    func body(content: Content) -> some View {
-        content.opacity(enabled ? 1 : 0.38)
+    private var labelColor: Color {
+        if !enabled { return Color(red: 0.443, green: 0.443, blue: 0.478) } // #71717A
+        return filled ? Color.white : VectoTheme.ink
+    }
+
+    private var fillColor: Color {
+        if !enabled { return Color(red: 0.925, green: 0.918, blue: 0.902) } // #ECEAE6
+        return VectoTheme.ink
     }
 }
 
 private struct ActionPillChrome: ViewModifier {
     let filled: Bool
+    var enabled = true
 
     func body(content: Content) -> some View {
-        if filled {
+        if filled || !enabled {
             content
         } else {
             content.vectoGlass(Capsule(), interactive: true)

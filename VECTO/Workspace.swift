@@ -13,6 +13,7 @@ final class Workspace: ObservableObject {
         var production: [Production] { index.production }
         let products: [Material]?
         let partners: [Partner]?
+        let partnersError: String?
         let settings: SettingsSummary?
         let recipes: [Recipe]?
         let supplierPrices: [String: [String: Decimal]]?
@@ -20,11 +21,12 @@ final class Workspace: ObservableObject {
         var sales: [Sale]? { index.sales }
 
         init(access: Access, stock: [Material], purchases: [Purchase], production: [Production],
-             products: [Material]?, partners: [Partner]?, settings: SettingsSummary?, recipes: [Recipe]?, sales: [Sale]?, supplierPrices: [String: [String: Decimal]]? = nil, stockLots: StockLots? = nil) {
+             products: [Material]?, partners: [Partner]?, settings: SettingsSummary?, recipes: [Recipe]?, sales: [Sale]?, supplierPrices: [String: [String: Decimal]]? = nil, stockLots: StockLots? = nil, partnersError: String? = nil) {
             self.access = access
             self.stock = stock
             self.products = products
             self.partners = partners
+            self.partnersError = partnersError
             self.settings = settings
             self.recipes = recipes
             self.supplierPrices = supplierPrices
@@ -35,9 +37,9 @@ final class Workspace: ObservableObject {
         }
 
         nonisolated static func prepare(access: Access, stock: [Material], purchases: [Purchase], production: [Production],
-                                        products: [Material]?, partners: [Partner]?, settings: SettingsSummary?, recipes: [Recipe]?, sales: [Sale]?, supplierPrices: [String: [String: Decimal]]? = nil, stockLots: StockLots? = nil) async -> Snapshot {
+                                        products: [Material]?, partners: [Partner]?, settings: SettingsSummary?, recipes: [Recipe]?, sales: [Sale]?, supplierPrices: [String: [String: Decimal]]? = nil, stockLots: StockLots? = nil, partnersError: String? = nil) async -> Snapshot {
             Snapshot(access: access, stock: stock, purchases: purchases, production: production, products: products,
-                     partners: partners, settings: settings, recipes: recipes, sales: sales, supplierPrices: supplierPrices, stockLots: stockLots)
+                     partners: partners, settings: settings, recipes: recipes, sales: sales, supplierPrices: supplierPrices, stockLots: stockLots, partnersError: partnersError)
         }
         let refreshed = Date()
         var currency: String { settings?.currency ?? "" }
@@ -48,6 +50,12 @@ final class Workspace: ObservableObject {
         func supplier(_ order: Purchase) -> String {
             guard let id = order.counterpartyId?.value, !id.isEmpty, id != "0" else { return "Без поставщика" }
             return index.partnerNames[id] ?? "Поставщик №\(id)"
+        }
+
+        func replacing(stock: [Material]? = nil, products: [Material]? = nil) -> Snapshot {
+            Snapshot(access: access, stock: stock ?? self.stock, purchases: purchases, production: production,
+                     products: products ?? self.products, partners: partners, settings: settings, recipes: recipes,
+                     sales: sales, supplierPrices: supplierPrices, stockLots: stockLots, partnersError: partnersError)
         }
     }
 
@@ -60,6 +68,7 @@ final class Workspace: ObservableObject {
     @Published var alert: String?
     @Published var loginError: String?
     @Published private(set) var stale = false
+    @Published private(set) var live = false
     @Published private(set) var pulse = 0
     @Published private(set) var drafts: [SavedList] = []
     @Published private(set) var draftReadFailed = false
@@ -118,8 +127,21 @@ final class Workspace: ObservableObject {
         let ticket = UUID()
         unreadID = ticket
         let stamp = generation
-        let count = try? await api.unreadGeneral()
-        if ticket == unreadID && stamp == generation && !Task.isCancelled { unread = count }
+        do {
+            let count = try await api.unreadGeneral()
+            if ticket == unreadID && stamp == generation && !Task.isCancelled { unread = count }
+        } catch {
+            if case StockError.expired = error, stamp == generation { handle(error) }
+        }
+    }
+
+    private func tolerate<T>(_ work: () async throws -> T) async throws -> T? {
+        do { return try await work() }
+        catch {
+            if case StockError.expired = error { throw error }
+            if case StockError.credentials = error { throw error }
+            return nil
+        }
     }
 
     func readChat(through id: Int64, peer: String? = nil) async {
@@ -140,7 +162,7 @@ final class Workspace: ObservableObject {
         if chat { needsChat = true } else { needsStock = true }
         guard scheduled == nil else { return }
         scheduled = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(180))
+            try? await Task.sleep(for: .milliseconds(SyncPolicy.sseDebounceMilliseconds))
             guard let self, !Task.isCancelled else { return }
             scheduled = nil
             if needsChat { needsChat = false; chatPulse &+= 1 }
@@ -168,13 +190,15 @@ final class Workspace: ObservableObject {
         while !Task.isCancelled && generation == stamp {
             do {
                 let bytes = try await api.events()
-                defer { bytes.task.cancel() }
+                live = true
+                defer { bytes.task.cancel(); live = false }
                 for try await line in bytes.lines {
                     guard !Task.isCancelled, generation == stamp else { return }
                     guard line.hasPrefix("data:") || line.hasPrefix(": connected") else { continue }
                     schedule(chat: line.contains("\"chat\""))
                 }
             } catch {
+                live = false
                 guard !Task.isCancelled && generation == stamp else { return }
                 if case StockError.expired = error { handle(error); return }
             }
@@ -183,11 +207,30 @@ final class Workspace: ObservableObject {
         }
     }
 
+    func pollIfDisconnected() async {
+        guard !live else { return }
+        await reconcile()
+    }
+
+    func refreshSoon() {
+        schedule(chat: false)
+    }
+
     func reconcile() async {
-        guard !busy, !loading, data != nil, !Task.isCancelled else { return }
+        guard data != nil, !Task.isCancelled else { return }
+        if busy || loading {
+            needsStock = true
+            return
+        }
         let stamp = generation
         loading = true
-        defer { loading = false }
+        defer {
+            loading = false
+            if needsStock {
+                needsStock = false
+                schedule(chat: false)
+            }
+        }
         do {
             try await load()
             if generation == stamp { pulse &+= 1; chatPulse &+= 1 }
@@ -197,6 +240,46 @@ final class Workspace: ObservableObject {
             else if case StockError.forbidden = error { handle(error) }
             else { stale = true }
         }
+    }
+
+    private var flights: Set<String> = []
+    private var writeKeys: [String: UUID] = [:]
+
+    private func claim(_ flight: String) -> Bool {
+        flights.insert(flight).inserted
+    }
+
+    private func release(_ flight: String) {
+        flights.remove(flight)
+    }
+
+    private func stableKey(_ flight: String, fallback: UUID) -> UUID {
+        if let existing = writeKeys[flight] { return existing }
+        writeKeys[flight] = fallback
+        return fallback
+    }
+
+    private func finishWrite(_ flight: String, conflict: Bool, success: Bool) {
+        if success || conflict { writeKeys[flight] = nil }
+    }
+
+    private func conflictText(_ error: Error) -> String? {
+        if case StockError.conflict(let message) = error { return message }
+        if case StockError.changed = error { return SyncPolicy.conflictFallback }
+        return nil
+    }
+
+    private func recoverConflict(_ error: Error, rollback: (() -> Void)? = nil) async -> Bool {
+        guard let message = conflictText(error) else { return false }
+        rollback?()
+        loadID = UUID()
+        do { try await load() }
+        catch {
+            if case StockError.expired = error { handle(error) }
+            else { stale = true }
+        }
+        alert = message
+        return true
     }
 
     private var generation = UUID()
@@ -373,7 +456,7 @@ final class Workspace: ObservableObject {
         let api = WarehouseAPI(token: token)
         let access = try await api.access()
         if draftKey == nil || webAccount == nil {
-            let profile = try? await api.phoneWorkspace()
+            let profile = try await tolerate { try await api.phoneWorkspace() }
             guard stamp == generation, attempt == loadID else { return }
             if draftKey == nil, let key = profile?.draftKey {
                 try LocalLists.adoptSessionDrafts(token, owner: key)
@@ -387,15 +470,26 @@ final class Workspace: ObservableObject {
         async let stock: [Material] = access.allows("materials") ? api.stock() : []
         async let orders: [Purchase] = access.allows("purchases") ? api.purchases() : []
         async let jobs: [Production] = access.allows("production") ? api.production() : []
-        async let settings = try? api.settings()
-        async let products: [Material]? = access.allows("products") ? (try? api.products()) : nil
-        async let partners: [Partner]? = access.allows("counterparties") ? (try? api.partners()) : nil
-        async let recipes: [Recipe]? = access.allows("recipes") ? (try? api.recipes()) : nil
-        async let supplierPrices = access.allows("purchases") ? (try? api.supplierPrices()) : nil
-        async let stockLots = access.allows("materials") ? (try? api.stockLots()) : nil
-        async let sales: [Sale]? = access.allows("sales") ? (try? api.sales()) : nil
+        async let settings = tolerate { try await api.settings() }
+        async let products: [Material]? = access.allows("products") ? tolerate { try await api.products() } : nil
+        async let recipes: [Recipe]? = access.allows("recipes") ? tolerate { try await api.recipes() } : nil
+        async let supplierPrices = access.allows("purchases") ? tolerate { try await api.supplierPrices() } : nil
+        async let stockLots = access.allows("materials") ? tolerate { try await api.stockLots() } : nil
+        async let sales: [Sale]? = access.allows("sales") ? tolerate { try await api.sales() } : nil
+        var partners: [Partner]? = access.allows("counterparties") ? data?.partners : nil
+        var partnersError: String? = nil
+        if access.allows("counterparties") {
+            do {
+                partners = try await api.partners()
+            } catch {
+                if case StockError.expired = error { throw error }
+                if case StockError.credentials = error { throw error }
+                partnersError = (error as? LocalizedError)?.errorDescription ?? "Не удалось загрузить контрагентов."
+                if partners == nil { partners = data?.partners }
+            }
+        }
         let snapshot = try await Snapshot.prepare(access: access, stock: stock, purchases: orders, production: jobs,
-                                          products: products, partners: partners, settings: settings, recipes: recipes, sales: sales, supplierPrices: supplierPrices, stockLots: stockLots)
+                                          products: products, partners: partners, settings: settings, recipes: recipes, sales: sales, supplierPrices: supplierPrices, stockLots: stockLots, partnersError: partnersError)
         guard stamp == generation, attempt == loadID else { return }
         stale = false
         let permissionsChanged = data?.access.sections != snapshot.access.sections || data?.access.hiddenSections != snapshot.access.hiddenSections
@@ -406,40 +500,82 @@ final class Workspace: ObservableObject {
 
     func refresh() async { await reconcile() }
 
+    func applyOptimisticStock(_ payload: StockCorrection, product: Bool) -> Material? {
+        guard let snapshot = data else { return nil }
+        if product {
+            guard var rows = snapshot.products, let index = rows.firstIndex(where: { $0.name == payload.name }) else { return nil }
+            let previous = rows[index]
+            rows[index] = previous.replacing(quantity: payload.change.map { previous.quantity + $0 }, price: payload.price)
+            data = snapshot.replacing(products: rows)
+            return previous
+        }
+        var rows = snapshot.stock
+        guard let index = rows.firstIndex(where: { $0.name == payload.name }) else { return nil }
+        let previous = rows[index]
+        rows[index] = previous.replacing(quantity: payload.change.map { previous.quantity + $0 }, price: payload.basePrice ?? payload.price)
+        data = snapshot.replacing(stock: rows)
+        return previous
+    }
+
+    func rollbackStock(_ previous: Material, product: Bool) {
+        guard let snapshot = data else { return }
+        if product {
+            guard var rows = snapshot.products, let index = rows.firstIndex(where: { $0.name == previous.name }) else { return }
+            rows[index] = previous
+            data = snapshot.replacing(products: rows)
+        } else {
+            var rows = snapshot.stock
+            guard let index = rows.firstIndex(where: { $0.name == previous.name }) else { return }
+            rows[index] = previous
+            data = snapshot.replacing(stock: rows)
+        }
+    }
+
     func correct(_ payload: StockCorrection, product: Bool, key: UUID) async throws {
-        guard !busy, !stale, let api = sessionAPI, let data,
+        let flight = "stock:\(product ? "p" : "m"):\(payload.name)"
+        guard claim(flight) else { throw StockError.unavailable }
+        defer { release(flight) }
+        guard !stale, let api = sessionAPI, let data,
               data.access.allows(product ? "products" : "materials") else { throw StockError.unavailable }
         let stamp = generation
-        loadID = UUID()
-        busy = true
-        defer { busy = false }
+        let previous = applyOptimisticStock(payload, product: product)
+        let operation = stableKey(flight, fallback: key)
         do {
-            try await api.correct(payload, product: product, key: key)
+            try await api.correct(payload, product: product, key: operation)
+            finishWrite(flight, conflict: false, success: true)
         } catch {
-            if generation == stamp {
-                do { try await load() } catch { stale = true }
+            if generation == stamp, let previous { rollbackStock(previous, product: product) }
+            if await recoverConflict(error, rollback: nil) {
+                finishWrite(flight, conflict: true, success: false)
             }
             throw error
         }
         guard generation == stamp else { return }
-        do { try await load() }
-        catch {
-            if generation == stamp {
-                stale = true
-                alert = "Изменение сохранено. Обновите список, когда появится связь."
-            }
-        }
+        refreshSoon()
     }
 
     func setSupplierPrice(material: String, supplier: Int64, price: Decimal, expected: Decimal?, key: UUID) async throws {
+        let flight = "price:\(supplier):\(material)"
+        guard claim(flight) else { throw StockError.unavailable }
+        defer { release(flight) }
         guard !busy, !stale, let api = sessionAPI, data?.access.allows("purchases") == true else { throw StockError.unavailable }
         busy = true
         let stamp = generation
         loadID = UUID()
         defer { busy = false }
         let latest = try await api.supplierPrices()
-        guard generation == stamp, latest[String(supplier)]?[material] == expected else { throw StockError.changed }
-        try await api.setSupplierPrice(material: material, supplier: supplier, price: price, key: key)
+        guard generation == stamp, latest[String(supplier)]?[material] == expected else {
+            _ = await recoverConflict(StockError.changed)
+            throw StockError.changed
+        }
+        let operation = stableKey(flight, fallback: key)
+        do {
+            try await api.setSupplierPrice(material: material, supplier: supplier, price: price, key: operation)
+            finishWrite(flight, conflict: false, success: true)
+        } catch {
+            if await recoverConflict(error) { finishWrite(flight, conflict: true, success: false) }
+            throw error
+        }
         if generation == stamp {
             do { try await load() } catch { stale = true; alert = "Цена сохранена. Обновите список при появлении связи." }
         }
@@ -518,13 +654,14 @@ final class Workspace: ObservableObject {
             }
             try LocalLists.write(rejected, kind: draft.kind, owner: draftKey)
             if rejected != nil { confirmation = (confirmation ?? "") + "\nОтклонённые строки оставлены в черновике." }
-            try await load()
             if generation == stamp { alert = confirmation }
+            refreshSoon()
         } catch {
             guard generation == stamp else { return }
             if case StockError.expired = error { handle(error); return }
             if let confirmation { alert = confirmation + "\nОбновите список вручную."; return }
             if case StockError.forbidden = error { alert = StockError.forbidden.errorDescription; return }
+            if await recoverConflict(error) { return }
             let message = sent ? "Нет подтверждения. Сверьте документы перед новой отправкой." : "Не удалось подготовить документы. Проверьте черновик и связь."
             do { try await load() } catch {
                 if case StockError.expired = error, generation == stamp { handle(error); return }
@@ -538,6 +675,9 @@ final class Workspace: ObservableObject {
             alert = "Сначала обновите данные. Операция не отправлена."
             return
         }
+        let flight = "purchase:\(plan.purchase.id)"
+        guard claim(flight) else { return }
+        defer { release(flight) }
         guard !busy, let token, data?.access.allows("purchases") == true else { return }
         let api = WarehouseAPI(token: token)
         let stamp = generation
@@ -545,16 +685,22 @@ final class Workspace: ObservableObject {
         busy = true
         defer { busy = false }
         var sent = false
+        let operation = stableKey(flight, fallback: plan.operation)
         do {
             let fresh = try await api.purchases()
             guard generation == stamp else { return }
             try plan.check(fresh)
             sent = true
-            try await api.receive(plan)
+            try await api.receive(plan, operation: operation)
+            finishWrite(flight, conflict: false, success: true)
         } catch {
             guard stamp == generation else { return }
             if case StockError.expired = error { handle(error); return }
             if case StockError.forbidden = error { alert = StockError.forbidden.errorDescription; return }
+            if await recoverConflict(error) {
+                finishWrite(flight, conflict: true, success: false)
+                return
+            }
             if !sent {
                 do { try await load() } catch { if stamp == generation { handle(error) }; return }
                 if stamp == generation { alert = "Не удалось сверить закупку. Проверьте список перед приёмкой." }
@@ -582,6 +728,9 @@ final class Workspace: ObservableObject {
             alert = "Сначала обновите данные. Операция не отправлена."
             return
         }
+        let flight = "sale:\(plan.sale.id)"
+        guard claim(flight) else { return }
+        defer { release(flight) }
         guard !busy, let token, let access = data?.access,
               access.allows("sales"), access.allows("products") else { return }
         loadID = UUID()
@@ -590,17 +739,23 @@ final class Workspace: ObservableObject {
         let stamp = generation
         let api = WarehouseAPI(token: token)
         var attempted = false
+        let operation = stableKey(flight, fallback: plan.operation)
         do {
             async let sales = api.sales()
             async let products = api.products()
             try await plan.check(sales, products: products)
             guard generation == stamp else { return }
             attempted = true
-            try await api.ship(plan)
+            try await api.ship(plan, operation: operation)
+            finishWrite(flight, conflict: false, success: true)
         } catch {
             guard generation == stamp else { return }
             if case StockError.expired = error { handle(error); return }
             if case StockError.forbidden = error { alert = StockError.forbidden.errorDescription; return }
+            if await recoverConflict(error) {
+                finishWrite(flight, conflict: true, success: false)
+                return
+            }
         }
         do {
             try await load()
@@ -623,6 +778,9 @@ final class Workspace: ObservableObject {
             alert = "Сначала обновите данные. Операция не отправлена."
             return
         }
+        let flight = "production:\(plan.task.id)"
+        guard claim(flight) else { return }
+        defer { release(flight) }
         guard !busy, let token else { return }
         loadID = UUID()
         busy = true
@@ -630,6 +788,7 @@ final class Workspace: ObservableObject {
         let api = WarehouseAPI(token: token)
         let stamp = generation
         var confirmed = false
+        let operation = stableKey(flight, fallback: plan.operation)
         do {
             // Re-read on approval. Never auto-retry a write after a transport failure.
             let jobs = try await api.production()
@@ -637,7 +796,8 @@ final class Workspace: ObservableObject {
             guard let job = jobs.first(where: { $0.id == plan.task.id }),
                   job.quantity == plan.task.quantity, job.name == plan.task.name, job.unit == plan.task.unit,
                   job.status == "pending", job.ingredients == plan.task.ingredients else { throw StockError.changed }
-            try await api.issue(plan)
+            try await api.issue(plan, operation: operation)
+            finishWrite(flight, conflict: false, success: true)
             confirmed = true
             try await load()
             guard stamp == generation else { return }
@@ -646,6 +806,10 @@ final class Workspace: ObservableObject {
         } catch {
             guard stamp == generation else { return }
             if case StockError.expired = error { handle(error); return }
+            if await recoverConflict(error) {
+                finishWrite(flight, conflict: true, success: false)
+                return
+            }
             let message = confirmed ? "Выпуск сохранён. Не удалось обновить список." :
                 ((error as? StockError)?.errorDescription ?? "Нет подтверждения. Проверьте список перед повтором.")
             do { try await load() } catch { if generation == stamp { handle(error) } }
