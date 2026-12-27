@@ -31,7 +31,7 @@ struct InventorySummary: View {
                             Text("\(total.display) \(data.currency)")
                                 .font(.system(.title2, design: .rounded, weight: .bold)).monospacedDigit()
                                 .minimumScaleFactor(0.78).fixedSize(horizontal: false, vertical: true)
-                            Text(valuation.unpriced > 0 ? "Без цены · \(valuation.unpriced) поз." :
+                            Text(valuation.unpriced > 0 ? "Без цены · \(String(valuation.unpriced)) поз." :
                                  (supplier == nil ? "По средним ценам партий" : "По партиям поставщика"))
                                 .font(.footnote).foregroundStyle(.secondary)
                         } else {
@@ -342,7 +342,7 @@ struct BulkPurchaseEditor: View {
             } else {
                 Section {
                     Button { selecting = true } label: {
-                        Label("Изменить состав · \(lines.count)", systemImage: "checklist")
+                        Label("Изменить состав · \(String(lines.count))", systemImage: "checklist")
                     }
                 }
                 ForEach($lines) { $line in
@@ -421,7 +421,7 @@ struct BulkPurchaseEditor: View {
         let valid = totals.count == lines.count
         return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
-                Text("Выбрано \(lines.count) из \(limit)").font(.caption).foregroundStyle(.secondary)
+                Text("Выбрано \(String(lines.count)) из \(String(limit))").font(.caption).foregroundStyle(.secondary)
                 if !selecting {
                     if valid {
                         let sum = totals.reduce(Decimal.zero, +)

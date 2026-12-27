@@ -109,7 +109,7 @@ struct BulkSaleSheet: View {
 
     @ViewBuilder private var cartSection: some View {
         if !lines.isEmpty {
-            Text("Корзина · \(lines.count)").font(.headline)
+            Text("Корзина · \(String(lines.count))").font(.headline)
             ForEach($lines) { $line in
                 cartLine($line)
             }
