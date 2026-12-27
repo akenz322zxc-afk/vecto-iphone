@@ -497,6 +497,7 @@ private struct InlineStockEditor: View {
     @State private var draft: StockEditDraft
     @FocusState private var focus: StockEditField?
     @State private var saving = false
+    @State private var request = UUID()
     @State private var problem: String?
 
     init(current: Material, product: Bool, currency: String, start: StockEditField, finish: @escaping (Bool) -> Void) {
@@ -576,6 +577,7 @@ private struct InlineStockEditor: View {
         defer { saving = false }
         do {
             try await store.correct(change, product: draft.product, key: request)
+            request = UUID()
             finish(true)
         } catch {
             problem = (error as? StockError)?.errorDescription ?? "Нет подтверждения. Сверьте остаток и цену перед повтором."

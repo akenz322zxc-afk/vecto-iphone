@@ -195,7 +195,7 @@ struct QuickWeightEditor: View {
     private func applyZero() {
         chipTick += 1
         VectoHaptic.tap()
-        var next = QuickWeightDraft(original: live, product: product)
+        let next = QuickWeightDraft(original: live, product: product)
         draft = next.zeroed()
         Task { await save() }
     }
