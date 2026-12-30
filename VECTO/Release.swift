@@ -174,7 +174,7 @@ struct ReleaseSheet: View {
                         }
                     }
                     .padding(16)
-                    .padding(.bottom, 88)
+                    .padding(.bottom, 148)
                 }
                 .vectoKeyboardChrome()
                 .onChange(of: quantityFocused) { _, focused in
@@ -325,6 +325,7 @@ struct ReleaseSheet: View {
         .padding(.horizontal, 16)
         .padding(.top, 10)
         .padding(.bottom, 12)
+        .background(VectoTheme.canvas.opacity(0.96))
         .background(.ultraThinMaterial)
     }
 

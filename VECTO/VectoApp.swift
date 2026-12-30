@@ -675,13 +675,19 @@ struct MainTabs: View {
                           menuActive: menu || !primary.contains(selected),
                           choose: { open($0) },
                           create: { actions = true }, more: { menu = true })
-                .padding(.top, 8)
+                .padding(.top, 10)
+                .padding(.bottom, 4)
+                .frame(maxWidth: .infinity)
                 .background {
-                    LinearGradient(
-                        colors: [Color(.systemBackground).opacity(0), Color(.systemBackground).opacity(0.92)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
+                    VStack(spacing: 0) {
+                        LinearGradient(
+                            colors: [VectoTheme.canvas.opacity(0), VectoTheme.canvas.opacity(0.96)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                        .frame(height: 18)
+                        VectoTheme.canvas.opacity(0.98)
+                    }
                     .ignoresSafeArea(edges: .bottom)
                 }
         }
