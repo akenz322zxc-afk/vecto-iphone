@@ -427,12 +427,13 @@ let partnerRows = try Partner.decodeList(from: Data(#"""
  {"name":"Без кода"},
  {"id":9}]
 """#.utf8))
-precondition(partnerRows.count == 4)
+precondition(partnerRows.count == 5)
 precondition(partnerRows[0].id == 7 && partnerRows[0].name == "Нурли" && partnerRows[0].kindLabel == "Поставщик")
 precondition(partnerRows[0].phone == "+99890" && partnerRows[0].balance == Decimal(string: "1200.50"))
 precondition(partnerRows[1].id == 8 && partnerRows[1].kindLabel == "Покупатель" && partnerRows[1].phone == "90111")
 precondition(partnerRows[2].name == "Контрагент" && partnerRows[2].kindLabel == "Оба")
-precondition(partnerRows[3].id == 9 && partnerRows[3].name == "Контрагент")
+precondition(partnerRows[3].name == "Без кода")
+precondition(partnerRows[4].id == 9 && partnerRows[4].name == "Контрагент")
 let wrappedPartners = try Partner.decodeList(from: Data(#"{"counterparties":[{"id":11,"name":"Склад","kind":"both"}]}"#.utf8))
 precondition(wrappedPartners.map(\.id) == [11])
 let settingsDraft = try SettingsDraft(companyName: "Ширин", currency: "UZS", threshold: "10")
