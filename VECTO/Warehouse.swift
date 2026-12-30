@@ -604,7 +604,7 @@ extension Decimal {
         return f
     }
 
-    private static let quantityFormatter = displayFormatter(min: 0, max: 2)
+    private static let quantityFormatter = displayFormatter(min: 0, max: 3, decimalSeparator: ".")
     private static let moneyCentsFormatter = displayFormatter(min: 2, max: 2, decimalSeparator: ".")
     private static let wholeMoneyFormatter = displayFormatter(min: 0, max: 0, decimalSeparator: ".")
     private static let unitPriceFormatter = displayFormatter(min: 2, max: 2, decimalSeparator: ".")
@@ -621,11 +621,11 @@ extension Decimal {
         return formatter.string(from: value) ?? value.stringValue
     }
 
-    /// Weights, quantities and other non-money figures: at most 2 decimals, trailing zeros trimmed.
+    /// Weights, quantities and other non-money figures: at most 3 decimals, trailing zeros trimmed, dot separator.
     var display: String {
         var value = self
         var rounded = Decimal()
-        NSDecimalRound(&rounded, &value, 2, .plain)
+        NSDecimalRound(&rounded, &value, 3, .plain)
         return rounded.formatted(Self.quantityFormatter)
     }
 
@@ -761,6 +761,23 @@ struct ReleasePlan {
             let used = amount == task.quantity ? total : total * amount / task.quantity
             guard used > 0, row.quantity >= used else { throw StockError.short(name) }
             return Line(need: Need(material: name, required: total, unit: row.unit), available: row.quantity, used: used)
+        }
+    }
+
+    static func previewLines(task: Production, amount: Decimal, materials: [Material]) -> [Line] {
+        guard amount > 0, task.quantity > 0 else { return [] }
+        let stock = Dictionary(grouping: materials, by: \.name)
+        let grouped = Dictionary(grouping: task.ingredients, by: \.material)
+        return grouped.keys.sorted().compactMap { name in
+            guard let items = grouped[name] else { return nil }
+            let total = items.reduce(Decimal.zero) { $0 + $1.quantity }
+            let used = amount == task.quantity ? total : total * amount / task.quantity
+            let row = stock[name]?.count == 1 ? stock[name]?.first : nil
+            return Line(
+                need: Need(material: name, required: total, unit: row?.unit ?? ""),
+                available: row?.quantity ?? 0,
+                used: used
+            )
         }
     }
 

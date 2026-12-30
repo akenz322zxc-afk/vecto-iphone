@@ -29,21 +29,41 @@ enum VectoTheme {
     static let danger = Color(red: 0.882, green: 0.114, blue: 0.282)
     static let ok = Color(red: 0.086, green: 0.639, blue: 0.290)
     static let info = Color(red: 0.169, green: 0.498, blue: 1.0)
-    static let cardRadius: CGFloat = 22
+    static let cardRadius: CGFloat = 20
+    static let controlRadius: CGFloat = 14
     static let hairline: CGFloat = 0.5
+    static let hairlineColor = Color.black.opacity(0.06)
     static let dockClearance: CGFloat = 104
     static let ringTrack = Color(red: 0.922, green: 0.914, blue: 0.902)
+    static let pageInset: CGFloat = 16
+    static let space4: CGFloat = 4
+    static let space8: CGFloat = 8
+    static let space12: CGFloat = 12
+    static let space16: CGFloat = 16
+    static let space24: CGFloat = 24
+}
+
+enum VectoType {
+    static let largeTitle = Font.system(size: 32, weight: .semibold)
+    static let title = Font.system(size: 22, weight: .semibold)
+    static let headline = Font.system(size: 16, weight: .semibold)
+    static let body = Font.system(size: 15, weight: .medium)
+    static let caption = Font.system(size: 12.5, weight: .medium)
 }
 
 enum VectoHaptic {
+    private static let light = UIImpactFeedbackGenerator(style: .light)
+    private static let medium = UIImpactFeedbackGenerator(style: .medium)
+    private static let notice = UINotificationFeedbackGenerator()
+
     static func tap() {
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        light.impactOccurred()
     }
     static func confirm() {
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        medium.impactOccurred()
     }
     static func success() {
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        notice.notificationOccurred(.success)
     }
 }
 
@@ -194,6 +214,7 @@ private struct DataSurface: ViewModifier {
         content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .clipShape(shape)
             .modifier(ControlGlass(shape: shape, interactive: interactive))
             .overlay {
                 if opaque {
@@ -208,7 +229,7 @@ struct EmbeddedCardChrome: ViewModifier {
     let embedded: Bool
     func body(content: Content) -> some View {
         if embedded { content }
-        else { content.padding(15).solidCard() }
+        else { content.panel() }
     }
 }
 
@@ -230,14 +251,20 @@ struct SolidCardChrome: ViewModifier {
     }
 }
 
+struct PressableStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .opacity(configuration.isPressed ? 0.86 : 1)
+            .animation(.snappy(duration: 0.16), value: configuration.isPressed)
+    }
+}
+
 struct DockPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .opacity(configuration.isPressed ? 0.72 : 1)
-            .background {
-                Capsule()
-                    .fill(Color.black.opacity(configuration.isPressed ? 0.06 : 0))
-            }
+            .opacity(configuration.isPressed ? 0.86 : 1)
+            .animation(.snappy(duration: 0.16), value: configuration.isPressed)
     }
 }
 
@@ -292,7 +319,7 @@ struct PageHeader: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .center, spacing: 12) {
                 Text(title)
-                    .font(.system(size: 32, weight: .semibold))
+                    .font(VectoType.largeTitle)
                     .tracking(-0.6)
                     .foregroundStyle(VectoTheme.ink)
                     .lineLimit(1)
@@ -394,7 +421,7 @@ struct ActionPill: View {
             }
             .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(filled || !enabled ? AnyButtonStyle(PressableStyle()) : AnyButtonStyle(PlainButtonStyle()))
         .modifier(ActionPillChrome(filled: filled, enabled: enabled))
         .frame(minHeight: 44)
         .fixedSize(horizontal: true, vertical: false)
@@ -419,9 +446,7 @@ private struct ActionPillChrome: ViewModifier {
         if filled || !enabled {
             content
         } else {
-            content
-                .background(VectoTheme.stone, in: Capsule())
-                .overlay(Capsule().strokeBorder(Color.black.opacity(0.06), lineWidth: 1))
+            content.vectoGlass(Capsule(), interactive: true)
         }
     }
 }
@@ -447,41 +472,72 @@ struct HoneyButton: View {
             .padding(.horizontal, 18)
             .frame(maxWidth: .infinity, minHeight: 48)
             .background(enabled && !busy ? VectoTheme.ink : VectoTheme.disabledFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        }.buttonStyle(.plain).disabled(busy)
+        }.buttonStyle(PressableStyle()).disabled(busy)
     }
 }
 
 struct SegmentedTrack<Value: Hashable>: View {
     let options: [(Value, String)]
     @Binding var value: Value
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var pillIndex = 0
+    @State private var trackWidth: CGFloat = 0
+
+    private var selectedIndex: Int {
+        options.firstIndex(where: { $0.0 == value }) ?? 0
+    }
 
     var body: some View {
-        HStack(spacing: 0) {
-            ForEach(options, id: \.0) { option in
-                Button {
-                    VectoHaptic.tap()
-                    value = option.0
-                } label: {
-                    Text(option.1)
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(value == option.0 ? Color.white : VectoTheme.mute)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                        .frame(maxWidth: .infinity, minHeight: 34)
-                        .background {
-                            if value == option.0 {
-                                Capsule().fill(VectoTheme.ink)
-                            }
+        let count = max(options.count, 1)
+        let inner = max(trackWidth - 6, 0)
+        let slot = inner / CGFloat(count)
+        ZStack(alignment: .leading) {
+            Capsule()
+                .fill(VectoTheme.ink)
+                .frame(width: max(slot, 0), height: 34)
+                .offset(x: CGFloat(pillIndex) * slot)
+                .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: pillIndex)
+            HStack(spacing: 0) {
+                ForEach(Array(options.enumerated()), id: \.offset) { index, option in
+                    Button {
+                        guard pillIndex != index else { return }
+                        pillIndex = index
+                        Task { @MainActor in
+                            value = option.0
                         }
-                        .contentShape(Capsule())
-                }.buttonStyle(.plain)
+                    } label: {
+                        Text(option.1)
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(pillIndex == index ? Color.white : VectoTheme.mute)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                            .frame(maxWidth: .infinity, minHeight: 34)
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
             }
         }
         .padding(3)
         .frame(minHeight: 40)
-        .background(VectoTheme.stone, in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.black.opacity(0.06), lineWidth: 1))
-        .animation(.snappy(duration: 0.24), value: value)
+        .background {
+            GeometryReader { frame in
+                Color.clear
+                    .onAppear { remember(frame.size.width) }
+                    .onChange(of: frame.size.width) { _, width in remember(width) }
+            }
+        }
+        .vectoGlass(Capsule(), interactive: true)
+        .sensoryFeedback(.selection, trigger: pillIndex)
+        .onAppear { pillIndex = selectedIndex }
+        .onChange(of: value) { _, _ in
+            if pillIndex != selectedIndex { pillIndex = selectedIndex }
+        }
+    }
+
+    private func remember(_ width: CGFloat) {
+        guard width.isFinite, width > 0 else { return }
+        if abs(width - trackWidth) > 0.5 { trackWidth = width }
     }
 }
 
@@ -505,8 +561,7 @@ struct FilterChip: View {
                 }
         }
         .buttonStyle(.plain)
-        .background(VectoTheme.stone, in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.black.opacity(0.06), lineWidth: 1))
+        .vectoGlass(Capsule(), interactive: true)
     }
 }
 
@@ -615,8 +670,7 @@ struct SearchCapsule: View {
         }
         .padding(.horizontal, 14)
         .frame(height: 40)
-        .background(VectoTheme.stone, in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.black.opacity(0.06), lineWidth: 1))
+        .vectoGlass(Capsule(), interactive: true)
     }
 }
 
@@ -625,8 +679,7 @@ struct SummaryToggle: View {
 
     var body: some View {
         Button {
-            withAnimation(.snappy(duration: 0.24)) { expanded.toggle() }
-            VectoHaptic.tap()
+            withAnimation(.snappy(duration: 0.22)) { expanded.toggle() }
         } label: {
             HStack {
                 Text(expanded ? "Свернуть сводку" : "Показать сводку")
@@ -637,7 +690,8 @@ struct SummaryToggle: View {
             }
             .foregroundStyle(VectoTheme.ink)
             .frame(minHeight: 44)
-        }.buttonStyle(.plain)
+        }.buttonStyle(PressableStyle())
+        .sensoryFeedback(.selection, trigger: expanded)
     }
 }
 
@@ -673,7 +727,7 @@ struct MenuField<Content: View>: View {
                 )
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableStyle())
         }
     }
 }
@@ -709,7 +763,7 @@ struct ChoiceField: View {
                 )
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableStyle())
         }
     }
 }
@@ -717,9 +771,18 @@ struct ChoiceField: View {
 struct PressScaleStyle: ButtonStyle {
     var scale: CGFloat = 0.97
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? scale : 1)
-            .animation(.snappy(duration: 0.24, extraBounce: 0.04), value: configuration.isPressed)
+        PressableStyle().makeBody(configuration: configuration)
+    }
+}
+
+/// Type-erased button style so filled and glass pills can pick a press treatment.
+struct AnyButtonStyle: ButtonStyle {
+    private let make: (Configuration) -> AnyView
+    init<S: ButtonStyle>(_ style: S) {
+        make = { AnyView(style.makeBody(configuration: $0)) }
+    }
+    func makeBody(configuration: Configuration) -> some View {
+        make(configuration)
     }
 }
 
@@ -758,6 +821,88 @@ struct AvatarMark: View {
     }
 }
 
+struct ListHairline: View {
+    var inset: CGFloat = 14
+    var body: some View {
+        Rectangle()
+            .fill(VectoTheme.hairlineColor)
+            .frame(height: VectoTheme.hairline)
+            .padding(.leading, inset)
+    }
+}
+
+struct ListCard<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0, content: content)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .panel(0)
+    }
+}
+
+struct ListRow<Content: View>: View {
+    var showDivider: Bool
+    var action: (() -> Void)? = nil
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Group {
+                if let action {
+                    Button(action: action) {
+                        content()
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 12)
+                            .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
+                    .buttonStyle(PressableStyle())
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                } else {
+                    content()
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 12)
+                        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                }
+            }
+            if showDivider { ListHairline() }
+        }
+    }
+}
+
+struct StatTile: View {
+    let caption: String
+    let value: String
+    var warn = false
+    var action: (() -> Void)? = nil
+
+    var body: some View {
+        let tile = VStack(alignment: .leading, spacing: 4) {
+            Text(caption)
+                .font(VectoType.caption)
+                .foregroundStyle(VectoTheme.mute)
+                .lineLimit(1)
+            Text(value)
+                .font(.system(size: 16, weight: .semibold).monospacedDigit())
+                .foregroundStyle(warn ? VectoTheme.warning : VectoTheme.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .vectoGlass(RoundedRectangle(cornerRadius: VectoTheme.controlRadius, style: .continuous), interactive: action != nil)
+
+        if let action {
+            Button(action: action) { tile }
+                .buttonStyle(.plain)
+        } else {
+            tile
+        }
+    }
+}
+
 struct LoadingGlass: View {
     var text = "Загружаем…"
     var body: some View {
@@ -766,6 +911,6 @@ struct LoadingGlass: View {
             Text(text).font(.subheadline).foregroundStyle(VectoTheme.mute)
         }
         .frame(maxWidth: .infinity, minHeight: 72)
-        .solidCard(padding: 15)
+        .panel()
     }
 }

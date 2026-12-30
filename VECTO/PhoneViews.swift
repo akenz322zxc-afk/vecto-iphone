@@ -64,7 +64,7 @@ struct InventorySummary: View {
                 Divider().frame(height: 32)
                 Button(action: shortage) { stat("Нет запаса", String(stock.empty), stock.empty > 0 ? .red : .secondary) }
             }
-        }.buttonStyle(.plain).solidCard(padding: 15)
+        }.buttonStyle(.plain).panel()
     }
     private func stockRing(_ ratio: Double) -> some View {
         let percent = Int((ratio * 100).rounded())
@@ -537,7 +537,6 @@ struct StockRegisterCard: View {
             }
         }
         .padding(15)
-        .solidCard()
         .cardSwipe(
             leading: canEdit ? [CardSwipeAction("Остаток", icon: "pencil", run: {
                 VectoHaptic.tap()
@@ -640,7 +639,11 @@ struct StockTable: View {
                 weighing = row
             }
             .frame(width: VectoTableMetrics.stockQty, alignment: .trailing)
-            TableValueCell(text: sum?.moneyDisplay(currency: data.currency) ?? "—", width: VectoTableMetrics.stockSum)
+            TableValueCell(
+                text: (sum == nil || sum == 0) ? "—" : (sum?.moneyDisplay(currency: data.currency) ?? "—"),
+                tone: (sum == nil || sum == 0) ? VectoTheme.muteSoft : VectoTheme.ink,
+                width: VectoTableMetrics.stockSum
+            )
         }
     }
 }

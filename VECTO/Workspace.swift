@@ -88,9 +88,21 @@ final class Workspace: ObservableObject {
 
     var faceIDEnabled: Bool { UserDefaults.standard.bool(forKey: Self.faceIDKey) }
     var hasSavedSession: Bool { SessionKey.read() != nil }
+    private(set) var uiTesting = false
+
+    func installUITestDemo() {
+        uiTesting = true
+        restoring = false
+        locked = false
+        busy = false
+        stale = false
+        live = false
+        displayName = "Демо склад"
+        data = Snapshot.uiTestDemo
+    }
 
     func monitorConnectivity() async {
-        guard token != nil else { return }
+        guard !uiTesting, token != nil else { return }
         let monitor = NWPathMonitor()
         let stream = AsyncStream<Bool>(bufferingPolicy: .bufferingNewest(1)) { continuation in
             monitor.pathUpdateHandler = { path in continuation.yield(path.status == .satisfied) }
@@ -193,7 +205,7 @@ final class Workspace: ObservableObject {
 
     // Coalesce refreshes. An event never acknowledges or replays a write.
     func follow() async {
-        guard let api = sessionAPI else { return }
+        guard !uiTesting, let api = sessionAPI else { return }
         let stamp = generation
         while !Task.isCancelled && generation == stamp {
             do {
@@ -216,7 +228,7 @@ final class Workspace: ObservableObject {
     }
 
     func pollIfDisconnected() async {
-        guard !live else { return }
+        guard !uiTesting, !live else { return }
         await reconcile()
     }
 
@@ -225,7 +237,7 @@ final class Workspace: ObservableObject {
     }
 
     func reconcile() async {
-        guard data != nil, !Task.isCancelled else { return }
+        guard !uiTesting, data != nil, !Task.isCancelled else { return }
         if busy || loading {
             needsStock = true
             return
@@ -483,6 +495,7 @@ final class Workspace: ObservableObject {
     }
 
     func prepareLaunch() async {
+        if uiTesting { return }
         if faceIDEnabled, hasSavedSession {
             locked = true
             restoring = false
@@ -979,6 +992,10 @@ final class Workspace: ObservableObject {
     }
 
     func issue(_ plan: ReleasePlan) async {
+        if uiTesting {
+            alert = "Выпущено \(plan.amount.display) \(plan.task.unit)"
+            return
+        }
         guard !stale else {
             alert = "Сначала обновите данные. Операция не отправлена."
             return

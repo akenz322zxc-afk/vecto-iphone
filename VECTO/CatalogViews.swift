@@ -33,7 +33,7 @@ struct RecipesBoard: View {
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
             if data.recipes == nil {
-                Text("Не удалось загрузить рецепты. Потяните вниз для обновления.").solidCard(padding: 15)
+                Text("Не удалось загрузить рецепты. Потяните вниз для обновления.").panel()
             } else if items.isEmpty {
                 EmptyGlass(icon: "book", title: query.isEmpty ? "Рецептов нет" : "Ничего не найдено",
                            text: "Добавьте первый рецепт: выход и состав сырья.",
@@ -100,7 +100,7 @@ struct RecipesBoard: View {
                 .frame(maxWidth: .infinity, minHeight: 34, alignment: .topLeading)
         }
         .frame(maxWidth: .infinity, minHeight: 132, maxHeight: .infinity, alignment: .topLeading)
-        .solidCard(padding: 15)
+        .panel()
     }
 
     private func recipeCard(_ recipe: Recipe) -> some View {
@@ -158,7 +158,7 @@ struct RecipesBoard: View {
                 }
                 Spacer(minLength: 0)
             }
-        }.solidCard(padding: 15)
+        }.panel()
         .cardSwipe(
             leading: data.access.allows("production")
                 ? [CardSwipeAction("Выпуск", icon: "flask", run: { produce?(recipe) })]
@@ -290,13 +290,12 @@ private struct RecipeDetailSheet: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
                 .frame(minHeight: 46)
-                .background(index.isMultiple(of: 2) ? Color.clear : VectoTheme.stone)
                 if index < recipe.ingredients.count - 1 {
-                    Rectangle().fill(Color(red: 0.937, green: 0.925, blue: 0.906)).frame(height: 1).padding(.horizontal, 16)
+                    ListHairline()
                 }
             }
         }
-        .solidCard()
+        .panel(0)
     }
 }
 
@@ -336,7 +335,7 @@ private struct RecipeSheet: View {
                             }
                             Spacer()
                             Image(systemName: "chevron.right").foregroundStyle(.tertiary)
-                        }.solidCard(padding: 15)
+                        }.panel()
                     }.buttonStyle(.plain)
                     ChainGlassField(title: "Название, если нет в каталоге", text: $name, focus: $focus, equals: .name, submit: .next) { focus = .output }
                     HStack(alignment: .top, spacing: 10) {
@@ -494,13 +493,7 @@ struct PartnersBoard: View {
                     ViewModeToggle(mode: $viewMode)
                 }
             }
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    FilterChip(title: "Все", selected: kindFilter == "all") { kindFilter = "all" }
-                    FilterChip(title: "Покупатели", selected: kindFilter == "buyer") { kindFilter = "buyer" }
-                    FilterChip(title: "Поставщики", selected: kindFilter == "supplier") { kindFilter = "supplier" }
-                }
-            }
+            SegmentedTrack(options: [("all", "Все"), ("buyer", "Покупатели"), ("supplier", "Поставщики")], value: $kindFilter)
             SummaryToggle(expanded: $summaryOpen)
             if summaryOpen {
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
@@ -515,10 +508,10 @@ struct PartnersBoard: View {
                     Text(partnersError)
                     Button("Повторить") { Task { await store.refresh() } }
                         .font(.subheadline.weight(.semibold))
-                }.solidCard(padding: 15)
+                }.panel()
             }
             if data.partners == nil && data.partnersError == nil {
-                Text("Не удалось загрузить контрагентов. Потяните вниз для обновления.").solidCard(padding: 15)
+                Text("Не удалось загрузить контрагентов. Потяните вниз для обновления.").panel()
             } else if items.isEmpty && data.partners != nil {
                 EmptyGlass(icon: "person.2", title: "Контрагентов нет", text: "Добавьте поставщика или покупателя.")
             } else if (VectoViewMode(rawValue: viewMode) ?? .table) == .table {
@@ -543,7 +536,7 @@ struct PartnersBoard: View {
             Text(value).font(.system(size: 22, weight: .semibold).monospacedDigit())
         }
         .frame(maxWidth: .infinity, minHeight: 96, maxHeight: .infinity, alignment: .topLeading)
-        .solidCard(padding: 15)
+        .panel()
     }
 
     private func partnerTable(_ items: [Partner]) -> some View {
@@ -588,7 +581,7 @@ struct PartnersBoard: View {
                 }
                 .font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
             }
-        }.solidCard(padding: 15)
+        }.panel()
         .onTapGesture { editingPartner = partner }
         .cardSwipe(trailing: [
             CardSwipeAction("Изменить", icon: "pencil", run: { editingPartner = partner }),
@@ -714,7 +707,7 @@ struct ReportsHub: View {
                             }
                             Spacer()
                             Image(systemName: "chevron.right").foregroundStyle(.tertiary)
-                        }.solidCard(padding: 15)
+                        }.panel()
                     }.buttonStyle(.plain)
                 }
                 HoneyButton(title: "Поделиться сводкой", icon: "square.and.arrow.up") {
@@ -772,7 +765,7 @@ struct ReportsHub: View {
             }
             .frame(height: 160)
             .chartYAxis { AxisMarks(position: .leading) }
-        }.solidCard(padding: 15)
+        }.panel()
     }
 
     @ViewBuilder private func reportBody(_ item: ReportCatalog.Item) -> some View {
@@ -802,14 +795,14 @@ struct ReportsHub: View {
                                         LabeledContent(column.label, value: group.rows[row][column.id]?.display(columnType: column.type, currency: table.currency) ?? "—")
                                             .font(.subheadline.monospacedDigit())
                                     }
-                                }.solidCard(padding: 15)
+                                }.panel()
                             }
                         }
                     }
                     if let subtotal = table.subtotal {
                         LabeledContent("Итого", value: table.currency.map { subtotal.money($0) } ?? subtotal.moneyDisplay())
                             .font(.subheadline.weight(.semibold).monospacedDigit())
-                            .solidCard(padding: 15)
+                            .panel()
                     }
                     if table.groups.isEmpty { Text("За выбранный период строк нет").foregroundStyle(.secondary) }
                 }
@@ -827,7 +820,7 @@ struct ReportsHub: View {
                     .cornerRadius(5)
             }
             .frame(height: 180)
-            .solidCard(padding: 15)
+            .panel()
         }
     }
 
@@ -923,7 +916,7 @@ struct MovementSummary: View {
                         .monospacedDigit()
                 }
             }
-        }.solidCard(padding: 15)
+        }.panel()
     }
 }
 
@@ -988,7 +981,7 @@ struct WarehouseSettings: View {
                     FaceIDTimeoutPicker(seconds: $faceIDTimeout, enabled: faceID)
                     Text(faceID ? "\(FaceIDLockTimeout.resolved(faceIDTimeout).lockFootnote) Face ID не спрашивается при каждом открытии." : "Сеанс открывается сразу. Face ID можно включить здесь.")
                         .font(.footnote).foregroundStyle(.secondary)
-                }.solidCard(padding: 15)
+                }.panel()
             }.padding(16)
         }
         .vectoKeyboardChrome()

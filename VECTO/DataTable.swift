@@ -18,44 +18,58 @@ enum VectoTableMetrics {
 struct ViewModeToggle: View {
     @Binding var mode: String
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Namespace private var selection
+    @State private var pillIndex = 0
 
-    var body: some View {
-        HStack(spacing: 0) {
-            modeButton(.table, icon: "tablecells", label: "Таблица")
-            modeButton(.cards, icon: "rectangle.grid.1x2", label: "Карточки")
-        }
-        .padding(3)
-        .background(VectoTheme.stone, in: Capsule())
-        .overlay(Capsule().strokeBorder(VectoTheme.lineStrong, lineWidth: 1))
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Вид списка")
+    private let halfWidth: CGFloat = 38
+    private let pillHeight: CGFloat = 30
+
+    private var currentIndex: Int {
+        (VectoViewMode(rawValue: mode) ?? .table) == .cards ? 1 : 0
     }
 
-    private func modeButton(_ value: VectoViewMode, icon: String, label: String) -> some View {
-        let selected = (VectoViewMode(rawValue: mode) ?? .table) == value
-        return Button {
-            VectoHaptic.tap()
-            withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.85)) {
+    var body: some View {
+        ZStack(alignment: .leading) {
+            Capsule()
+                .fill(VectoTheme.ink)
+                .frame(width: halfWidth, height: pillHeight)
+                .offset(x: CGFloat(pillIndex) * halfWidth)
+                .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: pillIndex)
+            HStack(spacing: 0) {
+                modeButton(.table, icon: "tablecells", label: "Таблица", index: 0)
+                modeButton(.cards, icon: "rectangle.grid.1x2", label: "Карточки", index: 1)
+            }
+        }
+        .padding(3)
+        .frame(width: halfWidth * 2 + 6, height: pillHeight + 6)
+        .vectoGlass(Capsule(), interactive: true)
+        .sensoryFeedback(.selection, trigger: pillIndex)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Вид списка")
+        .accessibilityIdentifier("view.mode")
+        .onAppear { pillIndex = currentIndex }
+        .onChange(of: mode) { _, _ in
+            if pillIndex != currentIndex { pillIndex = currentIndex }
+        }
+    }
+
+    private func modeButton(_ value: VectoViewMode, icon: String, label: String, index: Int) -> some View {
+        Button {
+            guard pillIndex != index else { return }
+            pillIndex = index
+            Task { @MainActor in
                 mode = value.rawValue
             }
         } label: {
             Image(systemName: icon)
                 .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(selected ? Color.white : VectoTheme.toggleIdle)
-                .frame(width: 38, height: 30)
-                .background {
-                    if selected {
-                        Capsule()
-                            .fill(VectoTheme.ink)
-                            .matchedGeometryEffect(id: "viewModeSelection", in: selection)
-                    }
-                }
+                .foregroundStyle(pillIndex == index ? Color.white : VectoTheme.toggleIdle)
+                .frame(width: halfWidth, height: pillHeight)
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier(value == .table ? "view.mode.table" : "view.mode.cards")
+        .accessibilityAddTraits(pillIndex == index ? .isSelected : [])
     }
 }
 
@@ -106,7 +120,7 @@ struct VectoTable<Item: Identifiable, RowContent: View>: View {
                 Text(column.title)
                     .font(.system(size: 12, weight: .semibold, design: .monospaced))
                     .textCase(.uppercase)
-                    .tracking(0.5)
+                    .tracking(0.1)
                     .foregroundStyle(VectoTheme.mute)
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
@@ -117,36 +131,52 @@ struct VectoTable<Item: Identifiable, RowContent: View>: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .overlay(alignment: .bottom) {
-            Rectangle().fill(VectoTheme.line).frame(height: 0.5)
+            ListHairline(inset: 0)
         }
     }
 
     @ViewBuilder private func tableRow(_ item: Item, index: Int) -> some View {
-        let content = row(item, index)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 13)
-            .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-            .background(index.isMultiple(of: 2) ? Color.white : VectoTheme.stone.opacity(0.72))
-            .contentShape(Rectangle())
         VStack(spacing: 0) {
-            content
-            .onTapGesture { onSelect?(item) }
+            Button {
+                onSelect?(item)
+            } label: {
+                row(item, index)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 13)
+                    .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                    .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+            .buttonStyle(TableRowPressStyle())
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
             .cardSwipe(
                 leading: leadingSwipe?(item) ?? [],
                 trailing: trailingSwipe?(item) ?? []
             )
             if index < items.count - 1 {
-                Rectangle().fill(VectoTheme.line).frame(height: 0.5)
-                    .padding(.leading, 14)
+                ListHairline()
             }
         }
+    }
+}
+
+private struct TableRowPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Color.black.opacity(configuration.isPressed ? 0.05 : 0))
+            }
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .opacity(configuration.isPressed ? 0.86 : 1)
+            .animation(.snappy(duration: 0.16), value: configuration.isPressed)
     }
 }
 
 private struct TableChrome: ViewModifier {
     let enabled: Bool
     func body(content: Content) -> some View {
-        if enabled { content.solidCard() }
+        if enabled { content.panel(0) }
         else { content }
     }
 }
@@ -157,10 +187,10 @@ struct TableNameCell: View {
     var tone: Color? = nil
 
     var body: some View {
-        HStack(alignment: .top, spacing: 8) {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
             if let tone {
                 Circle().fill(tone).frame(width: 6, height: 6)
-                    .padding(.top, 6)
+                    .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
             }
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
@@ -208,10 +238,11 @@ struct DateGroupInfo: Identifiable, Hashable {
     let total: String?
     let pending: Bool
 
-    var subtitle: String {
-        let base = "\(count) поз."
-        if pendingCount > 0 { return "\(base) · \(pendingCount) в работе" }
-        return base
+    var subtitle: String { "\(count) поз." }
+
+    var statusTitle: String {
+        if pendingCount > 0 { return "\(pendingCount) в работе" }
+        return "Готово"
     }
 }
 
@@ -231,8 +262,7 @@ struct DateExpandToggle: View {
                 .frame(height: 36)
         }
         .buttonStyle(.plain)
-        .background(VectoTheme.stone, in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.black.opacity(0.06), lineWidth: 1))
+        .vectoGlass(Capsule(), interactive: true)
         .frame(minHeight: 44)
     }
 }
@@ -247,22 +277,16 @@ struct DateGroupSection<Content: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             header
             if expanded {
-                Rectangle().fill(VectoTheme.line).frame(height: 0.5)
+                ListHairline(inset: 0)
                 content()
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
-        .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(Color.black.opacity(0.06), lineWidth: 1)
-        )
+        .panel(0)
     }
 
     private var header: some View {
         Button {
-            VectoHaptic.tap()
             toggle()
         } label: {
             HStack(alignment: .center, spacing: 10) {
@@ -274,20 +298,13 @@ struct DateGroupSection<Content: View>: View {
                         Text(info.subtitle)
                             .font(.system(size: 13, weight: .medium).monospacedDigit())
                             .foregroundStyle(VectoTheme.muteInk)
-                        if info.pending {
-                            Text("В работе")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(VectoTheme.warning)
-                                .padding(.horizontal, 8)
-                                .frame(height: 22)
-                                .background(VectoTheme.warning.opacity(0.12), in: Capsule())
-                                .accessibilityLabel("Есть открытые позиции")
-                        } else {
-                            Image(systemName: "checkmark.circle.fill")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(VectoTheme.ok)
-                                .accessibilityLabel("Все позиции завершены")
-                        }
+                        Text(info.statusTitle)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(info.pending ? VectoTheme.warning : VectoTheme.ok)
+                            .padding(.horizontal, 8)
+                            .frame(height: 22)
+                            .background((info.pending ? VectoTheme.warning : VectoTheme.ok).opacity(0.12), in: Capsule())
+                            .accessibilityLabel(info.pending ? "Есть открытые позиции" : "Все позиции завершены")
                     }
                 }
                 Spacer(minLength: 8)
@@ -304,13 +321,14 @@ struct DateGroupSection<Content: View>: View {
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(VectoTheme.muteInk)
                     .rotationEffect(.degrees(expanded ? 0 : -90))
-                    .animation(.snappy(duration: 0.24), value: expanded)
+                    .animation(.snappy(duration: 0.22), value: expanded)
             }
             .padding(.horizontal, 14)
             .frame(minHeight: 58)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableStyle())
+        .sensoryFeedback(.selection, trigger: expanded)
         .accessibilityLabel("\(info.title), \(info.subtitle)")
         .accessibilityValue(expanded ? "Развёрнуто" : "Свёрнуто")
     }
@@ -338,7 +356,7 @@ struct DateGroupedBoard<Item: Identifiable, Rows: View>: View {
             HStack {
                 Spacer(minLength: 0)
                 DateExpandToggle(expandedAll: !keys.isEmpty && keys.allSatisfy { expanded.contains($0) }) {
-                    withAnimation(.spring(duration: 0.28, bounce: 0.08)) {
+                    withAnimation(.snappy(duration: 0.22)) {
                         if keys.allSatisfy({ expanded.contains($0) }) {
                             expanded = []
                         } else {
@@ -359,7 +377,7 @@ struct DateGroupedBoard<Item: Identifiable, Rows: View>: View {
                     ),
                     expanded: expanded.contains(group.key),
                     toggle: {
-                        withAnimation(.spring(duration: 0.28, bounce: 0.08)) {
+                        withAnimation(.snappy(duration: 0.22)) {
                             if expanded.contains(group.key) { expanded.remove(group.key) }
                             else { expanded.insert(group.key) }
                         }
