@@ -322,18 +322,18 @@ struct ReleaseSheet: View {
             .disabled(!canSave)
             .accessibilityIdentifier("release.save")
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 14)
         .padding(.top, 12)
         .padding(.bottom, 12)
         .frame(maxWidth: .infinity)
         .background {
-            Rectangle()
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
                 .fill(.ultraThinMaterial)
-                .overlay(alignment: .top) {
-                    Rectangle().fill(Color.white.opacity(0.55)).frame(height: 0.5)
-                }
         }
-        .vectoGlass(Rectangle(), interactive: false)
+        .vectoGlass(RoundedRectangle(cornerRadius: 24, style: .continuous), interactive: false)
+        .padding(.horizontal, 12)
+        .padding(.top, 8)
+        .padding(.bottom, 8)
     }
 
     private func resultRow(_ title: String, _ value: String) -> some View {
