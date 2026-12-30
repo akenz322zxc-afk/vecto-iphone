@@ -828,6 +828,7 @@ final class Workspace: ObservableObject {
     }
 
     func receive(_ plan: ReceivingPlan) async {
+        CrashReporter.shared.breadcrumb("save.receive")
         guard !stale else {
             alert = "Сначала обновите данные. Операция не отправлена."
             return
@@ -881,6 +882,7 @@ final class Workspace: ObservableObject {
     }
 
     func ship(_ plan: ShipmentPlan) async {
+        CrashReporter.shared.breadcrumb("save.ship")
         guard !stale else {
             alert = "Сначала обновите данные. Операция не отправлена."
             return
@@ -992,6 +994,7 @@ final class Workspace: ObservableObject {
     }
 
     func issue(_ plan: ReleasePlan) async {
+        CrashReporter.shared.breadcrumb("save.issue")
         if uiTesting {
             alert = "Выпущено \(plan.amount.display) \(plan.task.unit)"
             return

@@ -9,10 +9,23 @@ final class MenuCrashTests: XCTestCase {
         app.launchArguments = ["-uiTestDemo"]
         app.launch()
         XCTAssertTrue(app.buttons["dock.menu"].waitForExistence(timeout: 12), "Dock menu button did not appear")
+        assertMenuSheetLayoutIsSmall()
+    }
+
+    func testMenuSheetMemoryLayoutStaysSmall() throws {
+        assertMenuSheetLayoutIsSmall()
+        openMenu()
+        XCTAssertTrue(app.navigationBars["Меню"].exists)
+        closeMenu()
     }
 
     func testMenuOpensWithoutCrashAndDockStaysStable() throws {
         attachScreenshot("01-overview-dock")
+        if app.scrollViews.firstMatch.exists {
+            app.scrollViews.firstMatch.swipeUp()
+            attachScreenshot("01b-overview-dock-glass")
+            app.scrollViews.firstMatch.swipeDown()
+        }
 
         for cycle in 1...3 {
             openMenu()
@@ -103,8 +116,17 @@ final class MenuCrashTests: XCTestCase {
 
     func testScreenshotTour() throws {
         attachScreenshot("tour-01-overview")
+        if app.scrollViews.firstMatch.exists {
+            app.scrollViews.firstMatch.swipeUp()
+            attachScreenshot("tour-01b-overview-scrolled-glass")
+            app.scrollViews.firstMatch.swipeDown()
+        }
         tapDock("Склад")
         attachScreenshot("tour-02-warehouse-table")
+        if app.scrollViews.firstMatch.exists {
+            app.scrollViews.firstMatch.swipeUp()
+            attachScreenshot("tour-02b-warehouse-under-dock")
+        }
         switchToCardsIfNeeded()
         attachScreenshot("tour-03-warehouse-cards")
         tapDock("Закупки")
@@ -208,6 +230,27 @@ final class MenuCrashTests: XCTestCase {
         XCTAssertEqual(before.origin.x, after.origin.x, accuracy: 0.5, "\(page): pill x jumped after scroll")
         XCTAssertEqual(before.origin.y, after.origin.y, accuracy: 0.5, "\(page): pill y jumped after scroll")
         XCTAssertEqual(before.size.width, after.size.width, accuracy: 0.5, "\(page): pill width changed after scroll")
+    }
+
+    private func assertMenuSheetLayoutIsSmall() {
+        let probe = app.staticTexts["view.sizes"]
+        XCTAssertTrue(probe.waitForExistence(timeout: 6), "View size probe missing")
+        let report = probe.label
+        XCTAssertFalse(report.isEmpty, "View size probe was empty")
+        print("VIEW_SIZE_PROBE \(report)")
+        guard let range = report.range(of: "MenuSheet ") else {
+            XCTFail("MenuSheet size missing from \(report)")
+            return
+        }
+        let tail = report[range.upperBound...]
+        let digits = tail.prefix { $0.isNumber }
+        let size = Int(digits) ?? .max
+        XCTAssertLessThan(size, 512, "MenuSheet MemoryLayout \(size) exceeds 512 bytes. \(report)")
+        if let bodyRange = report.range(of: "MenuSheet.body ") {
+            let bodyTail = report[bodyRange.upperBound...]
+            let bodySize = Int(bodyTail.prefix { $0.isNumber }) ?? .max
+            XCTAssertLessThan(bodySize, 512, "MenuSheet.body MemoryLayout \(bodySize) exceeds 512 bytes. \(report)")
+        }
     }
 
     private func attachScreenshot(_ name: String) {

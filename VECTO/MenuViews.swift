@@ -1,0 +1,542 @@
+import SwiftUI
+
+/// Tiny sheet host. Stored properties stay small: a binding, a flag, and a tab callback.
+struct MenuPresenter: View {
+    @Binding var presented: Bool
+    var safeCover: Bool
+    var onOpenTab: (SectionTab) -> Void
+
+    var body: some View {
+        Color.clear
+            .frame(width: 0, height: 0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .sheet(isPresented: sheetPresented) {
+                MenuSheet(presented: $presented, onOpenTab: onOpenTab)
+                    .presentationDetents([.large])
+                    .presentationDragIndicator(.visible)
+                    .presentationBackground(.ultraThinMaterial)
+                    .presentationCornerRadius(28)
+            }
+            .fullScreenCover(isPresented: coverPresented) {
+                MenuSheet(presented: $presented, onOpenTab: onOpenTab)
+            }
+    }
+
+    private var sheetPresented: Binding<Bool> {
+        Binding(
+            get: { presented && !safeCover },
+            set: { next in
+                if !next, presented { CrashReporter.shared.breadcrumb("menu.close") }
+                presented = next
+            }
+        )
+    }
+
+    private var coverPresented: Binding<Bool> {
+        Binding(
+            get: { presented && safeCover },
+            set: { next in
+                if !next, presented { CrashReporter.shared.breadcrumb("menu.close") }
+                presented = next
+            }
+        )
+    }
+}
+
+/// Sheet root. No warehouse snapshot is stored here.
+struct MenuSheet: View {
+    @Binding var presented: Bool
+    var onOpenTab: (SectionTab) -> Void
+
+    var body: some View {
+        AnyView(
+            MenuSheetChrome(presented: $presented, onOpenTab: onOpenTab)
+        )
+    }
+}
+
+private struct MenuSheetChrome: View {
+    @Binding var presented: Bool
+    var onOpenTab: (SectionTab) -> Void
+
+    var body: some View {
+        NavigationStack {
+            MenuScrollBody(presented: $presented, onOpenTab: onOpenTab)
+                .navigationTitle("Меню")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Готово") {
+                            CrashReporter.shared.breadcrumb("menu.close")
+                            presented = false
+                        }
+                    }
+                }
+                .enableInteractivePop()
+        }
+        .environment(\.locale, Locale(identifier: "ru_RU"))
+    }
+}
+
+private struct MenuScrollBody: View {
+    @Binding var presented: Bool
+    var onOpenTab: (SectionTab) -> Void
+    @EnvironmentObject private var store: Workspace
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                MenuHeader()
+                MenuQuickActions(onOpenTab: openTab)
+                MenuOperationsSection(onOpenTab: openTab)
+                MenuCatalogSection(onOpenTab: openTab)
+                MenuTeamSection(onOpenTab: openTab)
+                MenuManageSection()
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 28)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .background(Color(.systemBackground))
+    }
+
+    private func openTab(_ tab: SectionTab) {
+        presented = false
+        onOpenTab(tab)
+    }
+}
+
+struct MenuHeader: View {
+    @EnvironmentObject private var store: Workspace
+
+    var body: some View {
+        let data = store.data
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(companyName(data))
+                    .font(.system(size: 22, weight: .semibold))
+                    .tracking(-0.4)
+                    .foregroundStyle(VectoTheme.ink)
+                    .lineLimit(2)
+                HStack(spacing: 8) {
+                    Text(roleName(data?.access.role))
+                        .font(.system(size: 13, weight: .medium))
+                        .padding(.horizontal, 10)
+                        .frame(height: 26)
+                        .background(VectoTheme.stone, in: Capsule())
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(store.stale ? VectoTheme.warning : VectoTheme.ok)
+                            .frame(width: 7, height: 7)
+                        Text(store.stale ? "Нет связи" : "На связи")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(VectoTheme.mute)
+                    }
+                }
+            }
+            Spacer(minLength: 8)
+        }
+    }
+
+    private func companyName(_ data: Workspace.Snapshot?) -> String {
+        let name = data?.settings?.companyName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return name.isEmpty ? "VECTO" : name
+    }
+}
+
+struct MenuQuickActions: View {
+    var onOpenTab: (SectionTab) -> Void
+    @EnvironmentObject private var store: Workspace
+
+    var body: some View {
+        let data = store.data
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+            if canTill(data) {
+                MenuQuickLink(title: "Касса", icon: "creditcard") { AnyView(TillView(currency: data?.currency ?? "")) }
+            }
+            if data?.access.allows("sales") == true {
+                MenuQuickLink(title: "Заказы", icon: "doc.text") { AnyView(CustomerOrders(data: data ?? fallbackSnapshot)) }
+            }
+            if data?.access.allows("materials") == true {
+                MenuQuickJump(title: "Склад", icon: "building.2") { onOpenTab(.materials) }
+            }
+            if data?.access.hiddenSections?.contains("tasks") != true {
+                MenuQuickLink(title: "Задачи", icon: "checklist") { AnyView(TasksView()) }
+            }
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+private struct MenuQuickLink: View {
+    let title: String
+    let icon: String
+    let destination: () -> AnyView
+
+    var body: some View {
+        NavigationLink(destination: destination()) {
+            Label(title, systemImage: icon)
+                .font(.system(size: 14, weight: .medium))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .padding(.horizontal, 12)
+                .frame(maxWidth: .infinity)
+                .frame(height: 38)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(VectoTheme.ink)
+        .modifier(MenuChipChrome())
+    }
+}
+
+private struct MenuQuickJump: View {
+    let title: String
+    let icon: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .font(.system(size: 14, weight: .medium))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .padding(.horizontal, 12)
+                .frame(maxWidth: .infinity)
+                .frame(height: 38)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(VectoTheme.ink)
+        .modifier(MenuChipChrome())
+    }
+}
+
+private struct MenuChipChrome: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .background(.regularMaterial, in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.black.opacity(0.06), lineWidth: 0.5).allowsHitTesting(false))
+            .frame(maxWidth: .infinity)
+    }
+}
+
+struct MenuSectionCard<Content: View>: View {
+    let title: String
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.system(size: 12.5, weight: .semibold))
+                .textCase(.uppercase)
+                .tracking(0.7)
+                .foregroundStyle(VectoTheme.mute)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(spacing: 0) { content() }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .modifier(MenuCardChrome())
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct MenuCardChrome: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .strokeBorder(Color.black.opacity(0.06), lineWidth: 0.5)
+                    .allowsHitTesting(false)
+            )
+    }
+}
+
+struct MenuOperationsSection: View {
+    var onOpenTab: (SectionTab) -> Void
+    @EnvironmentObject private var store: Workspace
+
+    var body: some View {
+        let data = store.data
+        MenuSectionCard(title: "Операции") {
+            if canTill(data) {
+                MenuLinkRow(title: "Касса", subtitle: "Смена, чеки и оплата", icon: "creditcard") {
+                    AnyView(TillView(currency: data?.currency ?? ""))
+                }
+            }
+            if data?.access.allows("sales") == true {
+                MenuLinkRow(title: "Заказы", subtitle: "Счета, отгрузка и оплата", icon: "doc.text") {
+                    AnyView(CustomerOrders(data: data ?? fallbackSnapshot))
+                }
+            }
+            if data?.access.allows("sales") == true {
+                MenuJumpRow(title: "Продажи", subtitle: "Отгрузки готовой продукции", icon: "chart.line.uptrend.xyaxis", badge: data?.attention.shipments) {
+                    onOpenTab(.sales)
+                }
+            }
+            if data?.access.allows("purchases") == true {
+                MenuJumpRow(title: "Закупки", subtitle: "Поставки в пути и приёмка", icon: "truck.box", badge: data?.waiting.count) {
+                    onOpenTab(.purchases)
+                }
+            }
+            if data?.access.allows("production") == true {
+                MenuJumpRow(title: "Производство", subtitle: "План выпуска и задания", icon: "flask", badge: data?.pending.count) {
+                    onOpenTab(.production)
+                }
+            }
+            MenuLinkRow(title: "Движение", subtitle: "Приёмка, отгрузка и выпуск", icon: "arrow.left.arrow.right") {
+                AnyView(MovementView(data: data ?? fallbackSnapshot))
+            }
+        }
+    }
+}
+
+struct MenuCatalogSection: View {
+    var onOpenTab: (SectionTab) -> Void
+    @EnvironmentObject private var store: Workspace
+
+    var body: some View {
+        let data = store.data
+        MenuSectionCard(title: "Склад и каталог") {
+            if data?.access.allows("materials") == true {
+                MenuJumpRow(title: "Склад", subtitle: "Сырьё, остатки и стоимость", icon: "building.2", badge: data?.attention.shortages) {
+                    onOpenTab(.materials)
+                }
+            }
+            if data?.access.allows("products") == true {
+                MenuJumpRow(title: "Продукция", subtitle: "Готовые изделия и цены", icon: "shippingbox", badge: data?.products?.count) {
+                    onOpenTab(.products)
+                }
+            }
+            if data?.access.allows("recipes") == true {
+                MenuJumpRow(title: "Рецепты", subtitle: "Состав и выход изделий", icon: "book", badge: data?.recipes?.count) {
+                    onOpenTab(.recipes)
+                }
+            }
+            if data?.access.allows("counterparties") == true {
+                MenuJumpRow(title: "Контрагенты", subtitle: "Поставщики и покупатели", icon: "person.2", badge: data?.partners?.count) {
+                    onOpenTab(.partners)
+                }
+            }
+        }
+    }
+}
+
+struct MenuTeamSection: View {
+    var onOpenTab: (SectionTab) -> Void
+    @EnvironmentObject private var store: Workspace
+
+    var body: some View {
+        let data = store.data
+        MenuSectionCard(title: "Команда") {
+            if data?.access.hiddenSections?.contains("chat") != true {
+                MenuLinkRow(title: "Чат", subtitle: "Сообщения команды", icon: "bubble.left.and.bubble.right", badge: store.unread) {
+                    AnyView(ChatView())
+                }
+            }
+            if data?.access.hiddenSections?.contains("tasks") != true {
+                MenuLinkRow(title: "Задачи", subtitle: "Поручения и сроки", icon: "checklist") {
+                    AnyView(TasksView())
+                }
+            }
+            if data?.access.hiddenSections?.contains("calendar") != true {
+                MenuLinkRow(title: "Календарь", subtitle: "Поставки, выпуск и напоминания", icon: "calendar") {
+                    AnyView(CalendarBoard { tab in onOpenTab(tab) })
+                }
+            }
+            if data?.access.role == "admin" {
+                MenuLinkRow(title: "Сотрудники", subtitle: "Роли и доступ", icon: "person.crop.rectangle.stack") {
+                    AnyView(StaffView())
+                }
+            }
+        }
+    }
+}
+
+struct MenuManageSection: View {
+    @EnvironmentObject private var store: Workspace
+
+    var body: some View {
+        let data = store.data
+        MenuSectionCard(title: "Аналитика и управление") {
+            if data?.access.allows("reports") == true {
+                MenuLinkRow(title: "Отчёты", subtitle: "Остатки, продажи и прибыль", icon: "chart.bar") {
+                    AnyView(ReportsHub(data: data ?? fallbackSnapshot))
+                }
+            }
+            if canTill(data) {
+                MenuLinkRow(title: "История кассы", subtitle: "Чеки выбранного дня", icon: "receipt") {
+                    AnyView(TillHistory(currency: data?.currency ?? ""))
+                }
+            }
+            MenuLinkRow(title: "Настройки склада", subtitle: "Компания, валюта и порог", icon: "slider.horizontal.3") {
+                AnyView(WarehouseSettings(data: data ?? fallbackSnapshot))
+            }
+            MenuLinkRow(title: "Профиль", subtitle: store.displayName ?? roleName(data?.access.role), icon: "person.crop.circle") {
+                AnyView(AccountPane())
+            }
+        }
+    }
+}
+
+struct MenuJumpRow: View {
+    let title: String
+    let subtitle: String
+    let icon: String
+    var badge: Int? = nil
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            MenuRowLabel(title: title, subtitle: subtitle, icon: icon, badge: badge)
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityIdentifier("menu.row.\(title)")
+    }
+}
+
+struct MenuLinkRow: View {
+    let title: String
+    let subtitle: String
+    let icon: String
+    var badge: Int? = nil
+    let destination: () -> AnyView
+
+    var body: some View {
+        NavigationLink(destination: destination()) {
+            MenuRowLabel(title: title, subtitle: subtitle, icon: icon, badge: badge)
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityIdentifier("menu.row.\(title)")
+    }
+}
+
+struct MenuRowLabel: View {
+    let title: String
+    let subtitle: String
+    let icon: String
+    var badge: Int? = nil
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 17.5, weight: .medium))
+                .foregroundStyle(VectoTheme.ink)
+                .frame(width: 37, height: 37)
+                .background(VectoTheme.stone, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.system(size: 16, weight: .medium)).foregroundStyle(VectoTheme.ink)
+                Text(subtitle)
+                    .font(.system(size: 13))
+                    .foregroundStyle(VectoTheme.mute)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Spacer(minLength: 8)
+            if let badge, badge > 0 {
+                Text(String(badge))
+                    .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(VectoTheme.ink)
+                    .padding(.horizontal, 8)
+                    .frame(height: 24)
+                    .background(VectoTheme.stone, in: Capsule())
+            }
+            Image(systemName: "chevron.right")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(VectoTheme.mute)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(VectoTheme.line).frame(height: 0.5).padding(.leading, 61)
+        }
+        .contentShape(Rectangle())
+    }
+}
+
+struct AccountPane: View {
+    @EnvironmentObject private var store: Workspace
+    @AppStorage(Workspace.faceIDKey) private var faceID = false
+    @AppStorage(Workspace.faceIDTimeoutKey) private var faceIDTimeout = FaceIDLockTimeout.fiveMinutes.rawValue
+    @AppStorage("vecto.board") private var layout = 0
+    @State private var exit = false
+
+    var body: some View {
+        List {
+            Section {
+                HStack(spacing: 14) {
+                    Image(systemName: "person.fill").font(.title2).foregroundStyle(Color.copper)
+                        .frame(width: 52, height: 52).background(Color.copper.opacity(0.13), in: Circle())
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(store.displayName ?? roleName(store.data?.access.role)).font(.headline)
+                        Text(store.data?.settings?.companyName ?? "VECTO").font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+                LabeledContent("Роль", value: roleName(store.data?.access.role))
+                LabeledContent("Синхронизация", value: store.stale ? "Нет связи" : "Подключено")
+            }
+            Section {
+                Picker("Обзор", selection: $layout) {
+                    Text("Смена").tag(0)
+                    Text("Аналитика").tag(1)
+                    Text("Компактный").tag(2)
+                }
+                Toggle("Face ID", isOn: $faceID)
+                FaceIDTimeoutPicker(seconds: $faceIDTimeout, enabled: faceID)
+                Text(faceID ? "\(FaceIDLockTimeout.resolved(faceIDTimeout).lockFootnote) Face ID не спрашивается при каждом открытии." : "Сеанс открывается сразу. Face ID можно включить здесь.")
+                    .font(.footnote).foregroundStyle(.secondary)
+                LabeledContent("Версия", value: (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—") + " (" + (Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "—") + ")")
+            }
+            Section {
+                Button("Выйти из аккаунта", role: .destructive) { exit = true }
+                    .disabled(store.busy)
+                    .confirmationDialog("Выйти и удалить местные черновики этого аккаунта?", isPresented: $exit, titleVisibility: .visible) {
+                        Button("Выйти", role: .destructive) { Task { await store.logout() } }
+                        Button("Отмена", role: .cancel) {}
+                    }
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Backdrop())
+        .scrollDismissesKeyboard(.interactively)
+        .navigationTitle("Мой профиль")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+func roleName(_ role: String?) -> String {
+    switch role {
+    case "admin": return "Администратор"
+    case "storekeeper": return "Кладовщик"
+    case "technologist": return "Технолог"
+    case "manager": return "Менеджер"
+    default: return "Сотрудник"
+    }
+}
+
+private func canTill(_ data: Workspace.Snapshot?) -> Bool {
+    guard let data else { return false }
+    return data.access.allows("sales") && data.access.allows("products") && data.access.allows("materials")
+}
+
+private var fallbackSnapshot: Workspace.Snapshot {
+    storeFallback()
+}
+
+private func storeFallback() -> Workspace.Snapshot {
+    Workspace.Snapshot(
+        access: Access(sections: []),
+        stock: [],
+        purchases: [],
+        production: [],
+        products: nil,
+        partners: nil,
+        settings: nil,
+        recipes: nil,
+        sales: nil
+    )
+}

@@ -114,8 +114,6 @@ struct ProductionTable: View {
 
 struct ReleaseSheet: View {
     let task: Production
-    let stock: [Material]
-    var data: Workspace.Snapshot? = nil
     @State private var buying: [MaterialShortage] = []
     @State private var partial = false
     @State private var quantity = ""
@@ -125,6 +123,9 @@ struct ReleaseSheet: View {
     @FocusState private var quantityFocused: Bool
     @EnvironmentObject private var store: Workspace
     @Environment(\.dismiss) private var dismiss
+
+    private var stock: [Material] { store.data?.stock ?? [] }
+    private var data: Workspace.Snapshot? { store.data }
 
     private var amount: Decimal {
         partial ? (Decimal.input(quantity) ?? 0) : task.quantity

@@ -38,6 +38,12 @@ jobs:
           lipo Payload/VECTO.app/VECTO -verify_arch arm64
           ditto -c -k --keepParent Payload VECTO.ipa
           shasum -a 256 VECTO.ipa > VECTO.sha256
+          DSYM="$RUNNER_TEMP/Build/Build/Products/Release-iphoneos/VECTO.app.dSYM"
+          if [ ! -d "$DSYM" ]; then
+            echo "VECTO.app.dSYM is missing" >&2
+            exit 1
+          fi
+          ditto -c -k --keepParent "$DSYM" "$RUNNER_TEMP/Bundle/VECTO.app.dSYM.zip"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: VECTO-iPhone
@@ -46,3 +52,9 @@ jobs:
           path: |
             ${{ runner.temp }}/Bundle/VECTO.ipa
             ${{ runner.temp }}/Bundle/VECTO.sha256
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: VECTO-dSYM
+          retention-days: 7
+          if-no-files-found: error
+          path: ${{ runner.temp }}/Bundle/VECTO.app.dSYM.zip

@@ -157,7 +157,9 @@ struct StockEditor: View {
     @Environment(\.dismiss) private var dismiss
     let row: Material
     let product: Bool
-    let data: Workspace.Snapshot
+    private var data: Workspace.Snapshot {
+        store.data ?? Workspace.Snapshot(access: Access(sections: []), stock: [], purchases: [], production: [], products: nil, partners: nil, settings: nil, recipes: nil, sales: nil)
+    }
     @FocusState private var focused: StockEditField?
     @State private var quantity = ""
     @State private var amount = ""

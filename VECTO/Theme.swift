@@ -3,8 +3,8 @@ import UIKit
 
 enum VectoTheme {
     static let ink = Color(red: 0.043, green: 0.043, blue: 0.047)
-    static let canvas = Color.white
-    static let canvasSoft = Color(red: 0.992, green: 0.988, blue: 0.988)
+    static let canvas = Color(red: 0.949, green: 0.953, blue: 0.961) // #F2F3F5
+    static let canvasSoft = Color(red: 0.925, green: 0.933, blue: 0.945) // #ECEEF1
     static let stone = Color(red: 0.961, green: 0.953, blue: 0.945)
     static let stoneDeep = Color(red: 0.922, green: 0.910, blue: 0.894)
     static let pearl = Color(red: 0.961, green: 0.973, blue: 1.0)
@@ -70,24 +70,28 @@ enum VectoHaptic {
 struct Backdrop: View {
     var body: some View {
         ZStack {
-            VectoTheme.canvas
-            RadialGradient(
-                colors: [VectoTheme.pearl.opacity(0.95), .clear],
-                center: UnitPoint(x: 0.92, y: 0.02),
-                startRadius: 0,
-                endRadius: 360
+            LinearGradient(
+                colors: [VectoTheme.canvas, VectoTheme.canvasSoft],
+                startPoint: .top,
+                endPoint: .bottom
             )
             RadialGradient(
-                colors: [VectoTheme.stone.opacity(0.90), .clear],
-                center: UnitPoint(x: 0.06, y: 0.94),
+                colors: [Color.white.opacity(0.62), .clear],
+                center: UnitPoint(x: 0.50, y: -0.04),
                 startRadius: 0,
-                endRadius: 340
+                endRadius: 420
             )
             RadialGradient(
-                colors: [VectoTheme.stoneDeep.opacity(0.42), .clear],
-                center: UnitPoint(x: 0.78, y: 1.02),
+                colors: [Color(red: 0.78, green: 0.84, blue: 0.94).opacity(0.28), .clear],
+                center: UnitPoint(x: 0.92, y: 0.08),
                 startRadius: 0,
-                endRadius: 240
+                endRadius: 280
+            )
+            RadialGradient(
+                colors: [Color(red: 0.82, green: 0.86, blue: 0.90).opacity(0.34), .clear],
+                center: UnitPoint(x: 0.08, y: 0.96),
+                startRadius: 0,
+                endRadius: 300
             )
         }
         .ignoresSafeArea()
@@ -178,11 +182,15 @@ struct ControlGlass<S: InsettableShape>: ViewModifier {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
             let glass = tint.map { Glass.regular.tint($0) } ?? Glass.regular
-            if interactive && !reduced {
-                content.glassEffect(glass.interactive(), in: shape)
-            } else {
-                content.glassEffect(glass, in: shape)
+            Group {
+                if interactive && !reduced {
+                    content.glassEffect(glass.interactive(), in: shape)
+                } else {
+                    content.glassEffect(glass, in: shape)
+                }
             }
+            .overlay(shape.strokeBorder(Color.white.opacity(0.55), lineWidth: 0.5).allowsHitTesting(false))
+            .shadow(color: Color.black.opacity(interactive ? 0.04 : 0.08), radius: interactive ? 8 : 12, y: 3)
         } else {
             fallback(content)
         }
@@ -198,9 +206,10 @@ struct ControlGlass<S: InsettableShape>: ViewModifier {
                 if let tint { shape.fill(tint) }
             }
             .overlay(
-                shape.strokeBorder(VectoTheme.line, lineWidth: 0.5)
+                shape.strokeBorder(Color.white.opacity(0.70), lineWidth: 0.5)
                     .allowsHitTesting(false)
             )
+            .shadow(color: Color.black.opacity(0.06), radius: 10, y: 3)
     }
 }
 
@@ -270,7 +279,11 @@ struct DockPressStyle: ButtonStyle {
 
 extension View {
     func panel(_ padding: CGFloat = 15, interactive: Bool = false) -> some View {
-        modifier(DataSurface(padding: padding, interactive: interactive))
+        modifier(SolidCardChrome(radius: VectoTheme.cardRadius, padding: padding))
+    }
+
+    func glassCard(_ padding: CGFloat = 15) -> some View {
+        modifier(DataSurface(padding: padding, interactive: false))
     }
 
     func solidCard(radius: CGFloat = 16, padding: CGFloat = 0) -> some View {
@@ -913,6 +926,6 @@ struct LoadingGlass: View {
             Text(text).font(.subheadline).foregroundStyle(VectoTheme.mute)
         }
         .frame(maxWidth: .infinity, minHeight: 72)
-        .panel()
+        .glassCard()
     }
 }
