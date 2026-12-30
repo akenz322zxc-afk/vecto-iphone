@@ -119,7 +119,7 @@ struct CustomerOrders: View {
                                         Button {
                                             selected = selected == order.id ? nil : order.id
                                             payment = ""
-                                        } label: { summary(order) }.buttonStyle(.plain)
+                                        } label: { summary(order) }.buttonStyle(PressableStyle())
                                         if selected == order.id { details(order) }
                                     }
                                     .padding(12)
@@ -471,7 +471,7 @@ private struct OrderComposer: View {
                                             .foregroundStyle(VectoTheme.danger)
                                             .frame(width: 32, height: 32)
                                     }
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(PressableStyle())
                                     .accessibilityLabel("Убрать позицию")
                                 }
                             }

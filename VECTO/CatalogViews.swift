@@ -336,7 +336,7 @@ private struct RecipeSheet: View {
                             Spacer()
                             Image(systemName: "chevron.right").foregroundStyle(.tertiary)
                         }.panel()
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(PressableStyle())
                     ChainGlassField(title: "Название, если нет в каталоге", text: $name, focus: $focus, equals: .name, submit: .next) { focus = .output }
                     HStack(alignment: .top, spacing: 10) {
                         ChainGlassField(title: "Выход", text: $output, keyboard: .decimalPad, focus: $focus, equals: .output, submit: .done) { focus = nil }
@@ -708,7 +708,7 @@ struct ReportsHub: View {
                             Spacer()
                             Image(systemName: "chevron.right").foregroundStyle(.tertiary)
                         }.panel()
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(PressableStyle())
                 }
                 HoneyButton(title: "Поделиться сводкой", icon: "square.and.arrow.up") {
                     shareURL = exportSummary()

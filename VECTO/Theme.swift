@@ -421,7 +421,7 @@ struct ActionPill: View {
             }
             .contentShape(Capsule())
         }
-        .buttonStyle(filled || !enabled ? AnyButtonStyle(PressableStyle()) : AnyButtonStyle(PlainButtonStyle()))
+        .modifier(ActionPillPress(filled: filled || !enabled))
         .modifier(ActionPillChrome(filled: filled, enabled: enabled))
         .frame(minHeight: 44)
         .fixedSize(horizontal: true, vertical: false)
@@ -435,6 +435,17 @@ struct ActionPill: View {
     private var fillColor: Color {
         if !enabled { return Color(red: 0.925, green: 0.918, blue: 0.902) } // #ECEAE6
         return VectoTheme.ink
+    }
+}
+
+private struct ActionPillPress: ViewModifier {
+    let filled: Bool
+    func body(content: Content) -> some View {
+        if filled {
+            content.buttonStyle(PressableStyle())
+        } else {
+            content.buttonStyle(.plain)
+        }
     }
 }
 
@@ -772,17 +783,6 @@ struct PressScaleStyle: ButtonStyle {
     var scale: CGFloat = 0.97
     func makeBody(configuration: Configuration) -> some View {
         PressableStyle().makeBody(configuration: configuration)
-    }
-}
-
-/// Type-erased button style so filled and glass pills can pick a press treatment.
-struct AnyButtonStyle: ButtonStyle {
-    private let make: (Configuration) -> AnyView
-    init<S: ButtonStyle>(_ style: S) {
-        make = { AnyView(style.makeBody(configuration: $0)) }
-    }
-    func makeBody(configuration: Configuration) -> some View {
-        make(configuration)
     }
 }
 

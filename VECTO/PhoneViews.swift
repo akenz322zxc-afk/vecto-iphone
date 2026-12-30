@@ -64,7 +64,7 @@ struct InventorySummary: View {
                 Divider().frame(height: 32)
                 Button(action: shortage) { stat("Нет запаса", String(stock.empty), stock.empty > 0 ? .red : .secondary) }
             }
-        }.buttonStyle(.plain).panel()
+        }.buttonStyle(PressableStyle()).panel()
     }
     private func stockRing(_ ratio: Double) -> some View {
         let percent = Int((ratio * 100).rounded())
@@ -215,7 +215,7 @@ struct StockEditor: View {
                                     Text(data.partners?.first { $0.id == priceParty }?.name ?? "Выбрать").foregroundStyle(Color.copper)
                                     Image(systemName: "chevron.right").font(.caption)
                                 }.frame(minHeight: 44).contentShape(Rectangle())
-                            }.buttonStyle(.plain)
+                            }.buttonStyle(PressableStyle())
                             if let quote = supplierQuote {
                                 LabeledContent(quote.source, value: quote.price.money(data.currency))
                             }
@@ -423,7 +423,7 @@ struct BulkPurchaseEditor: View {
                             .foregroundStyle(row.needsStock(data.minimum) ? VectoTheme.warning : Color.secondary)
                             .accessibilityLabel("В наличии \(row.quantity.display) \(row.unit)")
                     }.frame(minHeight: 36).contentShape(Rectangle())
-                }.buttonStyle(.plain).disabled(index == nil && lines.count >= limit)
+                }.buttonStyle(PressableStyle()).disabled(index == nil && lines.count >= limit)
                     .accessibilityAddTraits(index == nil ? [] : .isSelected)
             }
         } header: { Text("Сырьё · остаток на складе") }
@@ -532,7 +532,7 @@ struct StockRegisterCard: View {
                     Button(action: details) {
                         Label("Настройки и цена поставщика", systemImage: "slider.horizontal.3")
                             .font(.subheadline.weight(.medium)).frame(minHeight: 44)
-                    }.buttonStyle(.plain).foregroundStyle(Color.copper)
+                    }.buttonStyle(PressableStyle()).foregroundStyle(Color.copper)
                 }
             }
         }
@@ -561,7 +561,7 @@ struct StockRegisterCard: View {
             Button { details() } label: {
                 value(product ? "Цена" : "Базовая цена", price.map { $0.money(data.currency) } ?? "—",
                       editable: canEdit && price != nil)
-            }.buttonStyle(.plain).disabled(!canEdit || price == nil)
+            }.buttonStyle(PressableStyle()).disabled(!canEdit || price == nil)
                 .accessibilityLabel("Изменить цену \(row.name)")
             if !product, let average = row.price {
                 Divider().frame(height: 30)
@@ -572,7 +572,7 @@ struct StockRegisterCard: View {
             } label: {
                 Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption.weight(.semibold))
                     .frame(width: 44, height: 44).contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityLabel(expanded ? "Свернуть сведения" : "Подробности")
+            }.buttonStyle(PressableStyle()).accessibilityLabel(expanded ? "Свернуть сведения" : "Подробности")
         }.padding(8).foregroundStyle(Color.primary)
             .background(VectoTheme.stone, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }

@@ -112,7 +112,7 @@ struct BulkProductionSheet: View {
             .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(VectoTheme.cardLine, lineWidth: 1))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableStyle())
     }
 
     private func lineCard(_ line: Binding<Line>) -> some View {

@@ -220,7 +220,7 @@ struct SignInView: View {
                                             Image(systemName: reveal ? "eye.slash" : "eye")
                                                 .foregroundStyle(.secondary)
                                                 .frame(width: 36, height: 36)
-                                        }.buttonStyle(.plain)
+                                        }.buttonStyle(PressableStyle())
                                         .accessibilityLabel(reveal ? "Скрыть пароль" : "Показать пароль")
                                     }
                                     .padding(.horizontal, 12)
@@ -247,7 +247,7 @@ struct SignInView: View {
                                 Label("Войти с Face ID", systemImage: "faceid")
                                     .font(.system(size: 15, weight: .medium))
                                     .frame(maxWidth: .infinity, minHeight: 44)
-                            }.buttonStyle(.plain).foregroundStyle(Color.copper)
+                            }.buttonStyle(PressableStyle()).foregroundStyle(Color.copper)
                         }
                         if store.challenge != nil { Button("Назад ко входу") { store.lock() } }
                     }
@@ -378,7 +378,7 @@ private struct WarehouseDock: View {
 
     var body: some View {
         controls
-        .buttonStyle(.plain)
+        .buttonStyle(PressableStyle())
         .frame(maxWidth: 540)
         .frame(height: dockHeight + 12)
         .padding(.horizontal, 16)
@@ -731,7 +731,7 @@ struct MainTabs: View {
                             .padding(.horizontal, 15)
                             .frame(height: 40)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressableStyle())
                     .foregroundStyle(VectoTheme.ink)
                     .vectoGlass(Capsule(), interactive: true)
                     .frame(minHeight: 44)
@@ -1266,7 +1266,7 @@ struct MainTabs: View {
                                     Spacer()
                                     Image(systemName: "chevron.right")
                                 }.panel()
-                            }.buttonStyle(.plain).disabled(store.busy)
+                            }.buttonStyle(PressableStyle()).disabled(store.busy)
                         }
                     }
                 }
@@ -1295,7 +1295,7 @@ struct MainTabs: View {
                             Spacer()
                             Image(systemName: "chevron.right").font(.caption)
                         }.panel()
-                    }.buttonStyle(.plain).disabled(store.busy)
+                    }.buttonStyle(PressableStyle()).disabled(store.busy)
                 }
                 if canCreate(.sale) {
                     Button {
@@ -1308,7 +1308,7 @@ struct MainTabs: View {
                             Spacer()
                             Image(systemName: "chevron.right").font(.caption)
                         }.panel()
-                    }.buttonStyle(.plain).disabled(store.busy)
+                    }.buttonStyle(PressableStyle()).disabled(store.busy)
                 }
                 if canCreate(.production) {
                     Button {
@@ -1321,7 +1321,7 @@ struct MainTabs: View {
                             Spacer()
                             Image(systemName: "chevron.right").font(.caption)
                         }.panel()
-                    }.buttonStyle(.plain).disabled(store.busy)
+                    }.buttonStyle(PressableStyle()).disabled(store.busy)
                 }
                 if tabs.contains(.purchases) { tile(.purchases, "Принять поставку", data.waiting.count, .open) }
                 if tabs.contains(.production) && tabs.contains(.materials) {
@@ -1475,7 +1475,7 @@ struct MainTabs: View {
             }
             .frame(maxWidth: .infinity, minHeight: hero ? 118 : 132, maxHeight: .infinity, alignment: .topLeading)
             .panel()
-        }.buttonStyle(.plain)
+        }.buttonStyle(PressableStyle())
     }
 
     private var attentionBoard: some View {
@@ -1580,7 +1580,7 @@ struct MainTabs: View {
                             .padding(.vertical, 12)
                             .padding(.horizontal, 16)
                             .contentShape(Rectangle())
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(PressableStyle())
                         if index < recent.count - 1 {
                             Rectangle().fill(Color(red: 0.937, green: 0.925, blue: 0.906))
                                 .frame(height: 1)
@@ -1655,7 +1655,7 @@ struct MainTabs: View {
                 Text(count.map { String($0) } ?? "—").font(.system(size: 16, weight: .semibold).monospacedDigit())
                 Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
             }.padding(.horizontal, 16).padding(.vertical, 12).contentShape(Rectangle())
-        }.buttonStyle(.plain)
+        }.buttonStyle(PressableStyle())
     }
 
     private var groupedDivider: some View {
@@ -1689,7 +1689,7 @@ struct MainTabs: View {
                 }
                 Text("В оценке \(String(values.count)) из \(String(data.stock.count)) позиций").font(.caption).foregroundStyle(.secondary)
             }.panel()
-        }.buttonStyle(.plain)
+        }.buttonStyle(PressableStyle())
         tile(.materials, "Мало или нет в наличии", data.attention.shortages, .open)
     }
 
@@ -1704,7 +1704,7 @@ struct MainTabs: View {
                         Text(sectionCount(tab).map { String($0) } ?? "—").monospacedDigit().font(.headline)
                         Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
                     }.frame(minHeight: 48).contentShape(Rectangle())
-                }.buttonStyle(.plain)
+                }.buttonStyle(PressableStyle())
                 if tab != tabs.last { Divider().padding(.leading, 34) }
             }
         }.panel()
@@ -1730,7 +1730,7 @@ struct MainTabs: View {
                 Text(count.map { String($0) } ?? "—").font(.title2.bold()).monospacedDigit()
                 Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
             }.panel()
-        }.buttonStyle(.plain)
+        }.buttonStyle(PressableStyle())
     }
 
 
@@ -2643,7 +2643,7 @@ struct DocumentChoices<Key: Hashable>: View {
                         Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.copper)
                     }
                 }.frame(minHeight: 44).contentShape(Rectangle())
-            }.buttonStyle(.plain)
+            }.buttonStyle(PressableStyle())
                 .accessibilityAddTraits(choice.id == selection ? .isSelected : [])
         }
         .overlay { if visible.isEmpty { ContentUnavailableView.search(text: term) } }
