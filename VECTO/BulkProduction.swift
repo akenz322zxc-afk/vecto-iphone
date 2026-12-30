@@ -1,8 +1,10 @@
 import SwiftUI
 
 struct BulkProductionSheet: View {
-    let data: Workspace.Snapshot
     @EnvironmentObject private var store: Workspace
+    private var data: Workspace.Snapshot {
+        store.data ?? Workspace.Snapshot(access: Access(sections: []), stock: [], purchases: [], production: [], products: nil, partners: nil, settings: nil, recipes: nil, sales: nil)
+    }
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
     @State private var lines: [Line] = []

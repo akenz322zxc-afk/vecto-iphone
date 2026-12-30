@@ -43,7 +43,10 @@ jobs:
           devices = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"]))
           ios = [r for r in runtimes.get("runtimes", []) if r.get("isAvailable") and "iOS" in r.get("name", "")]
           ios.sort(key=lambda r: [int(p) for p in r.get("version", "0").split(".") if p.isdigit()], reverse=True)
-          preferred = [r for r in ios if r.get("version", "").startswith("26")]
+          print("available iOS runtimes:", ", ".join(f"{r.get('name')} {r.get('version')}" for r in ios))
+          preferred = [r for r in ios if r.get("version", "").startswith("27")]
+          if not preferred:
+              preferred = [r for r in ios if r.get("version", "").startswith("26")]
           chosen_runtime = (preferred or ios)[0]
           runtime_id = chosen_runtime["identifier"]
           phones = [d for d in devices.get("devices", {}).get(runtime_id, []) if d.get("isAvailable") and d.get("name", "").startswith("iPhone")]
