@@ -42,7 +42,7 @@ struct ProductionCard: View {
                     ActionPill(title: "Выпустить", icon: "checkmark", filled: true, action: release)
                 }
             }
-        }.panel()
+        }.padding(15).solidCard()
     }
 }
 

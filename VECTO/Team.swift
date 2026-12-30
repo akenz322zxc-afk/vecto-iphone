@@ -122,6 +122,7 @@ struct CalendarEvent: Decodable, Identifiable, Equatable {
 
 struct EventDraft: Equatable {
     static let kinds = ["event", "delivery", "shipment", "production", "reminder"]
+    private static let clockPattern = try! NSRegularExpression(pattern: #"^([01]\d|2[0-3]):[0-5]\d$"#)
     let title: String
     let day: String
     let time: String?
@@ -135,7 +136,7 @@ struct EventDraft: Equatable {
         guard date.count == 10, WarehouseDate.formatter("yyyy-MM-dd").date(from: date) != nil else { throw StockError.invalid }
         let clock = time.trimmingCharacters(in: .whitespacesAndNewlines)
         if !clock.isEmpty {
-            guard clock.range(of: #"^([01]\d|2[0-3]):[0-5]\d$"#, options: .regularExpression) != nil else { throw StockError.invalid }
+            guard Self.clockPattern.firstMatch(in: clock, range: NSRange(clock.startIndex..., in: clock)) != nil else { throw StockError.invalid }
         }
         guard Self.kinds.contains(kind) else { throw StockError.invalid }
         self.title = name
@@ -321,6 +322,7 @@ enum ReportValue: Decodable, Equatable {
     case text(String)
     case number(Decimal)
     case empty
+    fileprivate static let decimalPattern = try! NSRegularExpression(pattern: #"^-?[0-9]+(\.[0-9]+)?$"#)
 
     init(from decoder: Decoder) throws {
         let field = try decoder.singleValueContainer()
@@ -332,7 +334,7 @@ enum ReportValue: Decodable, Equatable {
         if let text = try? field.decode(String.self) {
             let normalized = text.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ",", with: ".")
             if let number = Decimal(string: normalized, locale: Locale(identifier: "en_US_POSIX")),
-               normalized.range(of: #"^-?[0-9]+(\.[0-9]+)?$"#, options: .regularExpression) != nil {
+               Self.decimalPattern.firstMatch(in: normalized, range: NSRange(normalized.startIndex..., in: normalized)) != nil {
                 self = .number(number)
             } else {
                 self = .text(text)

@@ -146,7 +146,7 @@ struct VectoTable<Item: Identifiable, RowContent: View>: View {
 private struct TableChrome: ViewModifier {
     let enabled: Bool
     func body(content: Content) -> some View {
-        if enabled { content.panel(0) }
+        if enabled { content.solidCard() }
         else { content }
     }
 }
@@ -231,7 +231,8 @@ struct DateExpandToggle: View {
                 .frame(height: 36)
         }
         .buttonStyle(.plain)
-        .vectoGlass(Capsule(), interactive: true)
+        .background(VectoTheme.stone, in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.black.opacity(0.06), lineWidth: 1))
         .frame(minHeight: 44)
     }
 }
@@ -255,9 +256,8 @@ struct DateGroupSection<Content: View>: View {
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(VectoTheme.cardLine, lineWidth: 1)
+                .strokeBorder(Color.black.opacity(0.06), lineWidth: 1)
         )
-        .shadow(color: Color.black.opacity(0.04), radius: 10, y: 3)
     }
 
     private var header: some View {
