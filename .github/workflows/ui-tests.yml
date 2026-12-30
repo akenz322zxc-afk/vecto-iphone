@@ -114,6 +114,17 @@ jobs:
                   for value in node:
                       walk(value)
           walk(data)
+          # Fallback: xcresult bundles store screenshot payloads as raw PNG files.
+          if not any(out.glob("*.png")):
+              data_dir = pathlib.Path(result) / "Data"
+              index = 1
+              if data_dir.exists():
+                  for blob in sorted(data_dir.iterdir()):
+                      raw = blob.read_bytes()[:8]
+                      if raw.startswith(b"\x89PNG"):
+                          dest = out / f"screenshot-{index:02d}.png"
+                          dest.write_bytes(blob.read_bytes())
+                          index += 1
           print("exported screenshots:", sorted(p.name for p in out.glob("*")))
           PY
           if ls "$HOME/Library/Logs/DiagnosticReports/"*.ips >/dev/null 2>&1; then

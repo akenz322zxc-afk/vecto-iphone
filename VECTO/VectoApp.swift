@@ -536,7 +536,7 @@ private struct WarehouseDock: View {
                     Text(tab == .production ? "Выпуск" : tab.rawValue)
                         .font(.system(size: 10, weight: .medium))
                         .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+                        .minimumScaleFactor(0.55)
                         .frame(maxWidth: .infinity)
                 }
             }
@@ -547,6 +547,7 @@ private struct WarehouseDock: View {
             .contentShape(Rectangle())
         }
         .accessibilityLabel(tab.rawValue)
+        .accessibilityIdentifier("dock.tab.\(tab.rawValue)")
         .accessibilityValue(count > 0 ? String(count) : "")
         .accessibilityAddTraits(tab == selected ? .isSelected : [])
     }
@@ -1018,12 +1019,12 @@ struct MainTabs: View {
 
     private var menuQuickActions: some View {
         GlassCluster(spacing: 8) {
-            HStack(spacing: 8) {
-                if canTill { menuPill("Касса", "creditcard") { TillView(currency: data.currency) }.frame(maxWidth: .infinity) }
-                if data.access.allows("sales") { menuPill("Заказы", "doc.text") { CustomerOrders(data: data) }.frame(maxWidth: .infinity) }
-                if tabs.contains(.materials) { menuJump("Склад", "building.2") { open(.materials) }.frame(maxWidth: .infinity) }
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                if canTill { menuPill("Касса", "creditcard") { TillView(currency: data.currency) } }
+                if data.access.allows("sales") { menuPill("Заказы", "doc.text") { CustomerOrders(data: data) } }
+                if tabs.contains(.materials) { menuJump("Склад", "building.2") { open(.materials) } }
                 if data.access.hiddenSections?.contains("tasks") != true {
-                    menuPill("Задачи", "checklist") { TasksView() }.frame(maxWidth: .infinity)
+                    menuPill("Задачи", "checklist") { TasksView() }
                 }
             }
         }
@@ -1129,6 +1130,7 @@ struct MainTabs: View {
             menuRowLabel(title, subtitle, icon, badge: badge)
         }
         .buttonStyle(PressableStyle())
+        .accessibilityIdentifier("menu.row.\(title)")
     }
 
     private func menuLink<Dest: View>(_ title: String, _ subtitle: String, _ icon: String, badge: Int? = nil, @ViewBuilder destination: () -> Dest) -> some View {
@@ -1400,6 +1402,7 @@ struct MainTabs: View {
             Text(data.settings?.companyName ?? "VECTO")
                 .font(.subheadline.weight(.semibold))
                 .lineLimit(1)
+                .minimumScaleFactor(0.75)
             Image(systemName: store.stale ? "wifi.slash" : "checkmark.circle.fill")
                 .foregroundStyle(store.stale ? Color.copper : Color.stockOK)
             Text(WarehouseDate.clock(data.refreshed))

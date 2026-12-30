@@ -32,13 +32,11 @@ final class MenuCrashTests: XCTestCase {
         }
 
         for tab in ["Обзор", "Склад", "Закупки", "Производство"] {
-            let button = app.buttons[tab]
-            XCTAssertTrue(button.waitForExistence(timeout: 4), "Missing dock tab \(tab)")
-            button.tap()
+            tapDock(tab)
             XCTAssertTrue(app.buttons["dock.menu"].waitForExistence(timeout: 4))
         }
 
-        app.buttons["Склад"].tap()
+        tapDock("Склад")
         switchToCardsIfNeeded()
         attachScreenshot("03-warehouse-cards")
         switchToTableIfNeeded()
@@ -50,11 +48,11 @@ final class MenuCrashTests: XCTestCase {
         attachScreenshot("04b-warehouse-toggle")
         assertDockPillStableWhileScrolling(page: "Warehouse")
 
-        app.buttons["Закупки"].tap()
+        tapDock("Закупки")
         attachScreenshot("05-purchases")
         assertDockPillStableWhileScrolling(page: "Purchases")
 
-        app.buttons["Производство"].tap()
+        tapDock("Производство")
         attachScreenshot("07-production")
         if app.buttons["Выпустить"].waitForExistence(timeout: 3) {
             app.buttons["Выпустить"].firstMatch.tap()
@@ -72,20 +70,20 @@ final class MenuCrashTests: XCTestCase {
             app.buttons["Отмена"].tap()
         }
 
-        app.buttons["Обзор"].tap()
+        tapDock("Обзор")
         attachScreenshot("06-overview-after")
         XCTAssertTrue(app.buttons["dock.menu"].exists)
     }
 
     func testScreenshotTour() throws {
         attachScreenshot("tour-01-overview")
-        app.buttons["Склад"].tap()
+        tapDock("Склад")
         attachScreenshot("tour-02-warehouse-table")
         switchToCardsIfNeeded()
         attachScreenshot("tour-03-warehouse-cards")
-        app.buttons["Закупки"].tap()
+        tapDock("Закупки")
         attachScreenshot("tour-04-purchases")
-        app.buttons["Производство"].tap()
+        tapDock("Производство")
         attachScreenshot("tour-05-production")
         openMenu()
         attachScreenshot("tour-06-menu")
@@ -128,12 +126,20 @@ final class MenuCrashTests: XCTestCase {
         XCTAssertFalse(app.navigationBars["Меню"].exists)
     }
 
+    private func tapDock(_ title: String) {
+        let button = app.buttons["dock.tab.\(title)"]
+        XCTAssertTrue(button.waitForExistence(timeout: 4), "Missing dock tab \(title)")
+        button.tap()
+    }
+
     private func tapMenuRow(_ title: String) {
-        let row = app.buttons[title].firstMatch
+        let row = app.buttons["menu.row.\(title)"]
         if row.waitForExistence(timeout: 3) {
             row.tap()
+        } else if app.buttons[title].firstMatch.waitForExistence(timeout: 2) {
+            app.buttons[title].firstMatch.tap()
         } else if app.staticTexts[title].waitForExistence(timeout: 2) {
-            app.staticTexts[title].tap()
+            app.staticTexts[title].firstMatch.tap()
         }
         _ = app.buttons["dock.menu"].waitForExistence(timeout: 6)
     }
