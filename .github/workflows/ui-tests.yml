@@ -1,0 +1,174 @@
+name: VECTO UI tests
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: vecto-ui-tests-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  uitest:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Select newest Xcode
+        run: |
+          set -eu
+          ls /Applications | grep -i xcode || true
+          newest=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "${newest}" ]; then
+            sudo xcode-select -s "${newest}/Contents/Developer"
+          fi
+          xcodebuild -version
+          echo "Runtimes:"
+          xcrun simctl list runtimes
+          echo "Devices:"
+          xcrun simctl list devices available
+      - name: Test stock calculations
+        run: |
+          set -eu
+          xcrun swiftc VECTO/Warehouse.swift VECTO/Team.swift Tests/main.swift -o "$RUNNER_TEMP/check"
+          "$RUNNER_TEMP/check"
+      - name: Pick iPhone simulator
+        id: sim
+        run: |
+          set -eu
+          python3 - <<'PY'
+          import json, os, subprocess
+          runtimes = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "runtimes", "-j"]))
+          devices = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"]))
+          ios = [r for r in runtimes.get("runtimes", []) if r.get("isAvailable") and "iOS" in r.get("name", "")]
+          ios.sort(key=lambda r: [int(p) for p in r.get("version", "0").split(".") if p.isdigit()], reverse=True)
+          preferred = [r for r in ios if r.get("version", "").startswith("26")]
+          chosen_runtime = (preferred or ios)[0]
+          runtime_id = chosen_runtime["identifier"]
+          phones = [d for d in devices.get("devices", {}).get(runtime_id, []) if d.get("isAvailable") and d.get("name", "").startswith("iPhone")]
+          if not phones:
+              # Fall back to any available iPhone on any listed runtime.
+              for key, group in devices.get("devices", {}).items():
+                  phones.extend([d for d in group if d.get("isAvailable") and d.get("name", "").startswith("iPhone")])
+          if not phones:
+              raise SystemExit("no available iPhone simulator")
+          prefer = ["iPhone 17 Pro", "iPhone 16 Pro", "iPhone 17", "iPhone 16"]
+          phone = min(phones, key=lambda d: prefer.index(d["name"]) if d["name"] in prefer else 100)
+          print(f"runtime={chosen_runtime.get('name')} version={chosen_runtime.get('version')}")
+          print(f"device={phone['name']} udid={phone['udid']}")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as handle:
+              handle.write(f"udid={phone['udid']}\n")
+              handle.write(f"name={phone['name']}\n")
+              handle.write(f"runtime={chosen_runtime.get('version')}\n")
+          PY
+      - name: Run Menu crash UI tests
+        run: |
+          set -eu
+          DEST="platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}"
+          RESULT="$RUNNER_TEMP/VECTOUITests.xcresult"
+          rm -rf "$RESULT"
+          set +e
+          xcodebuild test \
+            -project VECTO.xcodeproj \
+            -scheme VECTO \
+            -destination "$DEST" \
+            -destination-timeout 180 \
+            -only-testing:VECTOUITests \
+            -resultBundlePath "$RESULT" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO
+          status=$?
+          set -e
+          echo "$status" > "$RUNNER_TEMP/uitest-status"
+          mkdir -p "$RUNNER_TEMP/uitest-artifacts"
+          if [ -d "$RESULT" ]; then
+            cp -R "$RESULT" "$RUNNER_TEMP/uitest-artifacts/"
+            xcrun xcresulttool get --legacy --path "$RESULT" --format json > "$RUNNER_TEMP/uitest-artifacts/xcresult.json" || true
+          fi
+          mkdir -p "$RUNNER_TEMP/uitest-artifacts/screenshots"
+          python3 - <<'PY'
+          import json, os, shutil, subprocess, pathlib
+          result = os.environ["RUNNER_TEMP"] + "/VECTOUITests.xcresult"
+          out = pathlib.Path(os.environ["RUNNER_TEMP"]) / "uitest-artifacts" / "screenshots"
+          out.mkdir(parents=True, exist_ok=True)
+          try:
+              raw = subprocess.check_output(["xcrun", "xcresulttool", "get", "--legacy", "--path", result, "--format", "json"])
+              data = json.loads(raw)
+          except Exception as error:
+              print("xcresult parse failed", error)
+              data = {}
+          def walk(node):
+              if isinstance(node, dict):
+                  filename = node.get("filename") or node.get("name")
+                  ident = None
+                  payload = node.get("payloadRef") or {}
+                  if isinstance(payload, dict):
+                      ident = payload.get("id")
+                  if ident and filename and str(filename).lower().endswith((".png", ".jpg", ".jpeg")):
+                      dest = out / str(filename)
+                      subprocess.run(["xcrun", "xcresulttool", "export", "--legacy", "--path", result, "--id", ident, "--output-path", str(dest), "--type", "file"], check=False)
+                  for value in node.values():
+                      walk(value)
+              elif isinstance(node, list):
+                  for value in node:
+                      walk(value)
+          walk(data)
+          # Fallback: xcresult bundles store screenshot payloads as raw PNG files.
+          if not any(out.glob("*.png")):
+              data_dir = pathlib.Path(result) / "Data"
+              index = 1
+              if data_dir.exists():
+                  for blob in sorted(data_dir.iterdir()):
+                      raw = blob.read_bytes()[:8]
+                      if raw.startswith(b"\x89PNG"):
+                          dest = out / f"screenshot-{index:02d}.png"
+                          dest.write_bytes(blob.read_bytes())
+                          index += 1
+          print("exported screenshots:", sorted(p.name for p in out.glob("*")))
+          PY
+          if ls "$HOME/Library/Logs/DiagnosticReports/"*.ips >/dev/null 2>&1; then
+            mkdir -p "$RUNNER_TEMP/uitest-artifacts/crashlogs"
+            cp "$HOME/Library/Logs/DiagnosticReports/"*.ips "$RUNNER_TEMP/uitest-artifacts/crashlogs/" || true
+            echo "===== DiagnosticReports ====="
+            for ips in "$HOME/Library/Logs/DiagnosticReports/"*.ips; do
+              echo "----- $ips -----"
+              cat "$ips"
+            done
+          else
+            echo "No DiagnosticReports .ips files"
+          fi
+          if [ -d "$HOME/Library/Logs/DiagnosticReports" ]; then
+            ls -la "$HOME/Library/Logs/DiagnosticReports" || true
+          fi
+          # Also dump simulator crash logs if present.
+          SIM_LOGS="$HOME/Library/Logs/CoreSimulator/${{ steps.sim.outputs.udid }}"
+          if [ -d "$SIM_LOGS" ]; then
+            find "$SIM_LOGS" -name "*.ips" -o -name "*.crash" | head -n 50
+            mkdir -p "$RUNNER_TEMP/uitest-artifacts/simlogs"
+            find "$SIM_LOGS" \( -name "*.ips" -o -name "*.crash" \) -exec cp {} "$RUNNER_TEMP/uitest-artifacts/simlogs/" \; || true
+            for crash in "$RUNNER_TEMP/uitest-artifacts/simlogs/"*; do
+              [ -f "$crash" ] || continue
+              echo "----- $crash -----"
+              cat "$crash" || true
+            done
+          fi
+          exit "$status"
+      - name: Upload UI test artifacts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: VECTO-UITests
+          retention-days: 7
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/uitest-artifacts
+            ${{ runner.temp }}/VECTOUITests.xcresult
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: screenshots-1.4.8
+          retention-days: 7
+          if-no-files-found: warn
+          path: ${{ runner.temp }}/uitest-artifacts/screenshots

@@ -153,7 +153,7 @@ private struct ReminderSettings: View {
                             .frame(height: 36)
                             .background(VectoTheme.ink, in: Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressableStyle())
                 } else { Label("Напоминание включено", systemImage: "checkmark.circle") }
             }
             if current != nil {

@@ -78,7 +78,7 @@ struct BulkSaleSheet: View {
                     .foregroundStyle(Color.copper)
                 Image(systemName: "chevron.right").font(.caption)
             }.frame(minHeight: 44)
-        }.buttonStyle(.plain).panel()
+        }.buttonStyle(PressableStyle()).panel()
     }
 
     @ViewBuilder private var catalogSection: some View {
@@ -104,7 +104,7 @@ struct BulkSaleSheet: View {
                 }
                 Spacer()
             }.panel()
-        }.buttonStyle(.plain)
+        }.buttonStyle(PressableStyle())
     }
 
     @ViewBuilder private var cartSection: some View {

@@ -102,7 +102,7 @@ struct CardSwipe<Content: View>: View {
                     .frame(maxHeight: .infinity)
                     .background(action.destructive ? VectoTheme.danger : action.tint)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressableStyle())
             }
         }
         .frame(maxHeight: .infinity)

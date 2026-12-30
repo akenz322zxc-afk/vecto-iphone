@@ -79,14 +79,14 @@ struct CustomerOrders: View {
                         Text(store.stale ? "Нет связи со складом. Данные могут быть устаревшими." : readError)
                         Button("Повторить") { Task { await store.reconcile(); await reload() } }
                             .font(.subheadline.weight(.semibold)).foregroundStyle(Color.copper)
-                    }.solidCard(padding: 15)
+                    }.panel()
                 }
                 if storageError {
-                    Text("Не удалось прочитать неподтверждённый заказ. Проверьте доступ к данным на iPhone.").solidCard(padding: 15)
+                    Text("Не удалось прочитать неподтверждённый заказ. Проверьте доступ к данным на iPhone.").panel()
                 } else if let pending {
-                    recovery(pending).solidCard(padding: 15)
+                    recovery(pending).panel()
                 } else if canCreate && store.draftKey == nil {
-                    Button("Проверить соединение со складом") { Task { await store.reconcile() } }.solidCard(padding: 15)
+                    Button("Проверить соединение со складом") { Task { await store.reconcile() } }.panel()
                 }
                 if rows.isEmpty && loading { LoadingGlass(text: "Загружаем заказы") }
                 else if visible.isEmpty && readError.isEmpty {
@@ -119,7 +119,7 @@ struct CustomerOrders: View {
                                         Button {
                                             selected = selected == order.id ? nil : order.id
                                             payment = ""
-                                        } label: { summary(order) }.buttonStyle(.plain)
+                                        } label: { summary(order) }.buttonStyle(PressableStyle())
                                         if selected == order.id { details(order) }
                                     }
                                     .padding(12)
@@ -182,7 +182,7 @@ struct CustomerOrders: View {
         VStack(alignment: .leading, spacing: 8) {
             Label("Проверьте отправку", systemImage: "clock.arrow.circlepath").font(.headline)
             Text(data.index.partnerNames[String(saved.draft.partyId)] ?? "Покупатель №\(saved.draft.partyId)")
-            LabeledContent("\(String(saved.draft.lines.count)) поз.", value: "\(saved.total.money(data.currency))")
+            LabeledContent(RussianPlural.form(saved.draft.lines.count, "позиция", "позиции", "позиций"), value: "\(saved.total.money(data.currency))")
             Text(WarehouseDate.clock(saved.created)).font(.caption)
             Text("Нет подтверждения от склада. Сначала сверьте заказ со списком.").font(.footnote)
             if canCreate && saved.mayRetry(at: Date()) {
@@ -471,7 +471,7 @@ private struct OrderComposer: View {
                                             .foregroundStyle(VectoTheme.danger)
                                             .frame(width: 32, height: 32)
                                     }
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(PressableStyle())
                                     .accessibilityLabel("Убрать позицию")
                                 }
                             }
@@ -503,7 +503,7 @@ private struct OrderComposer: View {
             .alert("Создать заказ?", isPresented: $confirm) {
                 Button("Создать") { Task { await create() } }
                 Button("Назад", role: .cancel) {}
-            } message: { Text("\(buyerName)\n\(total.money(data.currency)) · \(String(lines.count)) поз.") }
+            } message: { Text("\(buyerName)\n\(total.money(data.currency)) · \(RussianPlural.form(lines.count, "позиция", "позиции", "позиций"))") }
             .alert("Заказ", isPresented: Binding(get: { !message.isEmpty }, set: { if !$0 { message = "" } })) {
                 Button("Понятно") {}
             } message: { Text(message) }

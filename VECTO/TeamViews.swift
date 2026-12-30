@@ -77,7 +77,7 @@ struct ChatView: View {
                 HStack(alignment: .bottom, spacing: 10) {
                     Button { attachNote.toggle() } label: {
                         Image(systemName: "paperclip").frame(width: 36, height: 44)
-                    }.buttonStyle(.plain).foregroundStyle(.secondary)
+                    }.buttonStyle(PressableStyle()).foregroundStyle(.secondary)
                     TextField("", text: $message, prompt: Text("Сообщение").foregroundStyle(Color(red: 0.443, green: 0.443, blue: 0.478)), axis: .vertical)
                         .lineLimit(1...4)
                         .submitLabel(.send)
@@ -96,7 +96,7 @@ struct ChatView: View {
                             .frame(width: 36, height: 36)
                             .background(VectoTheme.ink, in: Circle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressableStyle())
                     .disabled(sending || uncertain || clean.isEmpty || clean.count > 2000)
                     .opacity(sending || uncertain || clean.isEmpty || clean.count > 2000 ? 0.38 : 1)
                     .accessibilityLabel("Отправить")
@@ -135,7 +135,7 @@ struct ChatView: View {
                 .foregroundStyle(peer == username ? Color.white : VectoTheme.ink)
                 .padding(.horizontal, 12).frame(minHeight: 32)
                 .background(peer == username ? VectoTheme.ink : VectoTheme.stone, in: Capsule())
-        }.buttonStyle(.plain)
+        }.buttonStyle(PressableStyle())
     }
 
     private func bubble(_ row: TeamMessage) -> some View {
@@ -167,7 +167,7 @@ struct ChatView: View {
                         Button {
                             Task { await remove(row) }
                         } label: { Image(systemName: "trash").font(.system(size: 12)) }
-                            .buttonStyle(.plain).foregroundStyle(mine ? Color.white.opacity(0.7) : VectoTheme.mute)
+                            .buttonStyle(PressableStyle()).foregroundStyle(mine ? Color.white.opacity(0.7) : VectoTheme.mute)
                             .accessibilityLabel("Удалить сообщение")
                     }
                 }
@@ -384,7 +384,7 @@ struct TasksView: View {
                     RoundedRectangle(cornerRadius: 6).strokeBorder(task.done ? Color.clear : Color.primary.opacity(0.35), lineWidth: 1.5)
                     if task.done { Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(VectoTheme.honeyInk) }
                 }.frame(width: 20, height: 20).frame(width: 44, height: 44)
-            }.buttonStyle(.plain).disabled(toggling == task.id)
+            }.buttonStyle(PressableStyle()).disabled(toggling == task.id)
             Button { if canChange { editing = task } } label: {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(task.title).font(.system(size: 16, weight: .semibold))
@@ -400,11 +400,11 @@ struct TasksView: View {
                         }
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
-            }.buttonStyle(.plain).disabled(!canChange)
+            }.buttonStyle(PressableStyle()).disabled(!canChange)
             if canChange {
                 Button { removing = task } label: {
                     Image(systemName: "trash").frame(width: 44, height: 44)
-                }.buttonStyle(.plain).foregroundStyle(.secondary)
+                }.buttonStyle(PressableStyle()).foregroundStyle(.secondary)
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 12)
@@ -643,7 +643,7 @@ struct CalendarBoard: View {
                         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(cell.day == selected ? VectoTheme.honey : Color.primary.opacity(0.1),
                                                                                 lineWidth: cell.day == selected ? 2 : 1))
                         .opacity(cell.inMonth ? 1 : 0.45)
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(PressableStyle())
                 }
             }
             HStack(spacing: 12) {
@@ -716,11 +716,11 @@ struct CalendarBoard: View {
                         .strikethrough(item.done).opacity(item.done ? 0.55 : 1)
                     Text(item.detail).font(.system(size: 13)).foregroundStyle(.secondary)
                 }.frame(maxWidth: .infinity, alignment: .leading)
-            }.buttonStyle(.plain)
+            }.buttonStyle(PressableStyle())
             if case .event(let event) = item,
                event.canChange(username: store.webSession?.account.username, role: store.data?.access.role) {
                 Button { removing = event } label: { Image(systemName: "trash").frame(width: 44, height: 44) }
-                    .buttonStyle(.plain).foregroundStyle(.secondary)
+                    .buttonStyle(PressableStyle()).foregroundStyle(.secondary)
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 10)

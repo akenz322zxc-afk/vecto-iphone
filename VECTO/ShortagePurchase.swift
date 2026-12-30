@@ -156,7 +156,7 @@ struct ShortageBanner: View {
                                 .padding(.horizontal, 10)
                                 .frame(height: 32)
                                 .background(VectoTheme.ink, in: Capsule())
-                                .buttonStyle(.plain)
+                                .buttonStyle(PressableStyle())
                         }
                     }
                 }
@@ -169,7 +169,7 @@ struct ShortageBanner: View {
                             .frame(height: 44)
                             .background(VectoTheme.ink, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressableStyle())
                 }
             }
             .padding(14)

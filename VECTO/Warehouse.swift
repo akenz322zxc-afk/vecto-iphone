@@ -61,6 +61,21 @@ struct Access: Decodable {
     func allows(_ section: String) -> Bool {
         sections.contains(section) && !(hiddenSections ?? []).contains(section)
     }
+
+    init(role: String? = nil, sections: [String], hiddenSections: [String]? = nil) {
+        self.role = role
+        self.sections = sections
+        self.hiddenSections = hiddenSections
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        role = Flex.string(values, .role)
+        sections = (try? values.decodeIfPresent([String].self, forKey: .sections)) ?? []
+        hiddenSections = try? values.decodeIfPresent([String].self, forKey: .hiddenSections)
+    }
+
+    private enum CodingKeys: String, CodingKey { case role, sections, hiddenSections }
 }
 
 enum FaceIDLockTimeout: Int, CaseIterable, Identifiable {
@@ -183,7 +198,8 @@ struct Partner: Decodable, Identifiable {
         if let text = Flex.string(values, .id)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
             return Partner.stableID(text)
         }
-        throw StockError.invalid
+        let fallback = (Flex.string(values, .name) ?? "Контрагент") + "|" + (Flex.string(values, .phone) ?? "")
+        return Partner.stableID(fallback)
     }
 
     private static func decodePhone(_ values: KeyedDecodingContainer<CodingKeys>) -> String? {
@@ -272,7 +288,10 @@ struct Material: Decodable, Identifiable {
     let price: Decimal?
     var basePrice: Decimal? = nil
     var revision: String? = nil
-    var id: String { itemId ?? name }
+    var id: String {
+        if let itemId, !itemId.isEmpty { return itemId }
+        return "\(name)|\(unit)"
+    }
     func needsStock(_ minimum: Decimal?) -> Bool {
         quantity <= 0 || minimum.map { quantity < $0 } == true
     }
@@ -604,7 +623,7 @@ extension Decimal {
         return f
     }
 
-    private static let quantityFormatter = displayFormatter(min: 0, max: 2)
+    private static let quantityFormatter = displayFormatter(min: 0, max: 3, decimalSeparator: ".")
     private static let moneyCentsFormatter = displayFormatter(min: 2, max: 2, decimalSeparator: ".")
     private static let wholeMoneyFormatter = displayFormatter(min: 0, max: 0, decimalSeparator: ".")
     private static let unitPriceFormatter = displayFormatter(min: 2, max: 2, decimalSeparator: ".")
@@ -621,11 +640,11 @@ extension Decimal {
         return formatter.string(from: value) ?? value.stringValue
     }
 
-    /// Weights, quantities and other non-money figures: at most 2 decimals, trailing zeros trimmed.
+    /// Weights, quantities and other non-money figures: at most 3 decimals, trailing zeros trimmed, dot separator.
     var display: String {
         var value = self
         var rounded = Decimal()
-        NSDecimalRound(&rounded, &value, 2, .plain)
+        NSDecimalRound(&rounded, &value, 3, .plain)
         return rounded.formatted(Self.quantityFormatter)
     }
 
@@ -764,6 +783,23 @@ struct ReleasePlan {
         }
     }
 
+    static func previewLines(task: Production, amount: Decimal, materials: [Material]) -> [Line] {
+        guard amount > 0, task.quantity > 0 else { return [] }
+        let stock = Dictionary(grouping: materials, by: \.name)
+        let grouped = Dictionary(grouping: task.ingredients, by: \.material)
+        return grouped.keys.sorted().compactMap { name in
+            guard let items = grouped[name] else { return nil }
+            let total = items.reduce(Decimal.zero) { $0 + $1.quantity }
+            let used = amount == task.quantity ? total : total * amount / task.quantity
+            let row = stock[name]?.count == 1 ? stock[name]?.first : nil
+            return Line(
+                need: Need(material: name, required: total, unit: row?.unit ?? ""),
+                available: row?.quantity ?? 0,
+                used: used
+            )
+        }
+    }
+
     static func shortages(task: Production, amount: Decimal, materials: [Material]) -> [MaterialShortage] {
         guard amount > 0, task.quantity > 0 else { return [] }
         let stock = Dictionary(grouping: materials, by: \.name)
@@ -810,7 +846,10 @@ struct Recipe: Codable, Equatable, Identifiable {
     let ingredients: [Part]
     var created: String? = nil
     var price: Decimal? = nil
-    var id: String { serverId ?? name }
+    var id: String {
+        if let serverId, !serverId.isEmpty { return "recipe:\(serverId)" }
+        return "recipe:\(name)|\(created ?? "")|\(outputUnit)|\(outputQuantity)"
+    }
 
     private enum CodingKeys: String, CodingKey {
         case serverId = "id", name, outputUnit, outputQuantity, ingredients, created, price

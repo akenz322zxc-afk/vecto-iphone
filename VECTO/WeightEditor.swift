@@ -28,7 +28,7 @@ struct WeightPill: View {
             .overlay(Capsule().strokeBorder(VectoTheme.pillLine, lineWidth: 1))
             .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableStyle())
         .disabled(!editable)
         .accessibilityLabel(editable ? "Изменить остаток \(quantity.display) \(unit)" : "Остаток \(quantity.display) \(unit)")
     }
@@ -174,7 +174,7 @@ struct InlineStockEditor: View {
                         .foregroundStyle(VectoTheme.muteSoft)
                         .frame(width: 32, height: 32)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressableStyle())
                 .accessibilityLabel("Очистить")
             }
         }
@@ -210,7 +210,7 @@ struct InlineStockEditor: View {
                     .frame(height: 48)
                     .background(canSave ? VectoTheme.ink : VectoTheme.disabledFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableStyle())
             .disabled(!canSave)
 
             if nextItem != nil {
@@ -225,7 +225,7 @@ struct InlineStockEditor: View {
                         .background(VectoTheme.stone, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(VectoTheme.fieldLine, lineWidth: 1))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressableStyle())
                 .disabled(saving || store.stale || (changed && parsed == nil))
             }
         }
@@ -240,7 +240,7 @@ struct InlineStockEditor: View {
                 .background(Color.white, in: Capsule())
                 .overlay(Capsule().strokeBorder(VectoTheme.fieldLine, lineWidth: 1))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableStyle())
         .disabled(saving || store.stale)
     }
 
