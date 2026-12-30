@@ -148,6 +148,11 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: VECTO-UITests
+          retention-days: 7
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/uitest-artifacts
+            ${{ runner.temp }}/VECTOUITests.xcresult
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -156,8 +161,3 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
           path: ${{ runner.temp }}/uitest-artifacts/screenshots
-          retention-days: 7
-          if-no-files-found: warn
-          path: |
-            ${{ runner.temp }}/uitest-artifacts
-            ${{ runner.temp }}/VECTOUITests.xcresult
