@@ -675,6 +675,15 @@ struct MainTabs: View {
                           menuActive: menu || !primary.contains(selected),
                           choose: { open($0) },
                           create: { actions = true }, more: { menu = true })
+                .padding(.top, 8)
+                .background {
+                    LinearGradient(
+                        colors: [Color(.systemBackground).opacity(0), Color(.systemBackground).opacity(0.92)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .ignoresSafeArea(edges: .bottom)
+                }
         }
         .sheet(isPresented: $menu) {
             WarehouseMenuHost(store: store) { sections }
@@ -1138,6 +1147,7 @@ struct MainTabs: View {
             menuRowLabel(title, subtitle, icon, badge: badge)
         }
         .buttonStyle(PressableStyle())
+        .accessibilityIdentifier("menu.row.\(title)")
     }
 
     private func menuRowLabel(_ title: String, _ subtitle: String, _ icon: String, badge: Int?) -> some View {

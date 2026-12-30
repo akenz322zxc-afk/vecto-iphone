@@ -98,14 +98,12 @@ final class MenuCrashTests: XCTestCase {
         openMenu()
         tapMenuRow("Заказы")
         attachScreenshot("tour-10-orders")
-        if app.navigationBars.buttons["Назад"].waitForExistence(timeout: 2) {
-            app.navigationBars.buttons["Назад"].tap()
-        } else if app.buttons["Готово"].exists {
-            app.buttons["Готово"].tap()
-        }
+        popToDock()
+        tapDock("Обзор")
         openMenu()
         tapMenuRow("Настройки склада")
         attachScreenshot("tour-11-settings")
+        popToDock()
     }
 
     private func openMenu() {
@@ -124,6 +122,18 @@ final class MenuCrashTests: XCTestCase {
         }
         XCTAssertTrue(app.buttons["dock.menu"].waitForExistence(timeout: 6), "App crashed or Menu did not close")
         XCTAssertFalse(app.navigationBars["Меню"].exists)
+    }
+
+    private func popToDock() {
+        for _ in 0..<3 {
+            if app.buttons["dock.menu"].exists && app.buttons["dock.menu"].isHittable { return }
+            if app.navigationBars.buttons.element(boundBy: 0).exists {
+                app.navigationBars.buttons.element(boundBy: 0).tap()
+            } else {
+                app.swipeRight()
+            }
+        }
+        XCTAssertTrue(app.buttons["dock.menu"].waitForExistence(timeout: 4), "Dock did not return after leaving a pushed page")
     }
 
     private func tapDock(_ title: String) {

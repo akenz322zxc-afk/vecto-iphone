@@ -224,6 +224,11 @@ struct ReleaseSheet: View {
                 .font(.system(size: 16, weight: .medium))
                 .tint(VectoTheme.ink)
                 .accessibilityIdentifier("release.partial")
+                .onChange(of: partial) { _, on in
+                    if on, quantity.isEmpty {
+                        quantity = (task.quantity / 2).fieldText
+                    }
+                }
             if partial {
                 VStack(alignment: .leading, spacing: 10) {
                     AmountField(title: "Выпустить сейчас, \(task.unit)", value: $quantity)

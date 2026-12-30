@@ -316,16 +316,17 @@ struct PageHeader: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .center, spacing: 12) {
-                Text(title)
-                    .font(VectoType.largeTitle)
-                    .tracking(-0.6)
-                    .foregroundStyle(VectoTheme.ink)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.82)
-                Spacer(minLength: 8)
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(VectoType.largeTitle)
+                .tracking(-0.6)
+                .foregroundStyle(VectoTheme.ink)
+                .lineLimit(2)
+                .minimumScaleFactor(0.78)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if secondaryTitle != nil || actionTitle != nil {
                 HStack(spacing: 8) {
+                    Spacer(minLength: 0)
                     if let secondaryTitle, let secondaryAction {
                         ActionPill(title: secondaryTitle, icon: "square.stack.3d.up", filled: false, action: secondaryAction)
                             .fixedSize()
@@ -884,10 +885,10 @@ struct StatTile: View {
                 .foregroundStyle(VectoTheme.mute)
                 .lineLimit(1)
             Text(value)
-                .font(.system(size: 16, weight: .semibold).monospacedDigit())
+                .font(.system(size: 15, weight: .semibold).monospacedDigit())
                 .foregroundStyle(warn ? VectoTheme.warning : VectoTheme.ink)
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                .minimumScaleFactor(0.5)
         }
         .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
         .padding(.horizontal, 12)
