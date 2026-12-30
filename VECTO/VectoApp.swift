@@ -13,11 +13,16 @@ struct RemovableDocument: Identifiable {
 @MainActor
 struct VectoApp: App {
     @StateObject private var store = Workspace()
+    @ObservedObject private var crashes = CrashReporter.shared
     @AppStorage(Workspace.faceIDKey) private var faceID = false
     @State private var attemptedUnlock = false
     @State private var backgroundedAt: Date?
     @State private var hideSensitive = false
     @Environment(\.scenePhase) private var phase
+
+    init() {
+        CrashReporter.shared.start()
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -52,6 +57,14 @@ struct VectoApp: App {
             .alert("VECTO", isPresented: Binding(get: { store.alert != nil && store.data != nil }, set: { if !$0 { store.alert = nil } })) {
                 Button("Понятно", role: .cancel) {}
             } message: { Text(store.alert ?? "") }
+            .sheet(isPresented: Binding(
+                get: { crashes.launchReport != nil && !UITestLaunch.enabled },
+                set: { if !$0 { crashes.dismissLaunchReport() } }
+            )) {
+                if let report = crashes.launchReport {
+                    CrashReportLaunchSheet(report: report) { crashes.dismissLaunchReport() }
+                }
+            }
             .task {
                 if UITestLaunch.enabled {
                     store.installUITestDemo()
@@ -332,7 +345,10 @@ private struct DockCapsuleGlass: ViewModifier {
     @ViewBuilder private func liquid(_ content: Content) -> some View {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
-            content.glassEffect(.regular.interactive(), in: Capsule())
+            content
+                .glassEffect(.regular.interactive(), in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.58), lineWidth: 0.5).allowsHitTesting(false))
+                .shadow(color: Color.black.opacity(0.10), radius: 16, y: 6)
         } else {
             fallback(content)
         }
@@ -345,10 +361,11 @@ private struct DockCapsuleGlass: ViewModifier {
         content
             .background {
                 Capsule().fill(.ultraThinMaterial)
-                Capsule().fill(Color.white.opacity(0.78))
+                Capsule().fill(Color.white.opacity(0.42))
             }
             .overlay(Capsule().strokeBorder(Color.white.opacity(0.92), lineWidth: 0.6).allowsHitTesting(false))
             .overlay(Capsule().strokeBorder(Color.black.opacity(0.06), lineWidth: 0.5).allowsHitTesting(false))
+            .shadow(color: Color.black.opacity(0.10), radius: 16, y: 6)
     }
 }
 
@@ -553,23 +570,6 @@ private struct WarehouseDock: View {
     }
 }
 
-/// Hosts the Menu sheet in its own view so presentation does not depend on MainTabs layout.
-private struct WarehouseMenuHost<Content: View>: View {
-    @ObservedObject var store: Workspace
-    let content: Content
-
-    init(store: Workspace, @ViewBuilder content: () -> Content) {
-        self.store = store
-        self.content = content()
-    }
-
-    var body: some View {
-        content
-            .environmentObject(store)
-            .environment(\.locale, Locale(identifier: "ru_RU"))
-    }
-}
-
 struct MainTabs: View {
     let data: Workspace.Snapshot
     @State private var selected = SectionTab.overview
@@ -621,7 +621,9 @@ struct MainTabs: View {
     }
 
     private func open(_ tab: SectionTab, _ scope: Filter? = nil) {
+        CrashReporter.shared.breadcrumb("tab.\(tab.rawValue)")
         actions = false
+        if menu { CrashReporter.shared.breadcrumb("menu.close") }
         menu = false
         query = ""
         selected = tabs.contains(tab) ? tab : .overview
@@ -674,29 +676,38 @@ struct MainTabs: View {
                           jobs: data.pending.count, offersActions: offersActions,
                           menuActive: menu || !primary.contains(selected),
                           choose: { open($0) },
-                          create: { actions = true }, more: { menu = true })
+                          create: {
+                              CrashReporter.shared.breadcrumb("sheet.actions")
+                              actions = true
+                          }, more: {
+                              CrashReporter.shared.breadcrumb("menu.open")
+                              menu = true
+                          })
                 .padding(.top, 10)
                 .padding(.bottom, 4)
                 .frame(maxWidth: .infinity)
-                .background {
-                    VStack(spacing: 0) {
-                        LinearGradient(
-                            colors: [VectoTheme.canvas.opacity(0), VectoTheme.canvas.opacity(0.96)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                        .frame(height: 18)
-                        VectoTheme.canvas.opacity(0.98)
-                    }
-                    .ignoresSafeArea(edges: .bottom)
-                }
         }
-        .sheet(isPresented: $menu) {
-            WarehouseMenuHost(store: store) { sections }
+        .sheet(isPresented: Binding(
+            get: { menu && !CrashReporter.shared.useSafeMenuPresentation },
+            set: { presented in
+                if !presented, menu { CrashReporter.shared.breadcrumb("menu.close") }
+                menu = presented
+            }
+        )) {
+            sections
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
-                .presentationBackground(Color(.systemBackground))
+                .presentationBackground(.ultraThinMaterial)
                 .presentationCornerRadius(28)
+        }
+        .fullScreenCover(isPresented: Binding(
+            get: { menu && CrashReporter.shared.useSafeMenuPresentation },
+            set: { presented in
+                if !presented, menu { CrashReporter.shared.breadcrumb("menu.close") }
+                menu = presented
+            }
+        )) {
+            sections
         }
         .sheet(isPresented: $profile) {
             NavigationStack {
@@ -782,8 +793,7 @@ struct MainTabs: View {
         pagePresented
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(.visible, for: .navigationBar)
-            .toolbarBackground(VectoTheme.canvas.opacity(0.96), for: .navigationBar)
+            .toolbarBackground(.automatic, for: .navigationBar)
             .toolbarColorScheme(.light, for: .navigationBar)
             .enableInteractivePop()
             .toolbar { pageToolbar }
@@ -879,12 +889,6 @@ struct MainTabs: View {
                 .padding(.bottom, VectoTheme.dockClearance)
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: selected)
             }
-            .overlay(alignment: .top) {
-                LinearGradient(colors: [VectoTheme.canvas.opacity(0.96), VectoTheme.canvas.opacity(0)],
-                               startPoint: .top, endPoint: .bottom)
-                    .frame(height: 22)
-                    .allowsHitTesting(false)
-            }
             .vectoKeyboardChrome()
             .refreshable { await store.refresh() }
             .onAppear { refreshSmartFilter() }
@@ -946,7 +950,11 @@ struct MainTabs: View {
         GlassCluster(spacing: 8) {
             HStack(spacing: 10) {
                 if store.busy { ProgressView() }
-                Button { noticeSize = .height(366); notices = true } label: {
+                Button {
+                    CrashReporter.shared.breadcrumb("sheet.notices")
+                    noticeSize = .height(366)
+                    notices = true
+                } label: {
                     Image(systemName: "bell")
                         .overlay(alignment: .topTrailing) {
                             if !store.stale && (data.attention.total > 0 || (store.unread ?? 0) > 0) {
@@ -954,7 +962,10 @@ struct MainTabs: View {
                             }
                         }
                 }.accessibilityLabel("Уведомления")
-                Button("Мой профиль", systemImage: "person.crop.circle.fill") { profile = true }
+                Button("Мой профиль", systemImage: "person.crop.circle.fill") {
+                    CrashReporter.shared.breadcrumb("sheet.profile")
+                    profile = true
+                }
             }
         }
     }
@@ -978,28 +989,31 @@ struct MainTabs: View {
     private var sections: some View {
         NavigationStack {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 16) {
                     menuHeader
-                        .padding(.horizontal, 16)
                     menuQuickActions
                     menuGroup("Операции") { operationsMenu }
-                        .padding(.horizontal, 16)
                     menuGroup("Склад и каталог") { catalogMenu }
-                        .padding(.horizontal, 16)
                     menuGroup("Команда") { teamMenu }
-                        .padding(.horizontal, 16)
                     menuGroup("Аналитика и управление") { manageMenu }
-                        .padding(.horizontal, 16)
                 }
+                .padding(.horizontal, 16)
                 .padding(.top, 8)
                 .padding(.bottom, 28)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollDismissesKeyboard(.interactively)
-            .background(Backdrop())
+            .background(Color(.systemBackground))
             .navigationTitle("Меню")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Готово") { menu = false } } }
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Готово") {
+                        CrashReporter.shared.breadcrumb("menu.close")
+                        menu = false
+                    }
+                }
+            }
             .enableInteractivePop()
         }
     }
@@ -1036,17 +1050,14 @@ struct MainTabs: View {
     }
 
     private var menuQuickActions: some View {
-        GlassCluster(spacing: 8) {
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
-                if canTill { menuPill("Касса", "creditcard") { TillView(currency: data.currency) } }
-                if data.access.allows("sales") { menuPill("Заказы", "doc.text") { CustomerOrders(data: data) } }
-                if tabs.contains(.materials) { menuJump("Склад", "building.2") { open(.materials) } }
-                if data.access.hiddenSections?.contains("tasks") != true {
-                    menuPill("Задачи", "checklist") { TasksView() }
-                }
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+            if canTill { menuPill("Касса", "creditcard") { TillView(currency: data.currency) } }
+            if data.access.allows("sales") { menuPill("Заказы", "doc.text") { CustomerOrders(data: data) } }
+            if tabs.contains(.materials) { menuJump("Склад", "building.2") { open(.materials) } }
+            if data.access.hiddenSections?.contains("tasks") != true {
+                menuPill("Задачи", "checklist") { TasksView() }
             }
         }
-        .padding(.horizontal, 16)
         .padding(.vertical, 2)
     }
 
@@ -1060,7 +1071,12 @@ struct MainTabs: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             VStack(spacing: 0) { content() }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .panel(0)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .strokeBorder(Color.black.opacity(0.06), lineWidth: 0.5)
+                        .allowsHitTesting(false)
+                )
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -1121,7 +1137,8 @@ struct MainTabs: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(VectoTheme.ink)
-        .vectoGlass(Capsule(), interactive: true)
+        .background(.regularMaterial, in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.black.opacity(0.06), lineWidth: 0.5).allowsHitTesting(false))
         .frame(maxWidth: .infinity)
     }
 
@@ -1137,7 +1154,8 @@ struct MainTabs: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(VectoTheme.ink)
-        .vectoGlass(Capsule(), interactive: true)
+        .background(.regularMaterial, in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.black.opacity(0.06), lineWidth: 0.5).allowsHitTesting(false))
         .frame(maxWidth: .infinity)
     }
 
@@ -1496,7 +1514,7 @@ struct MainTabs: View {
                     .frame(maxWidth: .infinity, minHeight: 34, alignment: .topLeading)
             }
             .frame(maxWidth: .infinity, minHeight: hero ? 118 : 132, maxHeight: .infinity, alignment: .topLeading)
-            .panel()
+            .glassCard()
         }.buttonStyle(PressableStyle())
     }
 

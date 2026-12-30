@@ -982,6 +982,22 @@ struct WarehouseSettings: View {
                     Text(faceID ? "\(FaceIDLockTimeout.resolved(faceIDTimeout).lockFootnote) Face ID не спрашивается при каждом открытии." : "Сеанс открывается сразу. Face ID можно включить здесь.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }.panel()
+                NavigationLink {
+                    CrashReportsView()
+                } label: {
+                    HStack {
+                        Text("Отчёты об ошибках")
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundStyle(VectoTheme.ink)
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(VectoTheme.mute)
+                    }
+                    .frame(minHeight: 44)
+                }
+                .buttonStyle(PressableStyle())
+                .panel()
             }.padding(16)
         }
         .vectoKeyboardChrome()
@@ -1001,6 +1017,7 @@ struct WarehouseSettings: View {
         working = true
         defer { working = false }
         do {
+            CrashReporter.shared.breadcrumb("save.settings")
             try await api.saveSettings(try SettingsDraft(companyName: company, currency: currency, threshold: threshold))
             store.refreshSoon()
             saved = true

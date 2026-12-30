@@ -13,6 +13,11 @@ final class MenuCrashTests: XCTestCase {
 
     func testMenuOpensWithoutCrashAndDockStaysStable() throws {
         attachScreenshot("01-overview-dock")
+        if app.scrollViews.firstMatch.exists {
+            app.scrollViews.firstMatch.swipeUp()
+            attachScreenshot("01b-overview-dock-glass")
+            app.scrollViews.firstMatch.swipeDown()
+        }
 
         for cycle in 1...3 {
             openMenu()
@@ -103,8 +108,17 @@ final class MenuCrashTests: XCTestCase {
 
     func testScreenshotTour() throws {
         attachScreenshot("tour-01-overview")
+        if app.scrollViews.firstMatch.exists {
+            app.scrollViews.firstMatch.swipeUp()
+            attachScreenshot("tour-01b-overview-scrolled-glass")
+            app.scrollViews.firstMatch.swipeDown()
+        }
         tapDock("Склад")
         attachScreenshot("tour-02-warehouse-table")
+        if app.scrollViews.firstMatch.exists {
+            app.scrollViews.firstMatch.swipeUp()
+            attachScreenshot("tour-02b-warehouse-under-dock")
+        }
         switchToCardsIfNeeded()
         attachScreenshot("tour-03-warehouse-cards")
         tapDock("Закупки")
