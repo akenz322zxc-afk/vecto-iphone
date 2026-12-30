@@ -275,7 +275,14 @@ extension CrashSignalStorage {
         folderPath.withUnsafeBufferPointer { folder in
             reportPath.withUnsafeMutableBufferPointer { path in
                 guard let folderBase = folder.baseAddress, let pathBase = path.baseAddress else { return }
-                _ = snprintf(pathBase, path.count, "%s/signal-%d-%d.txt", folderBase, stamp, sig)
+                memset(pathBase, 0, path.count)
+                var offset = 0
+                offset = appendCString(pathBase, capacity: path.count, offset: offset, folderBase)
+                offset = appendLiteral(pathBase, capacity: path.count, offset: offset, "/signal-")
+                offset = appendInt(pathBase, capacity: path.count, offset: offset, stamp)
+                offset = appendLiteral(pathBase, capacity: path.count, offset: offset, "-")
+                offset = appendInt(pathBase, capacity: path.count, offset: offset, Int(sig))
+                _ = appendLiteral(pathBase, capacity: path.count, offset: offset, ".txt")
             }
         }
         let fd = reportPath.withUnsafeBufferPointer { pointer in
@@ -302,6 +309,53 @@ extension CrashSignalStorage {
         }
         fsync(fd)
         close(fd)
+    }
+
+    private static func appendCString(_ dest: UnsafeMutablePointer<CChar>, capacity: Int, offset: Int, _ src: UnsafePointer<CChar>) -> Int {
+        var index = offset
+        var cursor = src
+        while index < capacity - 1 && cursor.pointee != 0 {
+            dest[index] = cursor.pointee
+            index += 1
+            cursor = cursor.advanced(by: 1)
+        }
+        dest[index] = 0
+        return index
+    }
+
+    private static func appendLiteral(_ dest: UnsafeMutablePointer<CChar>, capacity: Int, offset: Int, _ text: StaticString) -> Int {
+        var index = offset
+        text.withUTF8Buffer { buffer in
+            for byte in buffer where index < capacity - 1 {
+                dest[index] = CChar(bitPattern: byte)
+                index += 1
+            }
+        }
+        dest[index] = 0
+        return index
+    }
+
+    private static func appendInt(_ dest: UnsafeMutablePointer<CChar>, capacity: Int, offset: Int, _ value: Int) -> Int {
+        var n = value
+        var digits: [UInt8] = []
+        if n == 0 { digits = [48] }
+        let negative = n < 0
+        if negative { n = -n }
+        while n > 0 {
+            digits.append(UInt8(48 + n % 10))
+            n /= 10
+        }
+        var index = offset
+        if negative, index < capacity - 1 {
+            dest[index] = 45
+            index += 1
+        }
+        for digit in digits.reversed() where index < capacity - 1 {
+            dest[index] = CChar(digit)
+            index += 1
+        }
+        dest[index] = 0
+        return index
     }
 
     private static func writeCString(_ fd: Int32, _ text: String) {
