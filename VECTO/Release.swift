@@ -157,7 +157,7 @@ struct ReleaseSheet: View {
         NavigationStack {
             ScrollViewReader { proxy in
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 12) {
                         headerCard
                         partialCard
                         resultCard
@@ -213,13 +213,13 @@ struct ReleaseSheet: View {
                 }
                 Spacer(minLength: 0)
             }
-            .padding(16)
+            .padding(12)
         }
         .panel(0)
     }
 
     private var partialCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             Toggle("Выпустить часть", isOn: $partial.animation(.snappy(duration: 0.22)))
                 .font(.system(size: 16, weight: .medium))
                 .tint(VectoTheme.ink)
@@ -250,7 +250,7 @@ struct ReleaseSheet: View {
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
-        .padding(16)
+        .padding(12)
         .panel(0)
     }
 

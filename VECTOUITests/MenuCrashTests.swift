@@ -66,6 +66,7 @@ final class MenuCrashTests: XCTestCase {
             } else if app.buttons["release.partial"].exists {
                 app.buttons["release.partial"].tap()
             }
+            if app.scrollViews.firstMatch.exists { app.scrollViews.firstMatch.swipeUp() }
             attachScreenshot("09-release-partial")
             app.buttons["Отмена"].tap()
         }
