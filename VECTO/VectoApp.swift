@@ -29,7 +29,7 @@ struct VectoApp: App {
             ZStack {
                 Backdrop()
                 Group {
-                    if let data = store.data {
+                    if store.data != nil {
                         MainTabs()
                             .task { if !store.uiTesting { await store.follow() } }
                             .task { if !store.uiTesting { await store.monitorConnectivity() } }
@@ -1435,6 +1435,19 @@ struct MainTabs: View {
                 if tab != tabs.last { Divider().padding(.leading, 34) }
             }
         }.panel()
+    }
+
+    private func sectionCount(_ tab: SectionTab) -> Int? {
+        switch tab {
+        case .purchases: return data.waiting.count
+        case .production: return data.pending.count
+        case .sales: return data.sales == nil ? nil : data.attention.shipments
+        case .materials: return data.stock.count
+        case .products: return data.products?.count
+        case .partners: return data.partners?.count
+        case .recipes: return data.recipes?.count
+        case .overview: return nil
+        }
     }
 
     private func compactLabel(_ tab: SectionTab) -> String {
