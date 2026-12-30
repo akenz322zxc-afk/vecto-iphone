@@ -1007,7 +1007,10 @@ struct MainTabs: View {
     private var menuHeader: some View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 6) {
-                Text(data.settings?.companyName ?? "VECTO")
+                Text({
+                    let name = data.settings?.companyName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    return name.isEmpty ? "VECTO" : name
+                }())
                     .font(.system(size: 22, weight: .semibold))
                     .tracking(-0.4)
                     .foregroundStyle(VectoTheme.ink)
@@ -1465,8 +1468,8 @@ struct MainTabs: View {
                         data.waiting.isEmpty ? "Ожидают приёмки" : "На \(transitSum.money(data.currency))") { open(.purchases, .open) }
                 }
                 if tabs.contains(.materials) {
-                    kpi("Низкие остатки", "\(data.attention.shortages)",
-                        data.attention.shortages == 0 ? "Все остатки в норме" : "На минимуме или ниже",
+                    kpi("Мало и нет", "\(data.attention.shortages)",
+                        data.attention.shortages == 0 ? "Все остатки в норме" : "Ниже нормы или нет запаса",
                         warn: data.attention.shortages > 0) { open(.materials, .open) }
                 }
             }
@@ -1706,7 +1709,7 @@ struct MainTabs: View {
                             .tint(i == 0 ? Color.copper : Color.stockOK)
                     }
                 }
-                Text("В оценке \(String(values.count)) из \(String(data.stock.count)) позиций").font(.caption).foregroundStyle(.secondary)
+                Text("В оценке \(values.count) из \(RussianPlural.form(data.stock.count, "позиция", "позиции", "позиций"))").font(.caption).foregroundStyle(.secondary)
             }.panel()
         }.buttonStyle(PressableStyle())
         tile(.materials, "Мало или нет в наличии", data.attention.shortages, .open)
@@ -1859,11 +1862,13 @@ struct MainTabs: View {
         let valuation = selected == .products
             ? rows.compactMap { item -> Decimal? in item.price.map { item.quantity * $0 } }.reduce(Decimal.zero, +)
             : (InventoryValuation(stock: data.stock, lots: data.stockLots, supplier: nil).total ?? 0)
-        return HStack(spacing: 8) {
-            StatTile(caption: "Позиций", value: "\(rows.count)")
+        return VStack(spacing: 8) {
             StatTile(caption: "Стоимость", value: valuation.money(data.currency))
-            StatTile(caption: "Мало", value: "\(summary.low)", warn: summary.low > 0) {
-                stockScope = stockScope == .attention ? .all : .attention
+            HStack(spacing: 8) {
+                StatTile(caption: "Позиций", value: "\(rows.count)")
+                StatTile(caption: "Мало и нет", value: "\(summary.low)", warn: summary.low > 0) {
+                    stockScope = stockScope == .attention ? .all : .attention
+                }
             }
         }
     }
@@ -2005,7 +2010,7 @@ struct MainTabs: View {
                                        open: { editing = $0 })
                         } else {
                             LazyVStack(spacing: 0) {
-                                ForEach(Array(items.enumerated()), id: \.element.id) { index, row in
+                                ForEach(Array(items.enumerated()), id: \.offset) { index, row in
                                     materialCard(row, threshold)
                                     if index < items.count - 1 {
                                         Rectangle().fill(VectoTheme.line).frame(height: 0.5).padding(.leading, 14)
@@ -2059,7 +2064,7 @@ struct MainTabs: View {
                     pending: { $0.status == "pending" },
                     total: { rows in
                         let units = Set(rows.map(\.unit))
-                        guard units.count == 1, let unit = units.first else { return "\(rows.count) поз." }
+                        guard units.count == 1, let unit = units.first else { return RussianPlural.form(rows.count, "позиция", "позиции", "позиций") }
                         let sum = rows.reduce(Decimal.zero) { $0 + ($1.planQuantity ?? $1.quantity) }
                         return "\(sum.display) \(unit)"
                     }
@@ -2604,7 +2609,7 @@ private struct CreateDocument: View {
 
     private func summary(_ batch: DocumentBatch) -> String {
         let orders = batch.records
-        var line = "Позиций: \(orders.count)"
+        var line = RussianPlural.form(orders.count, "позиция", "позиции", "позиций")
         if orders.count == 1, let entry = orders.first {
             line = (entry.payload.name ?? entry.payload.materialName ?? entry.payload.productName ?? "") + "\n" + detail(entry)
         } else if kind != .production {
@@ -2687,8 +2692,8 @@ private struct MovementView: View {
             VStack(alignment: .leading, spacing: 14) {
                 Picker("Период", selection: $days) {
                     Text("Сегодня").tag(1)
-                    Text("7 дней").tag(7)
-                    Text("30 дней").tag(30)
+                    Text(RussianPlural.form(7, "день", "дня", "дней")).tag(7)
+                    Text(RussianPlural.form(30, "день", "дня", "дней")).tag(30)
                 }.pickerStyle(.segmented)
                 Text("\(WarehouseDate.label(report.first)) — \(WarehouseDate.label(report.last)) · Ташкент")
                     .font(.footnote).foregroundStyle(.secondary)

@@ -3,6 +3,11 @@ import Foundation
 enum UITestLaunch {
     static var enabled: Bool {
         ProcessInfo.processInfo.arguments.contains("-uiTestDemo")
+            || ProcessInfo.processInfo.arguments.contains("-uiTestSparse")
+    }
+
+    static var sparse: Bool {
+        ProcessInfo.processInfo.arguments.contains("-uiTestSparse")
     }
 }
 
@@ -145,6 +150,38 @@ extension Workspace.Snapshot {
             settings: SettingsSummary(companyName: "Кондитерская «Ширин»", currency: "USD", lowStockThreshold: 10),
             recipes: recipes,
             sales: sales
+        )
+    }
+
+    /// Mimics a live server payload with missing optionals, empty lists, and duplicate names.
+    static var uiTestSparse: Workspace.Snapshot {
+        let stock = [
+            Material(itemId: nil, name: "Мука", unit: "кг", quantity: 0, price: nil),
+            Material(itemId: nil, name: "Мука", unit: "кг", quantity: 3.25, price: 1200),
+            Material(itemId: "m3", name: "", unit: "шт", quantity: 4, price: nil)
+        ].filter { !$0.name.isEmpty }
+        let recipes = [
+            Recipe(name: "Хлеб", outputUnit: "шт", outputQuantity: 10, ingredients: [
+                .init(material: "Мука", quantity: 400, unit: "г")
+            ], created: "2026-12-01"),
+            Recipe(name: "Хлеб", outputUnit: "шт", outputQuantity: 12, ingredients: [], created: "2026-12-02")
+        ]
+        let partners = [
+            Partner(id: 1, name: "Нурли", kind: nil, phone: nil, balance: nil),
+            Partner(id: 2, name: "Нурли", kind: "supplier", phone: nil, balance: nil)
+        ]
+        return Workspace.Snapshot(
+            access: Access(role: nil, sections: ["materials", "products", "production", "purchases", "sales", "counterparties", "recipes", "reports"], hiddenSections: nil),
+            stock: stock,
+            purchases: [
+                Purchase(id: 1, received: false, receivedDate: nil, materialName: "Мука", quantity: 10, unit: nil, date: "", price: nil, counterpartyId: nil)
+            ],
+            production: [],
+            products: nil,
+            partners: partners,
+            settings: SettingsSummary(companyName: "  ", currency: nil, lowStockThreshold: nil),
+            recipes: recipes,
+            sales: nil
         )
     }
 }

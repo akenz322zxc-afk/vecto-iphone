@@ -368,6 +368,12 @@ precondition(RussianPlural.form(1, "задача", "задачи", "задач")
 precondition(RussianPlural.form(3, "задача", "задачи", "задач") == "3 задачи")
 precondition(RussianPlural.form(5, "задача", "задачи", "задач") == "5 задач")
 precondition(RussianPlural.form(21, "задача", "задачи", "задач") == "21 задача")
+for (count, word) in [(1, "позиция"), (2, "позиции"), (5, "позиций"), (11, "позиций"), (21, "позиция"), (22, "позиции"), (25, "позиций")] {
+    precondition(RussianPlural.plural(count, "позиция", "позиции", "позиций") == "\(count) \(word)")
+}
+precondition(RussianPlural.form(1, "заказ", "заказа", "заказов") == "1 заказ")
+precondition(RussianPlural.form(2, "день", "дня", "дней") == "2 дня")
+precondition(RussianPlural.form(11, "день", "дня", "дней") == "11 дней")
 let openTask = try decoder.decode(TeamTask.self, from: Data(#"{"id":11,"title":"Сверить муку","note":"Склад","due":"2026-12-20","assignee":"Анна","author":"admin","status":"open"}"#.utf8))
 precondition(openTask.open && openTask.overdue(on: "2026-12-25") && openTask.canChange(username: "admin", role: "storekeeper"))
 precondition(!openTask.canChange(username: "other", role: "manager"))

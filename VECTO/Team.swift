@@ -1,6 +1,10 @@
 import Foundation
 
 enum RussianPlural {
+    static func plural(_ count: Int, _ one: String, _ few: String, _ many: String) -> String {
+        form(count, one, few, many)
+    }
+
     static func form(_ count: Int, _ one: String, _ few: String, _ many: String) -> String {
         let n = abs(count) % 100
         let d = n % 10

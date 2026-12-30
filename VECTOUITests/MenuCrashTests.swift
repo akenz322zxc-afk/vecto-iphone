@@ -76,6 +76,31 @@ final class MenuCrashTests: XCTestCase {
         XCTAssertTrue(app.buttons["dock.menu"].exists)
     }
 
+    func testMenuSurvivesSparseServerShapedWorkspace() throws {
+        app.terminate()
+        app.launchArguments = ["-uiTestSparse"]
+        app.launch()
+        XCTAssertTrue(app.buttons["dock.menu"].waitForExistence(timeout: 12), "Sparse workspace did not reach the dock")
+        openMenu()
+        attachScreenshot("sparse-menu")
+        let menu = app.scrollViews.firstMatch
+        if menu.exists {
+            menu.swipeUp()
+            menu.swipeDown()
+        }
+        tapMenuRow("Склад")
+        XCTAssertTrue(app.buttons["dock.menu"].waitForExistence(timeout: 6), "Sparse warehouse crashed")
+        openMenu()
+        tapMenuRow("Рецепты")
+        XCTAssertTrue(app.buttons["dock.menu"].waitForExistence(timeout: 6), "Sparse recipes crashed")
+        openMenu()
+        tapMenuRow("Контрагенты")
+        XCTAssertTrue(app.buttons["dock.menu"].waitForExistence(timeout: 6), "Sparse partners crashed")
+        openMenu()
+        closeMenu()
+        XCTAssertTrue(app.buttons["dock.menu"].exists)
+    }
+
     func testScreenshotTour() throws {
         attachScreenshot("tour-01-overview")
         tapDock("Склад")

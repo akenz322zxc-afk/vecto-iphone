@@ -42,7 +42,7 @@ struct RecipesBoard: View {
                 recipeTable(items)
             } else {
                 LazyVStack(spacing: 12) {
-                    ForEach(items) { recipe in
+                    ForEach(Array(items.enumerated()), id: \.offset) { _, recipe in
                         recipeCard(recipe)
                     }
                 }
@@ -73,7 +73,7 @@ struct RecipesBoard: View {
             trailingSwipe: { recipe in [CardSwipeAction("Изменить", icon: "pencil", run: { editing = recipe })] }
         ) { recipe, _ in
             HStack(spacing: 8) {
-                TableNameCell(title: recipe.name, subtitle: "\(recipe.ingredients.count) поз. сырья")
+                TableNameCell(title: recipe.name, subtitle: RussianPlural.form(recipe.ingredients.count, "позиция", "позиции", "позиций") + " сырья")
                 TableValueCell(text: "\(recipe.outputQuantity.display) \(recipe.outputUnit)", width: VectoTableMetrics.qty)
                 TableValueCell(text: recipeCost(recipe)?.moneyDisplay(currency: data.currency) ?? "—", width: VectoTableMetrics.sum)
             }
@@ -111,7 +111,7 @@ struct RecipesBoard: View {
                 SectionGlyph(symbol: "book.closed")
                 VStack(alignment: .leading, spacing: 4) {
                     Text(recipe.name).font(.system(size: 16, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
-                    Text("\(String(recipe.ingredients.count)) поз. сырья")
+                    Text(RussianPlural.form(recipe.ingredients.count, "позиция", "позиции", "позиций") + " сырья")
                         .font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 8)
@@ -518,7 +518,7 @@ struct PartnersBoard: View {
                 partnerTable(items)
             } else {
                 LazyVStack(spacing: 12) {
-                    ForEach(items, id: \.id) { partner in
+                    ForEach(Array(items.enumerated()), id: \.offset) { _, partner in
                         partnerCard(partner)
                     }
                 }
@@ -757,7 +757,7 @@ struct ReportsHub: View {
             ("Отгружено", NSDecimalNumber(decimal: report.shipped.value).doubleValue)
         ]
         return VStack(alignment: .leading, spacing: 10) {
-            Text("Движение за 7 дней").font(.headline)
+            Text("Движение за \(RussianPlural.form(7, "день", "дня", "дней"))").font(.headline)
             Chart(bars, id: \.0) { item in
                 BarMark(x: .value("Показатель", item.0), y: .value("Сумма", item.1))
                     .foregroundStyle(item.0 == "Принято" ? Color.copper : Color.stockOK)
@@ -773,7 +773,7 @@ struct ReportsHub: View {
             VStack(alignment: .leading, spacing: 12) {
                 PageHeader(title: item.title, subtitle: item.description)
                 Picker("Период", selection: $period) {
-                    Text("30 дней").tag("30d")
+                    Text(RussianPlural.form(30, "день", "дня", "дней")).tag("30d")
                     Text("Месяц").tag("month")
                     Text("Всё время").tag("all")
                 }.pickerStyle(.segmented)
@@ -899,8 +899,8 @@ struct MovementSummary: View {
             Text("Движение за период").font(.headline)
             Picker("Период", selection: $days) {
                 Text("Сегодня").tag(1)
-                Text("7 дней").tag(7)
-                Text("30 дней").tag(30)
+                Text(RussianPlural.form(7, "день", "дня", "дней")).tag(7)
+                Text(RussianPlural.form(30, "день", "дня", "дней")).tag(30)
             }.pickerStyle(.segmented)
             if data.access.allows("purchases") {
                 LabeledContent("Принято", value: "\(report.received.count) док. · \(report.received.value.money(data.currency))")

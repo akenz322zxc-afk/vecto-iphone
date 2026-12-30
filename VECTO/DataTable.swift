@@ -238,7 +238,7 @@ struct DateGroupInfo: Identifiable, Hashable {
     let total: String?
     let pending: Bool
 
-    var subtitle: String { "\(count) поз." }
+    var subtitle: String { RussianPlural.form(count, "позиция", "позиции", "позиций") }
 
     var statusTitle: String {
         if pendingCount > 0 { return "\(pendingCount) в работе" }

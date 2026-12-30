@@ -281,7 +281,7 @@ struct ReleaseSheet: View {
                 .textCase(.uppercase)
                 .tracking(0.7)
                 .foregroundStyle(VectoTheme.mute)
-            Text("\(lines.count) позиции · спишется \(usedTotal.display) \(unit)")
+            Text("\(RussianPlural.form(lines.count, "позиция", "позиции", "позиций")) · спишется \(usedTotal.display) \(unit)")
                 .font(.system(size: 13, weight: .medium).monospacedDigit())
                 .foregroundStyle(VectoTheme.mute)
             VStack(spacing: 0) {
@@ -323,10 +323,17 @@ struct ReleaseSheet: View {
             .accessibilityIdentifier("release.save")
         }
         .padding(.horizontal, 16)
-        .padding(.top, 10)
+        .padding(.top, 12)
         .padding(.bottom, 12)
-        .background(VectoTheme.canvas.opacity(0.96))
-        .background(.ultraThinMaterial)
+        .frame(maxWidth: .infinity)
+        .background {
+            Rectangle()
+                .fill(.ultraThinMaterial)
+                .overlay(alignment: .top) {
+                    Rectangle().fill(Color.white.opacity(0.55)).frame(height: 0.5)
+                }
+        }
+        .vectoGlass(Rectangle(), interactive: false)
     }
 
     private func resultRow(_ title: String, _ value: String) -> some View {

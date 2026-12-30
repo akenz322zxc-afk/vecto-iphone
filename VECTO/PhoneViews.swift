@@ -31,7 +31,7 @@ struct InventorySummary: View {
                             Text(total.money(data.currency))
                                 .font(.system(.title2, design: .rounded, weight: .bold)).monospacedDigit()
                                 .minimumScaleFactor(0.78).fixedSize(horizontal: false, vertical: true)
-                            Text(valuation.unpriced > 0 ? "Без цены · \(String(valuation.unpriced)) поз." :
+                            Text(valuation.unpriced > 0 ? "Без цены · \(RussianPlural.form(valuation.unpriced, "позиция", "позиции", "позиций"))" :
                                  (supplier == nil ? "По средним ценам партий" : "По партиям поставщика"))
                                 .font(.footnote).foregroundStyle(.secondary)
                         } else {

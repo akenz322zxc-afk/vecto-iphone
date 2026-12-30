@@ -316,14 +316,21 @@ struct PageHeader: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             Text(title)
                 .font(VectoType.largeTitle)
                 .tracking(-0.6)
                 .foregroundStyle(VectoTheme.ink)
                 .lineLimit(2)
-                .minimumScaleFactor(0.78)
+                .minimumScaleFactor(0.9)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            if let subtitle, !subtitle.isEmpty {
+                Text(subtitle)
+                    .font(.subheadline)
+                    .foregroundStyle(VectoTheme.mute)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if secondaryTitle != nil || actionTitle != nil {
                 HStack(spacing: 8) {
                     Spacer(minLength: 0)
@@ -336,13 +343,7 @@ struct PageHeader: View {
                             .fixedSize()
                     }
                 }
-            }
-            if let subtitle, !subtitle.isEmpty {
-                Text(subtitle)
-                    .font(.subheadline)
-                    .foregroundStyle(VectoTheme.mute)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 4)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -885,10 +886,10 @@ struct StatTile: View {
                 .foregroundStyle(VectoTheme.mute)
                 .lineLimit(1)
             Text(value)
-                .font(.system(size: 15, weight: .semibold).monospacedDigit())
+                .font(.system(size: 22, weight: .semibold).monospacedDigit())
                 .foregroundStyle(warn ? VectoTheme.warning : VectoTheme.ink)
                 .lineLimit(1)
-                .minimumScaleFactor(0.5)
+                .minimumScaleFactor(0.9)
         }
         .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
         .padding(.horizontal, 12)

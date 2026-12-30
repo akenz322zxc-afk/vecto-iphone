@@ -182,7 +182,7 @@ struct CustomerOrders: View {
         VStack(alignment: .leading, spacing: 8) {
             Label("Проверьте отправку", systemImage: "clock.arrow.circlepath").font(.headline)
             Text(data.index.partnerNames[String(saved.draft.partyId)] ?? "Покупатель №\(saved.draft.partyId)")
-            LabeledContent("\(String(saved.draft.lines.count)) поз.", value: "\(saved.total.money(data.currency))")
+            LabeledContent(RussianPlural.form(saved.draft.lines.count, "позиция", "позиции", "позиций"), value: "\(saved.total.money(data.currency))")
             Text(WarehouseDate.clock(saved.created)).font(.caption)
             Text("Нет подтверждения от склада. Сначала сверьте заказ со списком.").font(.footnote)
             if canCreate && saved.mayRetry(at: Date()) {
@@ -503,7 +503,7 @@ private struct OrderComposer: View {
             .alert("Создать заказ?", isPresented: $confirm) {
                 Button("Создать") { Task { await create() } }
                 Button("Назад", role: .cancel) {}
-            } message: { Text("\(buyerName)\n\(total.money(data.currency)) · \(String(lines.count)) поз.") }
+            } message: { Text("\(buyerName)\n\(total.money(data.currency)) · \(RussianPlural.form(lines.count, "позиция", "позиции", "позиций"))") }
             .alert("Заказ", isPresented: Binding(get: { !message.isEmpty }, set: { if !$0 { message = "" } })) {
                 Button("Понятно") {}
             } message: { Text(message) }

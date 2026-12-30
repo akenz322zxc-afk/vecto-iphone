@@ -61,6 +61,21 @@ struct Access: Decodable {
     func allows(_ section: String) -> Bool {
         sections.contains(section) && !(hiddenSections ?? []).contains(section)
     }
+
+    init(role: String? = nil, sections: [String], hiddenSections: [String]? = nil) {
+        self.role = role
+        self.sections = sections
+        self.hiddenSections = hiddenSections
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        role = Flex.string(values, .role)
+        sections = (try? values.decodeIfPresent([String].self, forKey: .sections)) ?? []
+        hiddenSections = try? values.decodeIfPresent([String].self, forKey: .hiddenSections)
+    }
+
+    private enum CodingKeys: String, CodingKey { case role, sections, hiddenSections }
 }
 
 enum FaceIDLockTimeout: Int, CaseIterable, Identifiable {
@@ -183,7 +198,8 @@ struct Partner: Decodable, Identifiable {
         if let text = Flex.string(values, .id)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
             return Partner.stableID(text)
         }
-        throw StockError.invalid
+        let fallback = (Flex.string(values, .name) ?? "Контрагент") + "|" + (Flex.string(values, .phone) ?? "")
+        return Partner.stableID(fallback)
     }
 
     private static func decodePhone(_ values: KeyedDecodingContainer<CodingKeys>) -> String? {
@@ -272,7 +288,10 @@ struct Material: Decodable, Identifiable {
     let price: Decimal?
     var basePrice: Decimal? = nil
     var revision: String? = nil
-    var id: String { itemId ?? name }
+    var id: String {
+        if let itemId, !itemId.isEmpty { return itemId }
+        return "\(name)|\(unit)"
+    }
     func needsStock(_ minimum: Decimal?) -> Bool {
         quantity <= 0 || minimum.map { quantity < $0 } == true
     }
@@ -827,7 +846,10 @@ struct Recipe: Codable, Equatable, Identifiable {
     let ingredients: [Part]
     var created: String? = nil
     var price: Decimal? = nil
-    var id: String { serverId ?? name }
+    var id: String {
+        if let serverId, !serverId.isEmpty { return "recipe:\(serverId)" }
+        return "recipe:\(name)|\(created ?? "")|\(outputUnit)|\(outputQuantity)"
+    }
 
     private enum CodingKeys: String, CodingKey {
         case serverId = "id", name, outputUnit, outputQuantity, ingredients, created, price
