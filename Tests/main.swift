@@ -412,7 +412,7 @@ precondition(chat.canDelete(username: "petr", role: "admin", peer: nil))
 precondition(!chat.canDelete(username: "petr", role: "admin", peer: "anna"))
 let recipeJSON = #"{"id":77,"name":"Хлеб белый","outputUnit":"шт","outputQuantity":1,"ingredients":[{"material":"Мука","quantity":400,"unit":"г"}]}"#
 let storedRecipe = try decoder.decode(Recipe.self, from: Data(recipeJSON.utf8))
-precondition(storedRecipe.serverId == "77" && storedRecipe.id == "77")
+precondition(storedRecipe.serverId == "77" && storedRecipe.id == "recipe:77")
 let recipeDraft = try RecipeDraft(name: "Хлеб белый", outputUnit: "шт", outputQuantity: "1", ingredients: [("Мука", "400", "г")])
 precondition(recipeDraft.ingredients.count == 1 && recipeDraft.outputQuantity == 1)
 precondition((try? RecipeDraft(name: "", outputUnit: "шт", outputQuantity: "1", ingredients: [("Мука", "400", "г")])) == nil)
