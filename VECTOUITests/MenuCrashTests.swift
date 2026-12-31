@@ -140,7 +140,7 @@ final class MenuCrashTests: XCTestCase {
             if app.buttons["Отмена"].waitForExistence(timeout: 1) {
                 app.buttons["Отмена"].tap()
             } else {
-                purchaseRow.tap()
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.22)).tap()
             }
         }
         tapDock("Производство")

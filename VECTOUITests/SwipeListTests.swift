@@ -27,7 +27,7 @@ final class SwipeListTests: XCTestCase {
 
         revealDelete(on: firstSwipeRow())
         XCTAssertTrue(deleteButton().waitForExistence(timeout: 3))
-        deleteButton().tap()
+        tapDelete()
         confirmDelete()
         XCTAssertTrue(waitForCount(before - 1), "Warehouse count should drop by 1, was \(listCount()) from \(before)")
         XCTAssertEqual(listCount(), before - 1)
@@ -51,7 +51,7 @@ final class SwipeListTests: XCTestCase {
 
         revealDelete(on: firstSwipeRow())
         XCTAssertTrue(deleteButton().waitForExistence(timeout: 3))
-        deleteButton().tap()
+        tapDelete()
         confirmDelete()
         XCTAssertTrue(waitForCount(before - 1), "Purchases count should drop by 1, was \(listCount()) from \(before)")
         XCTAssertEqual(listCount(), before - 1)
@@ -89,6 +89,14 @@ final class SwipeListTests: XCTestCase {
     private func firstSwipeRow() -> XCUIElement {
         let rows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "list.row."))
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 6), "No swipeable list row found")
+        let dockTop = app.buttons["dock.menu"].frame.minY - 8
+        for index in 0..<rows.count {
+            let row = rows.element(boundBy: index)
+            let frame = row.frame
+            if row.isHittable, frame.minY > 160, frame.maxY < dockTop, frame.height > 40 {
+                return row
+            }
+        }
         return rows.firstMatch
     }
 
@@ -117,9 +125,19 @@ final class SwipeListTests: XCTestCase {
             start.press(forDuration: 0.05, thenDragTo: end)
         }
         if deleteButton().exists {
-            row.tap()
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.42)).tap()
         }
         _ = deleteButton().waitForNonExistence(timeout: 2)
+    }
+
+    private func tapDelete() {
+        let button = deleteButton()
+        XCTAssertTrue(button.waitForExistence(timeout: 3))
+        if button.isHittable {
+            button.tap()
+        } else {
+            button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
     }
 
     private func deleteButton() -> XCUIElement {
@@ -129,10 +147,16 @@ final class SwipeListTests: XCTestCase {
     }
 
     private func confirmDelete() {
-        let dialogDelete = app.buttons["Удалить"]
-        if dialogDelete.waitForExistence(timeout: 3) {
-            dialogDelete.tap()
+        XCTAssertTrue(app.staticTexts["Удалить запись?"].waitForExistence(timeout: 3) || app.buttons["Удалить"].waitForExistence(timeout: 2))
+        let matches = app.buttons.matching(NSPredicate(format: "label == %@", "Удалить"))
+        for index in 0..<matches.count {
+            let button = matches.element(boundBy: index)
+            if button.identifier != "swipe.delete", button.isHittable {
+                button.tap()
+                return
+            }
         }
+        matches.element(boundBy: max(matches.count - 1, 0)).tap()
     }
 
     private func expandFirstDateGroupIfNeeded() {
