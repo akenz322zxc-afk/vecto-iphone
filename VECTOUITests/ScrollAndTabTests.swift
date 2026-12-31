@@ -1,0 +1,204 @@
+import XCTest
+
+final class ScrollAndTabTests: XCTestCase {
+    private var app: XCUIApplication!
+
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launchArguments = ["-uiTestDemo"]
+        app.launch()
+        XCTAssertTrue(app.buttons["dock.menu"].waitForExistence(timeout: 12), "Menu button did not appear")
+    }
+
+    func testScrollStartsOnWarehouseTableRow() throws {
+        tapDock("Склад")
+        switchToTableIfNeeded()
+        assertScrollStartsOnRow(context: "Warehouse table")
+        revealDeleteOnFirstRow()
+    }
+
+    func testScrollStartsOnWarehouseCardRow() throws {
+        tapDock("Склад")
+        switchToCardsIfNeeded()
+        assertScrollStartsOnRow(context: "Warehouse cards")
+        revealDeleteOnFirstRow()
+    }
+
+    func testScrollStartsOnPurchasesRow() throws {
+        tapDock("Закупки")
+        expandFirstDateGroupIfNeeded()
+        assertScrollStartsOnRow(context: "Purchases")
+        revealDeleteOnFirstRow()
+    }
+
+    func testScrollStartsOnRecipesRow() throws {
+        openMenu()
+        tapMenuRow("Рецепты")
+        switchToCardsIfNeeded()
+        assertScrollStartsOnRow(context: "Recipes")
+        revealDeleteOnFirstRow()
+    }
+
+    func testDateGroupCollapseKeepsHeaderInPlace() throws {
+        tapDock("Производство")
+        let header = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "date.group.header.")).firstMatch
+        XCTAssertTrue(header.waitForExistence(timeout: 6), "Production date group header missing")
+        let before = header.frame
+        attachScreenshot("production-group-expanded")
+        header.tap()
+        let after = header.frame
+        attachScreenshot("production-group-collapsed")
+        XCTAssertEqual(before.minY, after.minY, accuracy: 12, "Collapsing a date group moved the header")
+        XCTAssertTrue(header.exists)
+        header.tap()
+        XCTAssertTrue(firstRow().waitForExistence(timeout: 4), "Rows did not return after expanding the date group")
+    }
+
+    func testTabCycleKeepsContentAndChrome() throws {
+        for cycle in 1...4 {
+            tapDock("Обзор")
+            assertOverviewVisible(cycle: cycle)
+            tapDock("Склад")
+            assertWarehouseVisible(cycle: cycle)
+            tapDock("Закупки")
+            assertPurchasesVisible(cycle: cycle)
+            tapDock("Производство")
+            assertProductionVisible(cycle: cycle)
+            tapDock("Обзор")
+            tapDock("Обзор")
+            assertOverviewVisible(cycle: cycle)
+            tapDock("Склад")
+            assertWarehouseVisible(cycle: cycle)
+        }
+
+        tapDock("Склад")
+        switchToCardsIfNeeded()
+        let row = firstRow()
+        row.swipeLeft()
+        if app.buttons["swipe.delete"].waitForExistence(timeout: 2) {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.3)).tap()
+        }
+        let pill = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Изменить остаток")).firstMatch
+        if pill.waitForExistence(timeout: 3) {
+            pill.tap()
+            if app.buttons["Отмена"].waitForExistence(timeout: 3) || app.buttons["Готово"].waitForExistence(timeout: 1) {
+                if app.buttons["Отмена"].exists { app.buttons["Отмена"].tap() }
+                else if app.buttons["Готово"].exists { app.buttons["Готово"].tap() }
+                else { app.swipeDown() }
+            } else {
+                app.swipeDown()
+            }
+        }
+
+        tapDock("Обзор")
+        assertOverviewVisible(cycle: 99)
+        tapDock("Склад")
+        assertWarehouseVisible(cycle: 99)
+        XCTAssertTrue(app.buttons["dock.menu"].isHittable)
+    }
+
+    private func assertScrollStartsOnRow(context: String) {
+        let row = firstRow()
+        let before = row.identifier
+        let beforeY = row.frame.minY
+        row.swipeUp()
+        let afterRows = visibleRows()
+        XCTAssertFalse(afterRows.isEmpty, "\(context): no rows after swipe")
+        let moved = afterRows[0].identifier != before || abs(afterRows[0].frame.minY - beforeY) > 8 || afterRows.contains(where: { $0.frame.minY + 20 < beforeY })
+        let later = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "list.row.")).element(boundBy: min(6, max(afterRows.count - 1, 0)))
+        XCTAssertTrue(moved || later.isHittable, "\(context): swipe starting on a row did not scroll the list")
+    }
+
+    private func revealDeleteOnFirstRow() {
+        let row = firstRow()
+        row.swipeLeft()
+        XCTAssertTrue(app.buttons["swipe.delete"].waitForExistence(timeout: 3) || app.buttons["Удалить"].waitForExistence(timeout: 2), "Horizontal swipe did not reveal Delete")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.28)).tap()
+    }
+
+    private func assertOverviewVisible(cycle: Int) {
+        let marker = app.staticTexts["Обзор склада"].firstMatch
+        let alt = app.navigationBars["Обзор склада"]
+        XCTAssertTrue(marker.waitForExistence(timeout: 5) || alt.waitForExistence(timeout: 2) || app.staticTexts["Стоимость склада"].waitForExistence(timeout: 2), "Overview blank on cycle \(cycle)")
+        XCTAssertTrue(app.buttons["dock.menu"].isHittable, "Tab bar unresponsive on Overview cycle \(cycle)")
+    }
+
+    private func assertWarehouseVisible(cycle: Int) {
+        XCTAssertTrue(app.staticTexts["list.count"].waitForExistence(timeout: 5) || app.navigationBars["Склад"].waitForExistence(timeout: 2), "Warehouse blank on cycle \(cycle)")
+        XCTAssertTrue(firstRow().waitForExistence(timeout: 4), "Warehouse rows missing on cycle \(cycle)")
+        XCTAssertTrue(app.buttons["dock.menu"].isHittable)
+    }
+
+    private func assertPurchasesVisible(cycle: Int) {
+        XCTAssertTrue(app.navigationBars["Закупки"].waitForExistence(timeout: 5) || app.staticTexts["list.count"].waitForExistence(timeout: 2), "Purchases blank on cycle \(cycle)")
+        XCTAssertTrue(app.buttons["dock.menu"].isHittable)
+    }
+
+    private func assertProductionVisible(cycle: Int) {
+        XCTAssertTrue(app.navigationBars["Производство"].waitForExistence(timeout: 5) || app.staticTexts["list.count"].waitForExistence(timeout: 2), "Production blank on cycle \(cycle)")
+        XCTAssertTrue(app.buttons["dock.menu"].isHittable)
+    }
+
+    private func attachScreenshot(_ name: String) {
+        let shot = XCUIScreen.main.screenshot()
+        let attachment = XCTAttachment(screenshot: shot)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    private func firstRow() -> XCUIElement {
+        let rows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "list.row."))
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 6), "No list row found")
+        return rows.firstMatch
+    }
+
+    private func visibleRows() -> [XCUIElement] {
+        let rows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "list.row."))
+        return (0..<rows.count).map { rows.element(boundBy: $0) }.filter { $0.exists }
+    }
+
+    private func tapDock(_ title: String) {
+        let mapped = title == "Производство" ? "Выпуск" : title
+        let tab = app.tabBars.buttons[mapped]
+        if tab.waitForExistence(timeout: 4) {
+            tab.tap()
+            return
+        }
+        XCTAssertTrue(app.tabBars.buttons[title].waitForExistence(timeout: 3), "Missing tab \(title)")
+        app.tabBars.buttons[title].tap()
+    }
+
+    private func openMenu() {
+        XCTAssertTrue(app.buttons["dock.menu"].waitForExistence(timeout: 6))
+        app.buttons["dock.menu"].tap()
+        XCTAssertTrue(app.navigationBars["Меню"].waitForExistence(timeout: 6))
+    }
+
+    private func tapMenuRow(_ title: String) {
+        let row = app.buttons["menu.row.\(title)"]
+        if row.waitForExistence(timeout: 3) { row.tap() }
+        else { app.staticTexts[title].firstMatch.tap() }
+    }
+
+    private func switchToCardsIfNeeded() {
+        let cards = app.buttons["Карточки"]
+        if cards.waitForExistence(timeout: 3) { cards.tap() }
+        else if app.buttons["view.mode.cards"].waitForExistence(timeout: 1) { app.buttons["view.mode.cards"].tap() }
+    }
+
+    private func switchToTableIfNeeded() {
+        let table = app.buttons["Таблица"]
+        if table.waitForExistence(timeout: 3) { table.tap() }
+        else if app.buttons["view.mode.table"].waitForExistence(timeout: 1) { app.buttons["view.mode.table"].tap() }
+    }
+
+    private func expandFirstDateGroupIfNeeded() {
+        if app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "list.row.")).firstMatch.waitForExistence(timeout: 2) {
+            return
+        }
+        let group = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "позиц")).firstMatch
+        if group.waitForExistence(timeout: 2) { group.tap() }
+    }
+}

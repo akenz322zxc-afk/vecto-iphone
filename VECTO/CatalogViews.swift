@@ -19,22 +19,15 @@ struct RecipesBoard: View {
         let items = rows.filter {
             query.isEmpty || $0.name.localizedStandardContains(query) || $0.ingredients.contains { $0.material.localizedStandardContains(query) }
         }
-        VStack(alignment: .leading, spacing: 12) {
-            PageHeader(title: "Рецепты", subtitle: "Состав продукции и выход готовых изделий",
-                       actionTitle: data.access.allows("recipes") ? "Новый рецепт" : nil) { creating = true }
-            GlassCluster(spacing: 8) {
-                HStack(spacing: 8) {
-                    SearchCapsule(prompt: "Найти рецепт или сырьё", text: $query)
-                    ViewModeToggle(mode: $viewMode)
-                }
-            }
-            SummaryToggle(expanded: $summaryOpen)
-            if summaryOpen {
-                recipeKpis(rows)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
+        List {
+            Section {
+                SearchCapsule(prompt: "Найти рецепт или сырьё", text: $query)
+                ViewModeToggle(mode: $viewMode)
+                SummaryToggle(expanded: $summaryOpen)
+                if summaryOpen { recipeKpis(rows) }
             }
             if data.recipes == nil {
-                Text("Не удалось загрузить рецепты. Потяните вниз для обновления.").panel()
+                Text("Не удалось загрузить рецепты. Потяните вниз для обновления.")
             } else if items.isEmpty {
                 EmptyGlass(icon: "book", title: query.isEmpty ? "Рецептов нет" : "Ничего не найдено",
                            text: "Добавьте первый рецепт: выход и состав сырья.",
@@ -42,13 +35,14 @@ struct RecipesBoard: View {
             } else if (VectoViewMode(rawValue: viewMode) ?? .cards) == .table {
                 recipeTable(items)
             } else {
-                LazyVStack(spacing: VectoListMetrics.cardGap) {
-                    ForEach(items) { recipe in
-                        recipeCard(recipe)
-                    }
+                ForEach(items) { recipe in
+                    recipeListRow(recipe)
                 }
             }
         }
+        .vectoInsetList()
+        .navigationTitle("Рецепты")
+        .navigationBarTitleDisplayMode(.large)
         .sheet(isPresented: $creating) { RecipeSheet(recipe: nil, stock: data.stock, products: data.products ?? []).vectoSheetChrome() }
         .sheet(item: $editing) { recipe in RecipeSheet(recipe: recipe, stock: data.stock, products: data.products ?? []).vectoSheetChrome() }
         .confirmationDialog("Удалить рецепт?", isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }), titleVisibility: .visible) {
@@ -70,32 +64,8 @@ struct RecipesBoard: View {
     }
 
     private func recipeTable(_ items: [Recipe]) -> some View {
-        VectoTable(
-            columns: [
-                VectoTableColumn(id: "name", title: "Рецепт", flexible: true),
-                VectoTableColumn(id: "out", title: "Выход", alignment: .trailing, width: VectoTableMetrics.qty),
-                VectoTableColumn(id: "cost", title: data.currency.isEmpty ? "Себест." : "Себест., \(data.currency)", alignment: .trailing, width: VectoTableMetrics.sum)
-            ],
-            items: items,
-            onSelect: { inspecting = $0 },
-            leadingSwipe: data.access.allows("production")
-                ? { recipe in [CardSwipeAction("Выпуск", icon: "flask", run: { produce?(recipe) })] }
-                : nil,
-            trailingSwipe: { recipe in
-                var actions = [CardSwipeAction("Изменить", icon: "pencil", run: { editing = recipe })]
-                if data.access.allows("recipes"), recipe.serverId != nil {
-                    actions.append(CardSwipeAction("Удалить", icon: "trash", destructive: true, run: {
-                        pendingDelete = recipe
-                    }))
-                }
-                return actions
-            }
-        ) { recipe, _ in
-            HStack(spacing: 8) {
-                TableNameCell(title: recipe.name, subtitle: RussianPlural.form(recipe.ingredients.count, "позиция", "позиции", "позиций") + " сырья")
-                TableValueCell(text: "\(recipe.outputQuantity.display) \(recipe.outputUnit)", width: VectoTableMetrics.qty)
-                TableValueCell(text: recipeCost(recipe)?.moneyDisplay(currency: data.currency) ?? "—", width: VectoTableMetrics.sum)
-            }
+        ForEach(items) { recipe in
+            recipeListRow(recipe)
         }
     }
 
@@ -111,15 +81,48 @@ struct RecipesBoard: View {
 
     private func kpi(_ title: String, _ value: String, _ note: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(.secondary)
+            Text(title).font(.footnote.semibold).foregroundStyle(.secondary)
                 .lineLimit(1).minimumScaleFactor(0.9)
-            Text(value).font(.system(size: 22, weight: .semibold).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
+            Text(value).font(.title2.semibold.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
             Spacer(minLength: 4)
-            Text(note).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(2)
+            Text(note).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
                 .frame(maxWidth: .infinity, minHeight: 34, alignment: .topLeading)
         }
         .frame(maxWidth: .infinity, minHeight: 132, maxHeight: .infinity, alignment: .topLeading)
         .panel()
+    }
+
+    private func recipeListRow(_ recipe: Recipe) -> some View {
+        let cost = recipeCost(recipe)
+        let ready = recipeReady(recipe)
+        return Button { inspecting = recipe } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                VectoNativeRow(
+                    title: recipe.name,
+                    subtitle: "Выход \(recipe.outputQuantity.display) \(recipe.outputUnit) · " + RussianPlural.form(recipe.ingredients.count, "позиция", "позиции", "позиций"),
+                    chevron: true
+                ) {
+                    VectoTrailingValue(text: cost?.moneyDisplay(currency: data.currency) ?? "—")
+                }
+                VectoStatusCapsule(text: ready ? "Хватает" : "Нехватка", tone: ready ? VectoTheme.ok : VectoTheme.warning)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("list.row.\(recipe.id)")
+        .vectoSwipe(
+            leading: data.access.allows("production")
+                ? [CardSwipeAction("Выпуск", icon: "flask", run: { produce?(recipe) })]
+                : [],
+            trailing: {
+                var actions = [CardSwipeAction("Изменить", icon: "pencil", run: { editing = recipe })]
+                if data.access.allows("recipes"), recipe.serverId != nil {
+                    actions.append(CardSwipeAction("Удалить", icon: "trash", destructive: true, run: {
+                        pendingDelete = recipe
+                    }))
+                }
+                return actions
+            }()
+        )
     }
 
     private func recipeCard(_ recipe: Recipe) -> some View {
@@ -130,15 +133,15 @@ struct RecipesBoard: View {
             HStack(alignment: .top, spacing: 12) {
                 VectoIconTile(symbol: "book.closed", tint: ready ? VectoTheme.ok : VectoTheme.warning)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(recipe.name).font(.system(size: 17, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+                    Text(recipe.name).font(.headline.semibold).fixedSize(horizontal: false, vertical: true)
                     Text("Выход \(recipe.outputQuantity.display) \(recipe.outputUnit) · " + RussianPlural.form(recipe.ingredients.count, "позиция", "позиции", "позиций") + " сырья")
-                        .font(.system(size: 15, weight: .medium)).foregroundStyle(.secondary)
+                        .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 8)
                 VStack(alignment: .trailing, spacing: 6) {
                     if let cost {
                         Text(cost.money(data.currency))
-                            .font(.system(size: 16, weight: .semibold).monospacedDigit())
+                            .font(.headline.semibold.monospacedDigit())
                     }
                     VectoStatusPill(text: ready ? "Хватает" : "Нехватка", tone: ready ? VectoTheme.ok : VectoTheme.warning)
                 }
@@ -285,7 +288,7 @@ private struct RecipeDetailSheet: View {
                     }
                     if data.access.allows("recipes"), recipe.serverId != nil {
                         Button("Удалить рецепт", role: .destructive) { confirmDelete = true }
-                            .font(.system(size: 15, weight: .semibold))
+                            .font(.subheadline.semibold)
                     }
                 }
                 .padding(16)
@@ -316,9 +319,9 @@ private struct RecipeDetailSheet: View {
     private var ingredientTable: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("Сырьё").font(.system(size: 12, weight: .semibold, design: .monospaced)).textCase(.uppercase).tracking(0.5).foregroundStyle(VectoTheme.mute)
+                Text("Сырьё").font(.caption.semibold.monospaced()).textCase(.uppercase).tracking(0.5).foregroundStyle(VectoTheme.mute)
                 Spacer()
-                Text("Кол-во").font(.system(size: 12, weight: .semibold, design: .monospaced)).textCase(.uppercase).tracking(0.5).foregroundStyle(VectoTheme.mute)
+                Text("Кол-во").font(.caption.semibold.monospaced()).textCase(.uppercase).tracking(0.5).foregroundStyle(VectoTheme.mute)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
@@ -395,7 +398,7 @@ private struct RecipeSheet: View {
                     ForEach($parts) { $part in
                         VStack(alignment: .leading, spacing: 10) {
                             HStack {
-                                Text("Сырьё").font(.system(size: 13, weight: .semibold)).foregroundStyle(VectoTheme.mute)
+                                Text("Сырьё").font(.footnote.semibold).foregroundStyle(VectoTheme.mute)
                                 Spacer()
                                 if parts.count > 1 {
                                     Button("Убрать", role: .destructive) {
@@ -412,9 +415,9 @@ private struct RecipeSheet: View {
                             HStack(alignment: .bottom, spacing: 10) {
                                 GlassField(title: "Количество", text: $part.quantity, keyboard: .decimalPad, submit: .done)
                                 VStack(alignment: .leading, spacing: 6) {
-                                    Text("Ед.").font(.system(size: 13, weight: .medium)).foregroundStyle(VectoTheme.mute)
+                                    Text("Ед.").font(.footnote.weight(.medium)).foregroundStyle(VectoTheme.mute)
                                     Text(part.unit)
-                                        .font(.system(size: 16, weight: .semibold).monospacedDigit())
+                                        .font(.headline.semibold.monospacedDigit())
                                         .foregroundStyle(VectoTheme.ink)
                                         .frame(maxWidth: .infinity, minHeight: 46)
                                         .background(VectoTheme.fieldFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -530,46 +533,32 @@ struct PartnersBoard: View {
                 || (kindFilter == "supplier" && ["supplier", "поставщик", "both", "оба"].contains(kind))
             return matchesQuery && matchesKind
         }
-        VStack(alignment: .leading, spacing: 12) {
-            PageHeader(title: "Контрагенты", subtitle: "Поставщики и покупатели",
-                       actionTitle: data.access.allows("counterparties") ? "Добавить контрагента" : nil) { creating = true }
-            GlassCluster(spacing: 8) {
-                HStack(spacing: 8) {
-                    SearchCapsule(prompt: "Найти контрагента", text: $query)
-                    ViewModeToggle(mode: $viewMode)
-                }
-            }
-            SegmentedTrack(options: [("all", "Все"), ("buyer", "Покупатели"), ("supplier", "Поставщики")], value: $kindFilter)
-            SummaryToggle(expanded: $summaryOpen)
-            if summaryOpen {
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                    partnerKpi("Контрагентов", "\(rows.count)")
-                    partnerKpi("В пути", "\(data.waiting.count)")
-                    partnerKpi("К отгрузке", "\(data.attention.shipments)")
-                    partnerKpi("Найдено", "\(items.count)")
-                }
+        List {
+            Section {
+                SearchCapsule(prompt: "Найти контрагента", text: $query)
+                ViewModeToggle(mode: $viewMode)
+                SegmentedTrack(options: [("all", "Все"), ("buyer", "Покупатели"), ("supplier", "Поставщики")], value: $kindFilter)
+                SummaryToggle(expanded: $summaryOpen)
             }
             if let partnersError = data.partnersError {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(partnersError)
-                    Button("Повторить") { Task { await store.refresh() } }
-                        .font(.subheadline.weight(.semibold))
-                }.panel()
+                Text(partnersError)
+                Button("Повторить") { Task { await store.refresh() } }
             }
             if data.partners == nil && data.partnersError == nil {
-                Text("Не удалось загрузить контрагентов. Потяните вниз для обновления.").panel()
+                Text("Не удалось загрузить контрагентов. Потяните вниз для обновления.")
             } else if items.isEmpty && data.partners != nil {
                 EmptyGlass(icon: "person.2", title: "Контрагентов нет", text: "Добавьте поставщика или покупателя.")
             } else if (VectoViewMode(rawValue: viewMode) ?? .cards) == .table {
                 partnerTable(items)
             } else {
-                LazyVStack(spacing: VectoListMetrics.cardGap) {
-                    ForEach(items) { partner in
-                        partnerCard(partner)
-                    }
+                ForEach(items) { partner in
+                    partnerListRow(partner)
                 }
             }
         }
+        .vectoInsetList()
+        .navigationTitle("Контрагенты")
+        .navigationBarTitleDisplayMode(.large)
         .confirmationDialog("Удалить контрагента?", isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }), titleVisibility: .visible) {
             Button("Удалить", role: .destructive) {
                 guard let partner = pendingDelete else { return }
@@ -586,62 +575,56 @@ struct PartnersBoard: View {
 
     private func partnerKpi(_ title: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(.secondary)
+            Text(title).font(.footnote.semibold).foregroundStyle(.secondary)
                 .lineLimit(1).minimumScaleFactor(0.9)
             Spacer(minLength: 4)
-            Text(value).font(.system(size: 22, weight: .semibold).monospacedDigit())
+            Text(value).font(.title2.semibold.monospacedDigit())
         }
         .frame(maxWidth: .infinity, minHeight: 96, maxHeight: .infinity, alignment: .topLeading)
         .panel()
     }
 
     private func partnerTable(_ items: [Partner]) -> some View {
-        VectoTable(
-            columns: [
-                VectoTableColumn(id: "name", title: "Контрагент", flexible: true),
-                VectoTableColumn(id: "kind", title: "Тип", alignment: .trailing, width: VectoTableMetrics.kind),
-                VectoTableColumn(id: "balance", title: "Баланс", alignment: .trailing, width: VectoTableMetrics.balance)
-            ],
-            items: items,
-            onSelect: { editingPartner = $0 },
-            trailingSwipe: { partner in
-                [
-                    CardSwipeAction("Изменить", icon: "pencil", run: { editingPartner = partner }),
-                    CardSwipeAction("Скопировать", icon: "doc.on.doc", run: {
-                        UIPasteboard.general.string = partner.name
-                        VectoHaptic.success()
-                    }),
-                    CardSwipeAction("Удалить", icon: "trash", destructive: true, run: {
-                        pendingDelete = partner
-                    })
-                ]
-            }
-        ) { partner, _ in
-            HStack(spacing: 8) {
-                TableNameCell(title: partner.name, subtitle: partner.phone)
-                TableValueCell(text: partner.kindLabel, mono: false, width: 96)
-                TableValueCell(text: partner.balanceLabel, width: 92)
+        ForEach(items) { partner in
+            partnerListRow(partner)
+        }
+    }
+
+    private func partnerListRow(_ partner: Partner) -> some View {
+        Button { editingPartner = partner } label: {
+            VectoNativeRow(
+                title: partner.name,
+                subtitle: [partner.kindLabel, partner.phone].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "),
+                chevron: true
+            ) {
+                VectoTrailingValue(text: partner.balanceLabel)
             }
         }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("list.row.partner-\(partner.id)")
+        .vectoSwipe(trailing: [
+            CardSwipeAction("Изменить", icon: "pencil", run: { editingPartner = partner }),
+            CardSwipeAction("Удалить", icon: "trash", destructive: true, run: { pendingDelete = partner })
+        ])
     }
 
     private func partnerCard(_ partner: Partner) -> some View {
         HStack(spacing: 12) {
             AvatarMark(name: partner.name, size: 40)
             VStack(alignment: .leading, spacing: 4) {
-                Text(partner.name).font(.system(size: 17, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+                Text(partner.name).font(.headline.semibold).fixedSize(horizontal: false, vertical: true)
                 Text([partner.kindLabel, partner.phone].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
-                    .font(.system(size: 15, weight: .medium))
+                    .font(.subheadline.weight(.medium))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
             Spacer(minLength: 8)
             Text(partner.balanceLabel)
-                .font(.system(size: 15, weight: .semibold).monospacedDigit())
+                .font(.subheadline.semibold.monospacedDigit())
                 .foregroundStyle(VectoTheme.ink)
                 .lineLimit(1)
             Image(systemName: "chevron.right")
-                .font(.system(size: 13, weight: .semibold))
+                .font(.footnote.semibold)
                 .foregroundStyle(VectoTheme.muteSoft)
         }
         .vectoItemCard()
@@ -990,7 +973,7 @@ struct FaceIDTimeoutPicker: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Блокировка через")
-                .font(.system(size: 13, weight: .medium))
+                .font(.footnote.weight(.medium))
                 .foregroundStyle(enabled ? VectoTheme.ink : VectoTheme.mute)
             SegmentedTrack(
                 options: FaceIDLockTimeout.allCases.map { ($0.rawValue, $0.title) },
@@ -1022,9 +1005,8 @@ struct WarehouseSettings: View {
     private enum Field: Hashable { case company, currency, threshold }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                PageHeader(title: "Настройки склада", subtitle: "Название, валюта и порог низкого остатка")
+        List {
+            Section("Склад") {
                 ChainGlassField(title: "Компания", text: $company, focus: $focus, equals: .company, submit: .next) { focus = .currency }
                 ChainGlassField(title: "Валюта", text: $currency, focus: $focus, equals: .currency, submit: .next) { focus = .threshold }
                 ChainGlassField(title: "Порог низкого остатка, ед.", text: $threshold, keyboard: .decimalPad, focus: $focus, equals: .threshold, submit: .done) {
@@ -1038,38 +1020,25 @@ struct WarehouseSettings: View {
                 if data.access.role != "admin" {
                     Text("Изменять настройки склада может администратор.").font(.footnote).foregroundStyle(.secondary)
                 }
-                VectoInsetGroup(title: "Безопасность") {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Toggle("Face ID", isOn: $faceID)
-                        FaceIDTimeoutPicker(seconds: $faceIDTimeout, enabled: faceID)
-                        Text(faceID ? "\(FaceIDLockTimeout.resolved(faceIDTimeout).lockFootnote) Face ID не спрашивается при каждом открытии." : "Сеанс открывается сразу. Face ID можно включить здесь.")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
-                    .padding(16)
-                    .frame(minHeight: 60, alignment: .leading)
-                }
+            }
+            Section("Безопасность") {
+                Toggle("Face ID", isOn: $faceID)
+                FaceIDTimeoutPicker(seconds: $faceIDTimeout, enabled: faceID)
+                Text(faceID ? "\(FaceIDLockTimeout.resolved(faceIDTimeout).lockFootnote) Face ID не спрашивается при каждом открытии." : "Сеанс открывается сразу. Face ID можно включить здесь.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            Section {
                 NavigationLink {
                     CrashReportsView()
                 } label: {
-                    HStack {
-                        Text("Отчёты об ошибках")
-                            .font(.system(size: 16, weight: .medium))
-                            .foregroundStyle(VectoTheme.ink)
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(VectoTheme.mute)
-                    }
-                    .frame(minHeight: 44)
+                    Text("Отчёты об ошибках")
                 }
-                .buttonStyle(PressableStyle())
-                .vectoItemCard()
-            }.padding(16)
+            }
         }
+        .vectoInsetList()
         .vectoKeyboardChrome()
-        .background(Backdrop())
-        .navigationTitle("")
-        .navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("Настройки")
+        .navigationBarTitleDisplayMode(.large)
         .enableInteractivePop()
         .onAppear {
             company = data.settings?.companyName ?? ""

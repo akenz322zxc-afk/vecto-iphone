@@ -149,7 +149,7 @@ struct BulkSaleSheet: View {
 
     private func stepper(_ quantity: Binding<String>, unit: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Количество, \(unit)").font(.system(size: 12.5, weight: .medium)).foregroundStyle(.secondary)
+            Text("Количество, \(unit)").font(.caption.weight(.medium)).foregroundStyle(.secondary)
             HStack {
                 Button {
                     bump(quantity, -1)

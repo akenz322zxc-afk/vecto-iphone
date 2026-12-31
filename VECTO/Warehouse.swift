@@ -628,7 +628,7 @@ extension Decimal {
     private static let wholeMoneyFormatter = displayFormatter(min: 0, max: 0, decimalSeparator: ".")
     private static let unitPriceFormatter = displayFormatter(min: 2, max: 2, decimalSeparator: ".")
     private static let unitPriceFineFormatter = displayFormatter(min: 0, max: 3, decimalSeparator: ".")
-    private static let percentFormatter = displayFormatter(min: 0, max: 1)
+    private static let percentFormatter = displayFormatter(min: 0, max: 1, decimalSeparator: ".")
     private static let unsignedInput = try! NSRegularExpression(pattern: #"^[0-9]{1,15}(\.[0-9]{1,6})?$"#)
 
     private static func matches(_ text: String, _ regex: NSRegularExpression) -> Bool {

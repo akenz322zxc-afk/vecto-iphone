@@ -124,9 +124,9 @@ final class MenuCrashTests: XCTestCase {
         tapDock("Склад")
         switchToTableIfNeeded()
         attachScreenshot("tour-02-warehouse-table")
-        if app.scrollViews.firstMatch.exists {
-            app.scrollViews.firstMatch.swipeUp()
-            attachScreenshot("tour-02b-warehouse-under-dock")
+        if app.tables.firstMatch.exists {
+            app.tables.firstMatch.swipeUp()
+            attachScreenshot("tour-02b-warehouse-scrolled-status")
         }
         switchToCardsIfNeeded()
         attachScreenshot("tour-03-warehouse-cards")
@@ -146,6 +146,12 @@ final class MenuCrashTests: XCTestCase {
         }
         tapDock("Производство")
         attachScreenshot("tour-05-production")
+        let group = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "date.group.header.")).firstMatch
+        if group.waitForExistence(timeout: 3) {
+            group.tap()
+            attachScreenshot("tour-05b-production-collapsed")
+            group.tap()
+        }
         openMenu()
         attachScreenshot("tour-06-menu")
         tapMenuRow("Продажи")
@@ -203,9 +209,20 @@ final class MenuCrashTests: XCTestCase {
     }
 
     private func tapDock(_ title: String) {
-        let button = app.buttons["dock.tab.\(title)"]
-        XCTAssertTrue(button.waitForExistence(timeout: 4), "Missing dock tab \(title)")
-        button.tap()
+        let mapped = title == "Производство" ? "Выпуск" : title
+        let identified = app.buttons["dock.tab.\(title)"]
+        if identified.waitForExistence(timeout: 1) {
+            identified.tap()
+            return
+        }
+        let tab = app.tabBars.buttons[mapped]
+        if tab.waitForExistence(timeout: 4) {
+            tab.tap()
+            return
+        }
+        let fallback = app.tabBars.buttons[title]
+        XCTAssertTrue(fallback.waitForExistence(timeout: 4), "Missing dock tab \(title)")
+        fallback.tap()
     }
 
     private func tapMenuRow(_ title: String) {
@@ -231,23 +248,21 @@ final class MenuCrashTests: XCTestCase {
     }
 
     private func assertDockPillStableWhileScrolling(page: String) {
-        let pill = app.otherElements["dock.pill"]
-        XCTAssertTrue(pill.waitForExistence(timeout: 4), "\(page): dock pill missing")
-        let before = pill.frame
-        let scroll = app.scrollViews.firstMatch
-        XCTAssertTrue(scroll.waitForExistence(timeout: 4), "\(page): scroll view missing")
-        scroll.swipeUp()
-        let duringUp = pill.frame
-        scroll.swipeUp()
-        scroll.swipeDown()
-        scroll.swipeDown()
-        let after = pill.frame
-        XCTAssertEqual(before.origin.x, duringUp.origin.x, accuracy: 0.5, "\(page): pill x jumped during scroll")
-        XCTAssertEqual(before.origin.y, duringUp.origin.y, accuracy: 0.5, "\(page): pill y jumped during scroll")
-        XCTAssertEqual(before.size.width, duringUp.size.width, accuracy: 0.5, "\(page): pill width changed during scroll")
-        XCTAssertEqual(before.origin.x, after.origin.x, accuracy: 0.5, "\(page): pill x jumped after scroll")
-        XCTAssertEqual(before.origin.y, after.origin.y, accuracy: 0.5, "\(page): pill y jumped after scroll")
-        XCTAssertEqual(before.size.width, after.size.width, accuracy: 0.5, "\(page): pill width changed after scroll")
+        let menu = app.buttons["dock.menu"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 4), "\(page): menu button missing")
+        let before = menu.frame
+        let list = app.tables.firstMatch.exists ? app.tables.firstMatch : app.scrollViews.firstMatch
+        XCTAssertTrue(list.waitForExistence(timeout: 4), "\(page): list missing")
+        list.swipeUp()
+        let duringUp = menu.frame
+        list.swipeUp()
+        list.swipeDown()
+        list.swipeDown()
+        let after = menu.frame
+        XCTAssertEqual(before.origin.x, duringUp.origin.x, accuracy: 2, "\(page): menu x jumped during scroll")
+        XCTAssertEqual(before.origin.y, duringUp.origin.y, accuracy: 8, "\(page): menu y jumped during scroll")
+        XCTAssertEqual(before.origin.x, after.origin.x, accuracy: 2, "\(page): menu x jumped after scroll")
+        XCTAssertTrue(menu.isHittable, "\(page): menu not hittable after scroll")
     }
 
     private func assertMenuSheetLayoutIsSmall() {

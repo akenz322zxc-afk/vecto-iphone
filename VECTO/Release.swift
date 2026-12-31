@@ -7,54 +7,17 @@ struct ProductionCard: View {
     var remove: (() -> Void)? = nil
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top) {
-                SectionGlyph(symbol: "flask", hue: task.status == "completed" ? .stockOK : .copper)
-                Text(task.name).font(.system(size: 16, weight: .semibold)).padding(.top, 6)
-                Spacer()
-                Text(task.status == "completed" ? "Готово" : task.status == "pending" ? "В работе" : "Другое")
-                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(task.status == "completed" ? Color.stockOK : VectoTheme.warning)
-                    .padding(.horizontal, 10).padding(.vertical, 6).background(.primary.opacity(0.06), in: Capsule())
-                    .fixedSize(horizontal: true, vertical: false)
-            }
-            let day = WarehouseDate.eventDay(task.date)
-            let overdue = task.status == "pending" && day.count == 10 && day < WarehouseDate.key(Date())
-            Text((overdue ? "С прошлых дней · " : "") + WarehouseDate.label(task.completedDate ?? task.date))
-                .font(.system(size: 13, weight: .medium)).foregroundStyle(overdue ? Color.red : Color.secondary)
-            if task.status == "pending", let total = task.planQuantity, total > task.quantity, task.quantity > 0 {
-                let done = total - task.quantity
-                let ratio = NSDecimalNumber(decimal: done / total).doubleValue
-                HStack {
-                    Text("Выпущено \(done.display) из \(total.display) \(task.unit)")
-                    Spacer()
-                    Text("\(Int((ratio * 100).rounded()))%").foregroundStyle(VectoTheme.ink)
-                }.font(.subheadline)
-                ProgressView(value: ratio)
-            }
-            Divider()
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(task.status == "completed" ? "Выпущено" : (task.planQuantity ?? task.quantity) > task.quantity ? "Осталось" : "План")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Text("\(task.quantity.display) \(task.unit)").font(.title3.bold()).monospacedDigit()
-                }
-                Spacer()
+        ProductionListRow(task: task, canRelease: canRelease, release: release)
+            .vectoSwipe(trailing: {
+                var actions: [CardSwipeAction] = []
                 if task.status == "pending" && canRelease {
-                    ActionPill(title: "Выпустить", icon: "checkmark", filled: true, action: release)
+                    actions.append(CardSwipeAction("Выпустить", icon: "checkmark", run: release))
                 }
-            }
-        }
-        .vectoItemCard()
-        .cardSwipe(rowID: "production-\(task.id)", trailing: {
-            var actions: [CardSwipeAction] = []
-            if task.status == "pending" && canRelease {
-                actions.append(CardSwipeAction("Выпустить", icon: "checkmark", run: release))
-            }
-            if let remove {
-                actions.append(CardSwipeAction("Удалить", icon: "trash", destructive: true, run: remove))
-            }
-            return actions
-        }())
+                if let remove {
+                    actions.append(CardSwipeAction("Удалить", icon: "trash", destructive: true, run: remove))
+                }
+                return actions
+            }())
     }
 }
 
@@ -66,66 +29,18 @@ struct ProductionTable: View {
     var remove: ((Production) -> Void)? = nil
 
     var body: some View {
-        VectoTable(
-            columns: [
-                VectoTableColumn(id: "name", title: "Изделие", flexible: true),
-                VectoTableColumn(id: "plan", title: "План / Факт", alignment: .trailing, width: 118)
-            ],
-            items: items,
-            chrome: !embedded,
-            onSelect: { row in
-                if row.status == "pending" && canRelease { release(row) }
-            },
-            trailingSwipe: { row in
-                var actions: [CardSwipeAction] = []
-                if row.status == "pending" && canRelease {
-                    actions.append(CardSwipeAction("Выпустить", icon: "checkmark", run: { release(row) }))
-                }
-                if let remove {
-                    actions.append(CardSwipeAction("Удалить", icon: "trash", destructive: true, run: { remove(row) }))
-                }
-                return actions
-            }
-        ) { row, _ in
-            productionRow(row)
-        }
-    }
-
-    private func productionRow(_ row: Production) -> some View {
-        let plan = row.planQuantity ?? row.quantity
-        let fact = row.status == "completed" ? (row.planQuantity ?? row.quantity) : max(0, plan - row.quantity)
-        let pending = row.status == "pending"
-        let ratio = plan > 0 ? min(1, max(0, NSDecimalNumber(decimal: fact / plan).doubleValue)) : 0
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                TableNameCell(title: row.name,
-                              subtitle: pending ? "В работе" : "Готово",
-                              tone: pending ? VectoTheme.warning : VectoTheme.ok)
-                HStack(spacing: 0) {
-                    Text(plan.display)
-                        .foregroundStyle(VectoTheme.ink)
-                    Text(" / ")
-                        .foregroundStyle(VectoTheme.mute)
-                    Text(fact.display)
-                        .foregroundStyle(VectoTheme.mute)
-                    Text(" \(row.unit)")
-                        .foregroundStyle(VectoTheme.mute)
-                }
-                .font(.system(size: 15, weight: .semibold).monospacedDigit())
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .frame(width: 118, alignment: .trailing)
-            }
-            GeometryReader { frame in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(VectoTheme.stoneDeep)
-                    Capsule()
-                        .fill(pending ? VectoTheme.warning : VectoTheme.ok)
-                        .frame(width: max(4, frame.size.width * ratio))
-                }
-            }
-            .frame(height: 3)
-            .padding(.leading, 14)
+        ForEach(items) { row in
+            ProductionListRow(task: row, canRelease: canRelease, release: { release(row) })
+                .vectoSwipe(trailing: {
+                    var actions: [CardSwipeAction] = []
+                    if row.status == "pending" && canRelease {
+                        actions.append(CardSwipeAction("Выпустить", icon: "checkmark", run: { release(row) }))
+                    }
+                    if let remove {
+                        actions.append(CardSwipeAction("Удалить", icon: "trash", destructive: true, run: { remove(row) }))
+                    }
+                    return actions
+                }())
         }
     }
 }
@@ -227,7 +142,7 @@ struct ReleaseSheet: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(task.name).font(VectoType.headline).foregroundStyle(VectoTheme.ink)
                     Text("Остаток задания \(task.quantity.display) \(task.unit)")
-                        .font(.system(size: 13, weight: .medium).monospacedDigit())
+                        .font(.footnote.weight(.medium).monospacedDigit())
                         .foregroundStyle(VectoTheme.mute)
                 }
                 Spacer(minLength: 0)
@@ -240,7 +155,7 @@ struct ReleaseSheet: View {
     private var partialCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             Toggle("Выпустить часть", isOn: $partial.animation(.snappy(duration: 0.22)))
-                .font(.system(size: 16, weight: .medium))
+                .font(.headline)
                 .tint(VectoTheme.ink)
                 .accessibilityIdentifier("release.partial")
                 .onChange(of: partial) { _, on in
@@ -276,7 +191,7 @@ struct ReleaseSheet: View {
     private var resultCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Результат")
-                .font(.system(size: 12.5, weight: .semibold))
+                .font(.caption.semibold)
                 .textCase(.uppercase)
                 .tracking(0.7)
                 .foregroundStyle(VectoTheme.mute)
@@ -296,12 +211,12 @@ struct ReleaseSheet: View {
         let unit = lines.first?.need.unit ?? ""
         return VStack(alignment: .leading, spacing: 8) {
             Text("Списание сырья")
-                .font(.system(size: 12.5, weight: .semibold))
+                .font(.caption.semibold)
                 .textCase(.uppercase)
                 .tracking(0.7)
                 .foregroundStyle(VectoTheme.mute)
             Text("\(RussianPlural.form(lines.count, "позиция", "позиции", "позиций")) · спишется \(usedTotal.display) \(unit)")
-                .font(.system(size: 13, weight: .medium).monospacedDigit())
+                .font(.footnote.weight(.medium).monospacedDigit())
                 .foregroundStyle(VectoTheme.mute)
             VStack(spacing: 0) {
                 ForEach(Array(lines.enumerated()), id: \.element.id) { index, row in
@@ -330,7 +245,7 @@ struct ReleaseSheet: View {
                 HStack(spacing: 8) {
                     if saving { ProgressView().tint(.white) }
                     Text(saving ? "Выпускаем…" : "Выпустить \(amountValid ? amount.display : "") \(task.unit)")
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.headline.semibold)
                 }
                 .foregroundStyle(.white)
                 .frame(maxWidth: .infinity)
@@ -359,7 +274,7 @@ struct ReleaseSheet: View {
         HStack {
             Text(title).foregroundStyle(VectoTheme.mute)
             Spacer()
-            Text(value).font(.system(size: 16, weight: .semibold).monospacedDigit())
+            Text(value).font(.headline.semibold.monospacedDigit())
         }
         .padding(.horizontal, 16)
         .frame(minHeight: 48)
@@ -392,7 +307,7 @@ struct ReleaseSheet: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.caption).foregroundStyle(VectoTheme.mute)
             Text(value)
-                .font(.system(size: 13, weight: bold ? .bold : .semibold).monospacedDigit())
+                .font(bold ? .footnote.bold().monospacedDigit() : .footnote.semibold.monospacedDigit())
                 .foregroundStyle(color)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
@@ -404,7 +319,7 @@ struct ReleaseSheet: View {
     private func chip(_ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 14, weight: .semibold))
+                .font(.footnote.semibold)
                 .frame(maxWidth: .infinity)
                 .frame(height: 36)
         }

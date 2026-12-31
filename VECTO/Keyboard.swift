@@ -97,11 +97,53 @@ extension View {
 
     func vectoKeyboardChrome() -> some View {
         modifier(KeyboardChrome())
+            .vectoScrollEdges()
+    }
+
+    func vectoScrollEdges() -> some View {
+        modifier(VectoScrollEdges())
+    }
+
+    func vectoDynamicTypeCap() -> some View {
+        dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 
     func vectoSheetChrome() -> some View {
-        presentationDragIndicator(.visible)
+        modifier(VectoSheetChrome())
+    }
+}
+
+private struct VectoScrollEdges: ViewModifier {
+    func body(content: Content) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            content
+                .scrollEdgeEffectStyle(.soft, for: .top)
+                .scrollEdgeEffectStyle(.soft, for: .bottom)
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
+    }
+}
+
+private struct VectoSheetChrome: ViewModifier {
+    func body(content: Content) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            content.presentationDragIndicator(.visible)
+        } else {
+            content
+                .presentationDragIndicator(.visible)
+                .presentationBackground(.ultraThinMaterial)
+        }
+        #else
+        content
+            .presentationDragIndicator(.visible)
             .presentationBackground(.ultraThinMaterial)
+        #endif
     }
 }
 
@@ -119,9 +161,9 @@ struct ChainGlassField<Focus: Hashable>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
+            Text(title).font(.footnote.weight(.medium)).foregroundStyle(.secondary)
             TextField(hint ?? title, text: $text, axis: axis)
-                .font(.system(size: 16))
+                .font(.headline)
                 .keyboardType(keyboard)
                 .focused(focus, equals: Optional(equals))
                 .submitLabel(submit)

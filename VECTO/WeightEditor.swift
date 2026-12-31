@@ -12,13 +12,13 @@ struct WeightPill: View {
         Button(action: action) {
             HStack(spacing: 5) {
                 Text("\(quantity.display) \(unit)")
-                    .font(.system(size: compact ? 14.5 : 15, weight: .semibold).monospacedDigit())
+                    .font(.subheadline.semibold.monospacedDigit())
                     .foregroundStyle(VectoTheme.ink)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                 if editable {
                     Image(systemName: "pencil")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.caption2.semibold)
                         .foregroundStyle(VectoTheme.mute)
                 }
             }
@@ -56,6 +56,7 @@ struct InlineStockEditor: View {
     @State private var saving = false
     @State private var problem = ""
     @State private var chipTick = 0
+    @State private var savedTick = 0
     @State private var selectAll = true
     @State private var request = UUID()
     @FocusState private var focused: Bool
@@ -99,11 +100,11 @@ struct InlineStockEditor: View {
             quantityRow
             chipRow
             if !problem.isEmpty {
-                Text(problem).font(.system(size: 13, weight: .medium)).foregroundStyle(VectoTheme.danger)
+                Text(problem).font(.footnote.weight(.medium)).foregroundStyle(VectoTheme.danger)
             }
             if store.stale {
                 Label("Нет связи со складом", systemImage: "wifi.slash")
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.footnote.weight(.medium))
                     .foregroundStyle(VectoTheme.muteInk)
             }
             actionRow
@@ -118,9 +119,10 @@ struct InlineStockEditor: View {
             focused = true
         }
         .sensoryFeedback(.impact(weight: .light), trigger: chipTick)
+        .sensoryFeedback(.success, trigger: savedTick)
         .presentationDetents([.height(268)])
         .presentationDragIndicator(.visible)
-        .presentationBackground(Color.white)
+        .vectoSheetChrome()
         .vectoKeyboard(submitTitle: "Готово") {
             Task { await save(advance: false) }
         }
@@ -130,16 +132,16 @@ struct InlineStockEditor: View {
         HStack(alignment: .top, spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(current.name)
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.headline.semibold)
                     .foregroundStyle(VectoTheme.ink)
                     .lineLimit(2)
                 HStack(spacing: 6) {
                     Text("Сейчас: \(live.quantity.display) \(current.unit)")
-                        .font(.system(size: 13, weight: .medium).monospacedDigit())
+                        .font(.footnote.weight(.medium).monospacedDigit())
                         .foregroundStyle(VectoTheme.muteInk)
                     if let deltaText {
                         Text(deltaText)
-                            .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                            .font(.footnote.semibold.monospacedDigit())
                             .foregroundStyle(deltaColor)
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
@@ -148,7 +150,7 @@ struct InlineStockEditor: View {
             }
             Spacer(minLength: 8)
             Button("Закрыть") { dismiss() }
-                .font(.system(size: 15, weight: .semibold))
+                .font(.subheadline.semibold)
                 .foregroundStyle(VectoTheme.ink)
                 .disabled(saving)
         }
@@ -159,7 +161,7 @@ struct InlineStockEditor: View {
             SelectAllDecimalField(text: $input, selectAll: $selectAll)
                 .frame(maxWidth: .infinity, maxHeight: 52, alignment: .leading)
             Text(current.unit)
-                .font(.system(size: 14, weight: .semibold))
+                .font(.footnote.semibold)
                 .foregroundStyle(VectoTheme.ink)
                 .padding(.horizontal, 8)
                 .frame(height: 28)
@@ -170,7 +172,7 @@ struct InlineStockEditor: View {
                     selectAll = false
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 18, weight: .semibold))
+                        .font(.title3.semibold)
                         .foregroundStyle(VectoTheme.muteSoft)
                         .frame(width: 32, height: 32)
                 }
@@ -204,7 +206,7 @@ struct InlineStockEditor: View {
                 Task { await save(advance: false) }
             } label: {
                 Text(saving ? "Сохраняем…" : "Сохранить")
-                    .font(.system(size: 16, weight: .bold))
+                    .font(.headline.bold)
                     .foregroundStyle(canSave ? Color.white : VectoTheme.muteInk)
                     .frame(maxWidth: .infinity)
                     .frame(height: 48)
@@ -218,7 +220,7 @@ struct InlineStockEditor: View {
                     Task { await save(advance: true) }
                 } label: {
                     Text(changed ? "Сохранить и дальше →" : "Дальше →")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.footnote.semibold)
                         .foregroundStyle(VectoTheme.ink)
                         .padding(.horizontal, 12)
                         .frame(height: 48)
@@ -234,7 +236,7 @@ struct InlineStockEditor: View {
     private func chip(_ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 15, weight: .semibold).monospacedDigit())
+                .font(.subheadline.semibold.monospacedDigit())
                 .foregroundStyle(VectoTheme.ink)
                 .frame(maxWidth: .infinity, minHeight: 40)
                 .background(Color.white, in: Capsule())
@@ -270,6 +272,7 @@ struct InlineStockEditor: View {
             do {
                 try await store.correct(change, product: product, key: request)
                 request = UUID()
+                savedTick += 1
                 VectoHaptic.success()
             } catch is CancellationError {
                 return

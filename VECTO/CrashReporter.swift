@@ -397,14 +397,14 @@ struct CrashReportLaunchSheet: View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Приложение закрылось с ошибкой")
-                    .font(.system(size: 22, weight: .semibold))
+                    .font(.title2.semibold)
                     .foregroundStyle(VectoTheme.ink)
                 Text("Отчёт можно скопировать или отправить. После закрытия файл удаляется с этого экрана.")
                     .font(.subheadline)
                     .foregroundStyle(VectoTheme.mute)
                 ScrollView {
                     Text(report.text)
-                        .font(.system(size: 12, design: .monospaced))
+                        .font(.caption.monospaced())
                         .foregroundStyle(VectoTheme.ink)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .textSelection(.enabled)
@@ -479,7 +479,7 @@ private struct CrashReportDetail: View {
     var body: some View {
         ScrollView {
             Text(report.text)
-                .font(.system(size: 12, design: .monospaced))
+                .font(.caption.monospaced())
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .textSelection(.enabled)
                 .padding(16)

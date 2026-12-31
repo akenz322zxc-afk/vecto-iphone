@@ -20,7 +20,9 @@ enum VectoTheme {
     static let fieldFill = Color(red: 0.961, green: 0.953, blue: 0.945) // #F5F3F1
     static let fieldLine = Color(red: 0.886, green: 0.867, blue: 0.839) // #E2DDD6
     static let disabledFill = Color(red: 0.925, green: 0.918, blue: 0.902) // #ECEAE6
-    static let honey = ink
+    /// Single VECTO brand accent: deep teal from the warehouse mark, used as app tint.
+    static let accent = Color(red: 0.118, green: 0.345, blue: 0.337)
+    static let honey = accent
     static let honeyInk = Color.white
     static let night = ink
     static let porcelain = canvasSoft
@@ -44,11 +46,11 @@ enum VectoTheme {
 }
 
 enum VectoType {
-    static let largeTitle = Font.system(size: 32, weight: .semibold)
-    static let title = Font.system(size: 22, weight: .semibold)
-    static let headline = Font.system(size: 16, weight: .semibold)
-    static let body = Font.system(size: 15, weight: .medium)
-    static let caption = Font.system(size: 12.5, weight: .medium)
+    static let largeTitle = Font.largeTitle
+    static let title = Font.title2
+    static let headline = Font.headline
+    static let body = Font.body
+    static let caption = Font.caption
 }
 
 enum VectoHaptic {
@@ -69,32 +71,8 @@ enum VectoHaptic {
 
 struct Backdrop: View {
     var body: some View {
-        ZStack {
-            LinearGradient(
-                colors: [VectoTheme.canvas, VectoTheme.canvasSoft],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            RadialGradient(
-                colors: [Color.white.opacity(0.62), .clear],
-                center: UnitPoint(x: 0.50, y: -0.04),
-                startRadius: 0,
-                endRadius: 420
-            )
-            RadialGradient(
-                colors: [Color(red: 0.78, green: 0.84, blue: 0.94).opacity(0.28), .clear],
-                center: UnitPoint(x: 0.92, y: 0.08),
-                startRadius: 0,
-                endRadius: 280
-            )
-            RadialGradient(
-                colors: [Color(red: 0.82, green: 0.86, blue: 0.90).opacity(0.34), .clear],
-                center: UnitPoint(x: 0.08, y: 0.96),
-                startRadius: 0,
-                endRadius: 300
-            )
-        }
-        .ignoresSafeArea()
+        Color(.systemGroupedBackground)
+            .ignoresSafeArea()
     }
 }
 
@@ -189,8 +167,6 @@ struct ControlGlass<S: InsettableShape>: ViewModifier {
                     content.glassEffect(glass, in: shape)
                 }
             }
-            .overlay(shape.strokeBorder(Color.white.opacity(0.55), lineWidth: 0.5).allowsHitTesting(false))
-            .shadow(color: Color.black.opacity(interactive ? 0.04 : 0.08), radius: interactive ? 8 : 12, y: 3)
         } else {
             fallback(content)
         }
@@ -331,16 +307,15 @@ struct PageHeader: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title)
-                .font(VectoType.largeTitle)
-                .tracking(-0.6)
-                .foregroundStyle(VectoTheme.ink)
+                .font(.largeTitle)
+                .foregroundStyle(.primary)
                 .lineLimit(2)
                 .minimumScaleFactor(0.9)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let subtitle, !subtitle.isEmpty {
                 Text(subtitle)
                     .font(.subheadline)
-                    .foregroundStyle(VectoTheme.mute)
+                    .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -384,12 +359,12 @@ struct EmptyGlass: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            Image(systemName: icon).font(.system(size: 24))
+            Image(systemName: icon).font(.title2)
                 .foregroundStyle(.secondary)
                 .frame(width: 56, height: 56)
                 .vectoGlass(Circle())
-            Text(title).font(.system(size: 16, weight: .semibold)).tracking(-0.3)
-            Text(text).font(.system(size: 13.5)).foregroundStyle(VectoTheme.mute)
+            Text(title).font(.headline.semibold).tracking(-0.3)
+            Text(text).font(.footnote).foregroundStyle(VectoTheme.mute)
                 .multilineTextAlignment(.center).frame(maxWidth: 280)
             if let actionTitle, let action {
                 ActionPill(title: actionTitle, action: action)
@@ -415,15 +390,15 @@ struct ActionPill: View {
             HStack(spacing: 6) {
                 if let icon {
                     Image(systemName: icon)
-                        .font(.system(size: 14, weight: .medium))
+                        .font(.footnote.weight(.medium))
                 }
                 Text(title)
-                    .font(.system(size: 15, weight: .medium))
+                    .font(.subheadline.weight(.medium))
                     .lineLimit(1)
             }
             .foregroundStyle(labelColor)
-            .padding(.horizontal, 15)
-            .frame(height: 40)
+            .padding(.horizontal, 14)
+            .frame(height: 34)
             .background {
                 if filled || !enabled {
                     Capsule().fill(fillColor)
@@ -491,8 +466,8 @@ struct HoneyButton: View {
         } label: {
             HStack(spacing: 7) {
                 if busy { ProgressView().tint(.white) }
-                else if let icon { Image(systemName: icon).font(.system(size: 15, weight: .medium)) }
-                Text(title).font(.system(size: 15.5, weight: .medium))
+                else if let icon { Image(systemName: icon).font(.subheadline.weight(.medium)) }
+                Text(title).font(.subheadline.weight(.medium))
             }
             .foregroundStyle(enabled && !busy ? Color.white : VectoTheme.muteInk)
             .padding(.horizontal, 18)
@@ -533,7 +508,7 @@ struct SegmentedTrack<Value: Hashable>: View {
                         }
                     } label: {
                         Text(option.1)
-                            .font(.system(size: 14, weight: .medium))
+                            .font(.footnote.weight(.medium))
                             .foregroundStyle(pillIndex == index ? Color.white : VectoTheme.mute)
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
@@ -578,12 +553,12 @@ struct FilterChip: View {
             action()
         } label: {
             Text(title)
-                .font(.system(size: 14, weight: .medium))
+                .font(.footnote.weight(.medium))
                 .padding(.horizontal, 13)
                 .frame(height: 40)
                 .foregroundStyle(selected ? Color.white : VectoTheme.ink)
                 .background {
-                    if selected { Capsule().fill(VectoTheme.ink) }
+                    if selected { Capsule().fill(VectoTheme.accent) }
                 }
         }
         .buttonStyle(.plain)
@@ -597,7 +572,7 @@ struct StatusBadge: View {
 
     var body: some View {
         Text(text)
-            .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+            .font(.caption.semibold.monospaced())
             .textCase(.uppercase)
             .tracking(0.4)
             .foregroundStyle(readable)
@@ -631,11 +606,11 @@ struct InlineField: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title)
-                .font(.system(size: 13, weight: .medium))
+                .font(.footnote.weight(.medium))
                 .foregroundStyle(VectoTheme.mute)
             TextField("0", text: $text)
                 .keyboardType(keyboard)
-                .font(.system(size: 16, weight: .semibold).monospacedDigit())
+                .font(.headline.semibold.monospacedDigit())
                 .submitLabel(.done)
                 .padding(.horizontal, 13)
                 .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
@@ -660,9 +635,9 @@ struct GlassField: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(VectoTheme.mute)
+            Text(title).font(.footnote.weight(.medium)).foregroundStyle(VectoTheme.mute)
             TextField(hint ?? title, text: $text, axis: axis)
-                .font(.system(size: 16))
+                .font(.headline)
                 .keyboardType(keyboard)
                 .submitLabel(submit)
                 .onSubmit { onSubmit?() }
@@ -681,10 +656,10 @@ struct SearchCapsule: View {
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 15, weight: .medium))
+                .font(.subheadline.weight(.medium))
                 .foregroundStyle(.secondary)
             TextField("", text: $text, prompt: Text(prompt).foregroundStyle(Color(red: 0.443, green: 0.443, blue: 0.478)))
-                .font(.system(size: 15))
+                .font(.subheadline)
                 .autocorrectionDisabled()
                 .submitLabel(.search)
                 .onSubmit { Keyboard.dismiss() }
@@ -729,19 +704,19 @@ struct MenuField<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title)
-                .font(.system(size: 13, weight: .medium))
+                .font(.footnote.weight(.medium))
                 .foregroundStyle(VectoTheme.mute)
             Menu {
                 content()
             } label: {
                 HStack(spacing: 8) {
                     Text(value.isEmpty ? "Выбрать" : value)
-                        .font(.system(size: 16, weight: .medium))
+                        .font(.headline)
                         .foregroundStyle(value.isEmpty ? VectoTheme.mute : VectoTheme.ink)
                         .lineLimit(1)
                     Spacer(minLength: 8)
                     Image(systemName: "chevron.up.chevron.down")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.caption.semibold)
                         .foregroundStyle(VectoTheme.mute)
                 }
                 .padding(.horizontal, 13)
@@ -767,17 +742,17 @@ struct ChoiceField: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title)
-                .font(.system(size: 13, weight: .medium))
+                .font(.footnote.weight(.medium))
                 .foregroundStyle(VectoTheme.mute)
             Button(action: action) {
                 HStack(spacing: 8) {
                     Text(value.isEmpty ? placeholder : value)
-                        .font(.system(size: 16, weight: .medium))
+                        .font(.headline)
                         .foregroundStyle(value.isEmpty ? VectoTheme.mute : VectoTheme.ink)
                         .lineLimit(1)
                     Spacer(minLength: 8)
                     Image(systemName: "chevron.up.chevron.down")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.caption.semibold)
                         .foregroundStyle(VectoTheme.mute)
                 }
                 .padding(.horizontal, 13)
@@ -823,7 +798,7 @@ struct AvatarMark: View {
 
     var body: some View {
         Text(initials)
-            .font(.system(size: size * 0.36, weight: .bold))
+            .font(.caption2.bold)
             .foregroundStyle(.white)
             .frame(width: size, height: size)
             .background(VectoTheme.ink, in: Circle())
@@ -899,8 +874,8 @@ struct StatTile: View {
                 .foregroundStyle(VectoTheme.mute)
                 .lineLimit(1)
             Text(value)
-                .font(.system(size: 22, weight: .semibold).monospacedDigit())
-                .foregroundStyle(warn ? VectoTheme.warning : VectoTheme.ink)
+                .font(.title.weight(.semibold).monospacedDigit())
+                .foregroundStyle(warn ? VectoTheme.warning : VectoTheme.accent)
                 .lineLimit(1)
                 .minimumScaleFactor(0.9)
         }

@@ -59,9 +59,19 @@ final class SwipeListTests: XCTestCase {
     }
 
     private func tapDock(_ title: String) {
-        let button = app.buttons["dock.tab.\(title)"]
-        XCTAssertTrue(button.waitForExistence(timeout: 4), "Missing dock tab \(title)")
-        button.tap()
+        let mapped = title == "Производство" ? "Выпуск" : title
+        let identified = app.buttons["dock.tab.\(title)"]
+        if identified.waitForExistence(timeout: 1) {
+            identified.tap()
+            return
+        }
+        let tab = app.tabBars.buttons[mapped]
+        if tab.waitForExistence(timeout: 4) {
+            tab.tap()
+            return
+        }
+        XCTAssertTrue(app.tabBars.buttons[title].waitForExistence(timeout: 4), "Missing dock tab \(title)")
+        app.tabBars.buttons[title].tap()
     }
 
     private func listCount() -> Int {

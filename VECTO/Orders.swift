@@ -51,8 +51,8 @@ struct CustomerOrders: View {
     }
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 12) {
+        List {
+            Section {
                 PageHeader(title: "Заказы покупателей", subtitle: "Статусы, отгрузка, счета и оплата",
                            actionTitle: canCreate ? "Новый заказ" : nil) {
                     if !(working || loading || store.stale || !readError.isEmpty || store.draftKey == nil) {
@@ -113,30 +113,25 @@ struct CustomerOrders: View {
                                 .padding(12)
                             }
                         } else {
-                            LazyVStack(spacing: VectoListMetrics.cardGap) {
-                                ForEach(rows) { order in
-                                    VStack(alignment: .leading, spacing: 10) {
-                                        Button {
-                                            selected = selected == order.id ? nil : order.id
-                                            payment = ""
-                                        } label: { summary(order) }.buttonStyle(PressableStyle())
-                                        if selected == order.id { details(order) }
-                                    }
-                                    .vectoItemCard(padding: 12)
-                                    .cardSwipe(rowID: "order-\(order.id)", trailing: orderSwipe(order))
+                            ForEach(rows) { order in
+                                VStack(alignment: .leading, spacing: 10) {
+                                    Button {
+                                        selected = selected == order.id ? nil : order.id
+                                        payment = ""
+                                    } label: { summary(order) }.buttonStyle(.plain)
+                                    if selected == order.id { details(order) }
                                 }
+                                .accessibilityIdentifier("list.row.order-\(order.id)")
+                                .vectoSwipe(trailing: orderSwipe(order))
                             }
                         }
                     }
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 12)
-            .padding(.bottom, VectoTheme.dockClearance)
         }
-        .background(Backdrop())
-        .navigationTitle("")
-        .navigationBarTitleDisplayMode(.inline)
+        .vectoInsetList()
+        .navigationTitle("Заказы")
+        .navigationBarTitleDisplayMode(.large)
         .vectoKeyboardChrome()
         .task(id: store.pulse) { await reload() }
         .refreshable { await reload() }
@@ -224,37 +219,38 @@ struct CustomerOrders: View {
     }
 
     private func orderTable(_ items: [CustomerOrder]) -> some View {
-        VectoTable(
-            columns: [
-                VectoTableColumn(id: "name", title: "Заказ", flexible: true),
-                VectoTableColumn(id: "sum", title: data.currency.isEmpty ? "Сумма" : "Сумма, \(data.currency)", alignment: .trailing, width: VectoTableMetrics.sum),
-                VectoTableColumn(id: "due", title: "Долг", alignment: .trailing, width: VectoTableMetrics.sum)
-            ],
-            items: items,
-            chrome: false,
-            onSelect: { order in
+        ForEach(items) { order in
+            Button {
                 selected = selected == order.id ? nil : order.id
                 payment = ""
-            },
-            trailingSwipe: { orderSwipe($0) }
-        ) { order, _ in
-            HStack(spacing: 10) {
-                TableNameCell(title: order.number,
-                              subtitle: "\(buyer(order)) · \(order.overdue == true ? "Просрочен" : order.stage)",
-                              tone: order.overdue == true ? VectoTheme.danger : (orderOpen(order) ? VectoTheme.warning : VectoTheme.ok))
-                TableValueCell(text: order.total.moneyDisplay(currency: data.currency), width: VectoTableMetrics.sum)
-                TableValueCell(text: order.due.moneyDisplay(currency: data.currency), tone: order.due > 0 ? VectoTheme.warning : VectoTheme.ok, width: VectoTableMetrics.sum)
+            } label: {
+                VStack(alignment: .leading, spacing: 6) {
+                    VectoNativeRow(
+                        title: buyer(order),
+                        subtitle: "\(order.number) · \(WarehouseDate.label(order.date))",
+                        chevron: true
+                    ) {
+                        VectoTrailingValue(text: order.total.moneyDisplay(currency: data.currency))
+                    }
+                    VectoStatusCapsule(
+                        text: order.overdue == true ? "Просрочен" : order.stage,
+                        tone: order.overdue == true ? VectoTheme.danger : (orderOpen(order) ? VectoTheme.warning : VectoTheme.ok)
+                    )
+                }
             }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("list.row.order-\(order.id)")
+            .vectoSwipe(trailing: orderSwipe(order))
         }
     }
 
     private func summary(_ order: CustomerOrder) -> some View {
         VStack(alignment: .leading, spacing: 7) {
             Text("\(order.number)  ·  \(WarehouseDate.label(order.date))")
-                .font(.system(size: 13, weight: .medium))
+                .font(.footnote.weight(.medium))
                 .foregroundStyle(VectoTheme.mute)
             Text(buyer(order))
-                .font(.system(size: 16, weight: .semibold))
+                .font(.headline.semibold)
                 .foregroundStyle(VectoTheme.ink)
                 .fixedSize(horizontal: false, vertical: true)
             ViewThatFits(in: .horizontal) {
