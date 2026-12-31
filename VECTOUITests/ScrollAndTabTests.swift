@@ -123,10 +123,28 @@ final class ScrollAndTabTests: XCTestCase {
     }
 
     private func revealDeleteOnFirstRow() {
-        let row = firstRow()
-        row.swipeLeft()
+        let row = hittableRow()
+        let start = row.coordinate(withNormalizedOffset: CGVector(dx: 0.86, dy: 0.5))
+        let end = row.coordinate(withNormalizedOffset: CGVector(dx: 0.18, dy: 0.5))
+        start.press(forDuration: 0.05, thenDragTo: end)
+        if !app.buttons["swipe.delete"].waitForExistence(timeout: 1.5) {
+            row.swipeLeft()
+        }
         XCTAssertTrue(app.buttons["swipe.delete"].waitForExistence(timeout: 3) || app.buttons["Удалить"].waitForExistence(timeout: 2), "Horizontal swipe did not reveal Delete")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.28)).tap()
+    }
+
+    private func hittableRow() -> XCUIElement {
+        let rows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "list.row."))
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 6), "No list row found")
+        let dockTop = app.buttons["dock.menu"].exists ? app.buttons["dock.menu"].frame.minY - 8 : 10_000
+        for index in 0..<rows.count {
+            let row = rows.element(boundBy: index)
+            if row.exists, row.isHittable, row.frame.maxY < dockTop, row.frame.height > 36 {
+                return row
+            }
+        }
+        return firstRow()
     }
 
     private func assertOverviewVisible(cycle: Int) {

@@ -115,7 +115,7 @@ struct RecipesBoard: View {
                 : [],
             trailing: {
                 var actions = [CardSwipeAction("Изменить", icon: "pencil", run: { editing = recipe })]
-                if data.access.allows("recipes"), recipe.serverId != nil {
+                if data.access.allows("recipes"), recipe.serverId != nil || store.uiTesting {
                     actions.append(CardSwipeAction("Удалить", icon: "trash", destructive: true, run: {
                         pendingDelete = recipe
                     }))

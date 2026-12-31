@@ -443,9 +443,8 @@ struct MenuLinkRow: View {
 
     var body: some View {
         NavigationLink(destination: destination()) {
-            MenuRowLabel(title: title, subtitle: subtitle, icon: icon, badge: badge)
+            MenuRowLabel(title: title, subtitle: subtitle, icon: icon, badge: badge, showsChevron: false)
         }
-        .buttonStyle(.plain)
         .accessibilityIdentifier("menu.row.\(title)")
     }
 }
@@ -455,38 +454,33 @@ struct MenuRowLabel: View {
     let subtitle: String
     let icon: String
     var badge: Int? = nil
+    var showsChevron = true
 
     var body: some View {
         HStack(spacing: 12) {
             VectoIconTile(symbol: icon, tint: menuTint(title))
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.headline.weight(.semibold)).foregroundStyle(VectoTheme.ink)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.body).foregroundStyle(.primary)
                 Text(subtitle)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(VectoTheme.mute)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Spacer(minLength: 8)
             if let badge, badge > 0 {
                 Text(String(badge))
-                    .font(.footnote.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(VectoTheme.ink)
-                    .padding(.horizontal, 8)
-                    .frame(height: 24)
-                    .background(VectoTheme.canvasSoft, in: Capsule())
+                    .font(.footnote.monospacedDigit())
+                    .foregroundStyle(.secondary)
             }
-            Image(systemName: "chevron.right")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(VectoTheme.mute)
+            if showsChevron {
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(Color.black.opacity(0.06)).frame(height: 0.5).padding(.leading, 66)
-        }
+        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
         .contentShape(Rectangle())
     }
 }

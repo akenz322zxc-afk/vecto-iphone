@@ -212,7 +212,7 @@ extension View {
             .listSectionSpacing(.compact)
             .scrollContentBackground(.hidden)
             .background(Backdrop())
-            .contentMargins(.bottom, 28, for: .scrollContent)
+            .contentMargins(.bottom, 76, for: .scrollContent)
             .vectoScrollEdges()
             .vectoDynamicTypeCap()
     }
