@@ -854,6 +854,12 @@ struct MainTabs: View {
         NavigationStack {
             pageRoot(for: visibleSection(on: tab))
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            Color.clear
+                .frame(height: 68)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
     }
 
     private func visibleSection(on tab: SectionTab) -> SectionTab {

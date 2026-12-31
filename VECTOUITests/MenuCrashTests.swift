@@ -144,12 +144,9 @@ final class MenuCrashTests: XCTestCase {
             let end = purchaseRow.coordinate(withNormalizedOffset: CGVector(dx: 0.52, dy: 0.5))
             start.press(forDuration: 0.08, thenDragTo: end)
             attachScreenshot("tour-04b-purchases-swipe-delete")
-            if app.buttons["Отмена"].waitForExistence(timeout: 1) {
-                app.buttons["Отмена"].tap()
-            } else {
-                app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.22)).tap()
-            }
+            closeOpenSwipe(on: purchaseRow)
         }
+        dismissCoveringSheet()
         tapDock("Производство")
         XCTAssertTrue(app.navigationBars["Производство"].waitForExistence(timeout: 5), "Production tab did not open")
         attachScreenshot("tour-05-production")
@@ -251,11 +248,37 @@ final class MenuCrashTests: XCTestCase {
     private func restoreChrome() {
         dismissReleaseSheet()
         dismissNotice()
+        dismissCoveringSheet()
         let list = scrollSurface()
         if list.exists { list.swipeDown() }
         let menu = app.buttons["dock.menu"]
         if menu.waitForExistence(timeout: 3), !menu.isHittable, list.exists {
             list.swipeDown()
+        }
+    }
+
+    private func closeOpenSwipe(on row: XCUIElement) {
+        let delete = app.buttons["Удалить"]
+        let accept = app.buttons["Принять"]
+        guard delete.exists || accept.exists || app.buttons["swipe.delete"].exists else { return }
+        if row.exists {
+            let start = row.coordinate(withNormalizedOffset: CGVector(dx: 0.28, dy: 0.5))
+            let end = row.coordinate(withNormalizedOffset: CGVector(dx: 0.86, dy: 0.5))
+            start.press(forDuration: 0.05, thenDragTo: end)
+        }
+        if delete.exists || accept.exists {
+            row.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).tap()
+        }
+        _ = delete.waitForNonExistence(timeout: 2)
+    }
+
+    private func dismissCoveringSheet() {
+        let bulk = app.navigationBars["Закупка списком"]
+        let release = app.navigationBars["Выпуск"]
+        guard bulk.exists || (app.buttons["Отмена"].exists && !app.tabBars.firstMatch.isHittable && !release.exists) else { return }
+        if app.buttons["Отмена"].exists {
+            app.buttons["Отмена"].tap()
+            _ = bulk.waitForNonExistence(timeout: 3)
         }
     }
 
@@ -291,12 +314,13 @@ final class MenuCrashTests: XCTestCase {
 
     private func tapDock(_ title: String) {
         let mapped = title == "Производство" ? "Выпуск" : title
+        dismissCoveringSheet()
         let identified = app.buttons["dock.tab.\(title)"]
         if identified.waitForExistence(timeout: 1) {
             identified.tap()
             return
         }
-        if !app.tabBars.buttons[mapped].exists {
+        if !app.tabBars.buttons[mapped].exists || !app.tabBars.buttons[mapped].isHittable {
             restoreChrome()
         }
         let tab = app.tabBars.buttons[mapped]

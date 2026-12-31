@@ -149,6 +149,7 @@ final class Workspace: ObservableObject {
         live = false
         displayName = UITestLaunch.sparse ? nil : "Демо склад"
         data = UITestLaunch.sparse ? Snapshot.uiTestSparse : Snapshot.uiTestDemo
+        draftKey = "ui-test-demo"
     }
 
     func monitorConnectivity() async {
