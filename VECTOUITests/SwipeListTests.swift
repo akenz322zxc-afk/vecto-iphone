@@ -147,7 +147,7 @@ final class SwipeListTests: XCTestCase {
     }
 
     private func confirmDelete() {
-        let dialog = app.buttons["dialog.delete"]
+        let dialog = app.buttons["dialog.delete"].firstMatch
         if dialog.waitForExistence(timeout: 4) {
             dialog.tap()
             return
