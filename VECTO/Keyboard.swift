@@ -70,7 +70,7 @@ struct KeyboardDoneToolbar: ViewModifier {
                     submit?()
                     Keyboard.dismiss()
                 }
-                .fontWeight(.weight(.semibold))
+                .fontWeight(.semibold)
             }
         }
     }

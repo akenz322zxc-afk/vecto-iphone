@@ -305,7 +305,7 @@ private struct SelectAllDecimalField: UIViewRepresentable {
     func makeUIView(context: Context) -> UITextField {
         let field = UITextField()
         field.keyboardType = .decimalPad
-        field.font = .monospacedDigitSystemFont(ofSize: 26, weight: .weight(.semibold))
+        field.font = .monospacedDigitSystemFont(ofSize: 26, weight: .semibold)
         field.textColor = UIColor(red: 0.067, green: 0.067, blue: 0.067, alpha: 1)
         field.adjustsFontSizeToFitWidth = true
         field.minimumFontSize = 18

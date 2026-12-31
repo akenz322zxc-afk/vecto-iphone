@@ -278,7 +278,7 @@ struct CustomerOrders: View {
         if let deadline = order.paymentDueDate { LabeledContent("Оплатить до", value: WarehouseDate.label(deadline)) }
         if order.status != "cancelled" {
             LabeledContent("Оплачено", value: order.paid.money(data.currency)).monospacedDigit()
-            LabeledContent("К оплате", value: order.due.money(data.currency)).weight(.bold)().monospacedDigit()
+            LabeledContent("К оплате", value: order.due.money(data.currency)).bold().monospacedDigit()
         }
         if working { ProgressView("Проверяем заказ") }
         else if order.revision?.isEmpty != false {

@@ -131,7 +131,7 @@ struct LaunchSplash: View {
             VStack(spacing: 16) {
                 Image("Mark").resizable().frame(width: 72, height: 72)
                     .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                Text("VECTO").font(.title.weight(.bold)()).tracking(1.6)
+                Text("VECTO").font(.title.bold()).tracking(1.6)
                 ProgressView().tint(Color.copper)
                 Text(text).font(.subheadline).foregroundStyle(.secondary)
             }
@@ -937,7 +937,7 @@ struct MainTabs: View {
         if store.stale {
             Button { Task { await store.refresh() } } label: {
                 Label("Нет свежих данных · повторить", systemImage: "wifi.slash")
-                    .font(.footnote.weight(.bold)()).padding(.vertical, 8)
+                    .font(.footnote.bold()).padding(.vertical, 8)
             }
         }
     }
@@ -1187,7 +1187,7 @@ struct MainTabs: View {
                     Spacer()
                     Text(store.drafts.contains(where: \.uncertain) ? "Сверить" : "Открыть")
                     Image(systemName: "chevron.right")
-                }.font(.subheadline.weight(.bold)()).frame(minHeight: 44)
+                }.font(.subheadline.bold()).frame(minHeight: 44)
             }
         }
         if layout != 2 && !data.pending.isEmpty {
@@ -1454,7 +1454,7 @@ struct MainTabs: View {
                 Text(label).font(.headline)
                 Spacer(minLength: 0)
                 Text(count.map { String($0) } ?? "—").font(.headline.weight(.semibold).monospacedDigit())
-                Image(systemName: "chevron.right").font(.caption.weight(.bold)()).foregroundStyle(.tertiary)
+                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
             }.padding(.horizontal, 16).padding(.vertical, 12).frame(minHeight: 60).contentShape(Rectangle())
         }.buttonStyle(PressableStyle())
         .overlay(alignment: .bottom) {
@@ -1479,13 +1479,13 @@ struct MainTabs: View {
                     Spacer()
                     Image(systemName: "arrow.up.right")
                 }.font(.subheadline).foregroundStyle(.secondary)
-                Text(sum > 0 ? money(sum) : "Нет оценки").font(.title.weight(.bold)().monospacedDigit())
+                Text(sum > 0 ? money(sum) : "Нет оценки").font(.title.bold().monospacedDigit())
                 ForEach(0..<min(4, values.count), id: \.self) { i in
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
                             Text(values[i].0)
                             Spacer()
-                            Text(values[i].1.display).monospacedDigit().weight(.bold)()
+                            Text(values[i].1.display).monospacedDigit().bold()
                         }.font(.subheadline)
                         ProgressView(value: NSDecimalNumber(decimal: values[i].1 / sum).doubleValue)
                             .tint(i == 0 ? Color.copper : Color.stockOK)
@@ -1544,7 +1544,7 @@ struct MainTabs: View {
                     .frame(width: 38, height: 38).background(Color.copper.opacity(0.12), in: Circle())
                 Text(title).font(.headline)
                 Spacer()
-                Text(count.map { String($0) } ?? "—").font(.title2.weight(.bold)()).monospacedDigit()
+                Text(count.map { String($0) } ?? "—").font(.title2.bold()).monospacedDigit()
                 Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
             }.panel()
         }.buttonStyle(PressableStyle())
@@ -1788,7 +1788,7 @@ struct MainTabs: View {
                     Label("Заказы покупателей", systemImage: "doc.text")
                     Spacer()
                     Image(systemName: "chevron.right").font(.caption)
-                }.font(.subheadline.weight(.bold)())
+                }.font(.subheadline.bold())
             }
         }
         switch section {
@@ -1888,7 +1888,7 @@ struct MainTabs: View {
         } else {
             HStack {
                 Text("Найдено").foregroundStyle(.secondary)
-                Text(String(count)).monospacedDigit().weight(.bold)()
+                Text(String(count)).monospacedDigit().bold()
                     .accessibilityIdentifier("list.count")
                 Spacer()
                 if store.stale { Image(systemName: "wifi.slash") }
@@ -2498,7 +2498,7 @@ struct MovementView: View {
                         Label("Выпущено", systemImage: "flask").font(.headline)
                         if report.production.isEmpty { Text("Нет завершённых заданий").foregroundStyle(.secondary) }
                         ForEach(report.production.keys.sorted(), id: \.self) { unit in
-                            Text("\((report.production[unit] ?? 0).display) \(unit)").font(.title2.weight(.bold)())
+                            Text("\((report.production[unit] ?? 0).display) \(unit)").font(.title2.bold())
                         }
                     }.panel()
                 }
@@ -2515,7 +2515,7 @@ struct MovementView: View {
         VStack(alignment: .leading, spacing: 8) {
             LabeledContent(label, value: "\(item.count) док.").font(.headline)
             if item.missing == 0 && !data.currency.isEmpty {
-                Text("\(item.value.money(data.currency))").font(.title2.weight(.bold)().monospacedDigit())
+                Text("\(item.value.money(data.currency))").font(.title2.bold().monospacedDigit())
             } else {
                 Text("Недостаточно данных для суммы").foregroundStyle(.secondary)
             }

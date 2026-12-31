@@ -320,7 +320,7 @@ struct ReleaseSheet: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.caption).foregroundStyle(VectoTheme.mute)
             Text(value)
-                .font(bold ? .footnote.weight(.bold)().monospacedDigit() : .footnote.weight(.semibold).monospacedDigit())
+                .font(bold ? .footnote.bold().monospacedDigit() : .footnote.weight(.semibold).monospacedDigit())
                 .foregroundStyle(color)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
