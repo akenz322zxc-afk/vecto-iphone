@@ -262,24 +262,8 @@ struct TabAccessoryHost: ViewModifier {
     var more: () -> Void
 
     func body(content: Content) -> some View {
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            content.tabViewBottomAccessory {
-                TabAccessoryButtons(offersActions: offersActions, menuActive: menuActive, create: create, more: more)
-            }
-        } else {
-            fallback(content)
-        }
-        #else
-        fallback(content)
-        #endif
-    }
-
-    private func fallback(_ content: Content) -> some View {
-        content.overlay(alignment: .bottomTrailing) {
+        content.safeAreaInset(edge: .bottom, spacing: 8) {
             TabAccessoryButtons(offersActions: offersActions, menuActive: menuActive, create: create, more: more)
-                .padding(.trailing, 16)
-                .padding(.bottom, 88)
         }
     }
 }
@@ -291,29 +275,32 @@ struct TabAccessoryButtons: View {
     var more: () -> Void
 
     var body: some View {
-        GlassCluster(spacing: 10) {
-            HStack(spacing: 10) {
-                if offersActions {
-                    Button(action: create) {
-                        Image(systemName: "plus")
-                            .font(.body.weight(.semibold))
-                            .frame(width: 36, height: 36)
-                    }
-                    .modifier(GlassCircleButton())
-                    .accessibilityLabel("Быстрые действия")
-                    .accessibilityIdentifier("dock.create")
-                }
-                Button(action: more) {
-                    Image(systemName: menuActive ? "square.grid.3x3.fill" : "square.grid.3x3")
+        HStack(spacing: 10) {
+            if offersActions {
+                Button(action: create) {
+                    Image(systemName: "plus")
                         .font(.body.weight(.semibold))
-                        .frame(width: 36, height: 36)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Circle())
                 }
                 .modifier(GlassCircleButton())
-                .accessibilityLabel("Меню")
-                .accessibilityIdentifier("dock.menu")
-                .accessibilityAddTraits(menuActive ? .isSelected : [])
+                .accessibilityLabel("Быстрые действия")
+                .accessibilityIdentifier("dock.create")
             }
+            Button(action: more) {
+                Image(systemName: menuActive ? "square.grid.3x3.fill" : "square.grid.3x3")
+                    .font(.body.weight(.semibold))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Circle())
+            }
+            .modifier(GlassCircleButton())
+            .accessibilityLabel("Меню")
+            .accessibilityIdentifier("dock.menu")
+            .accessibilityAddTraits(menuActive ? .isSelected : [])
         }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .allowsHitTesting(true)
     }
 }
 

@@ -112,6 +112,7 @@ final class MenuCrashTests: XCTestCase {
     }
 
     func testScreenshotTour() throws {
+        continueAfterFailure = true
         attachScreenshot("tour-01-overview")
         if app.scrollViews.firstMatch.exists {
             app.scrollViews.firstMatch.swipeUp()
@@ -121,9 +122,11 @@ final class MenuCrashTests: XCTestCase {
         tapDock("Склад")
         switchToTableIfNeeded()
         attachScreenshot("tour-02-warehouse-table")
-        if app.tables.firstMatch.exists {
-            app.tables.firstMatch.swipeUp()
+        let warehouseList = scrollSurface()
+        if warehouseList.exists {
+            warehouseList.swipeUp()
             attachScreenshot("tour-02b-warehouse-scrolled-status")
+            warehouseList.swipeDown()
         }
         switchToCardsIfNeeded()
         attachScreenshot("tour-03-warehouse-cards")
@@ -175,15 +178,12 @@ final class MenuCrashTests: XCTestCase {
         }
         openMenu()
         attachScreenshot("tour-06-menu")
-        tapMenuRow("Продажи")
-        attachScreenshot("tour-07-sales")
-        openMenu()
         tapMenuRow("Рецепты")
         switchToCardsIfNeeded()
-        if app.scrollViews.firstMatch.exists {
-            app.scrollViews.firstMatch.swipeUp()
-        }
         attachScreenshot("tour-08-recipes")
+        openMenu()
+        tapMenuRow("Продажи")
+        attachScreenshot("tour-07-sales")
         openMenu()
         tapMenuRow("Контрагенты")
         switchToCardsIfNeeded()
@@ -193,6 +193,7 @@ final class MenuCrashTests: XCTestCase {
         attachScreenshot("tour-10-orders")
         popToDock()
         tapDock("Обзор")
+        attachScreenshot("tour-01c-overview-after")
         openMenu()
         tapMenuRow("Настройки склада")
         attachScreenshot("tour-11-settings")

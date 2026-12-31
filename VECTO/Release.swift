@@ -355,12 +355,14 @@ struct ReleaseSheet: View {
             let plan = try ReleasePlan(task: task, amount: amount, day: day, materials: stock)
             saving = true
             defer { saving = false }
-            await store.issue(plan)
-            if store.uiTesting || store.alert?.hasPrefix("Выпущено") == true {
+            let saved = await store.issue(plan)
+            if saved {
                 VectoHaptic.success()
                 dismiss()
             } else if let alert = store.alert {
                 problem = alert
+            } else {
+                problem = "Не удалось выпустить"
             }
         } catch {
             problem = (error as? LocalizedError)?.errorDescription ?? "Не удалось выпустить"

@@ -1074,23 +1074,24 @@ final class Workspace: ObservableObject {
         if pending.count > 1 { alert = "Отгрузка списка завершена. Проверьте продажи." }
     }
 
-    func issue(_ plan: ReleasePlan) async {
+    @discardableResult
+    func issue(_ plan: ReleasePlan) async -> Bool {
         CrashReporter.shared.breadcrumb("save.issue")
         if uiTesting {
             busy = true
             try? await Task.sleep(for: .seconds(2.4))
             busy = false
             alert = "Выпущено \(plan.amount.display) \(plan.task.unit)"
-            return
+            return true
         }
         guard !stale else {
             alert = "Сначала обновите данные. Операция не отправлена."
-            return
+            return false
         }
         let flight = "production:\(plan.task.id)"
-        guard claim(flight) else { return }
+        guard claim(flight) else { return false }
         defer { release(flight) }
-        guard !busy, let token else { return }
+        guard !busy, let token else { return false }
         loadID = UUID()
         busy = true
         defer { busy = false }
@@ -1101,7 +1102,7 @@ final class Workspace: ObservableObject {
         do {
             // Re-read on approval. Never auto-retry a write after a transport failure.
             let jobs = try await api.production()
-            guard stamp == generation else { return }
+            guard stamp == generation else { return false }
             guard let job = jobs.first(where: { $0.id == plan.task.id }),
                   job.quantity == plan.task.quantity, job.name == plan.task.name, job.unit == plan.task.unit,
                   job.status == "pending", job.ingredients == plan.task.ingredients else { throw StockError.changed }
@@ -1109,20 +1110,22 @@ final class Workspace: ObservableObject {
             finishWrite(flight, conflict: false, success: true)
             confirmed = true
             try await load()
-            guard stamp == generation else { return }
+            guard stamp == generation else { return true }
             alert = "Выпущено \(plan.amount.display) \(job.unit)" +
                 (plan.remaining > 0 ? "\nОсталось \(plan.remaining.display) \(job.unit) · \(WarehouseDate.label(plan.day))" : "")
+            return true
         } catch {
-            guard stamp == generation else { return }
-            if case StockError.expired = error { handle(error); return }
+            guard stamp == generation else { return confirmed }
+            if case StockError.expired = error { handle(error); return confirmed }
             if await recoverConflict(error) {
                 finishWrite(flight, conflict: true, success: false)
-                return
+                return false
             }
             let message = confirmed ? "Выпуск сохранён. Не удалось обновить список." :
                 ((error as? StockError)?.errorDescription ?? "Нет подтверждения. Проверьте список перед повтором.")
             do { try await load() } catch { if generation == stamp { handle(error) } }
             if generation == stamp { alert = message }
+            return confirmed
         }
     }
 }
