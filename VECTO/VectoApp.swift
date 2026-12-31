@@ -18,6 +18,7 @@ struct VectoApp: App {
     @State private var attemptedUnlock = false
     @State private var backgroundedAt: Date?
     @State private var hideSensitive = false
+    @State private var swipeOpen = SwipeOpenState()
     @Environment(\.scenePhase) private var phase
 
     init() {
@@ -53,6 +54,7 @@ struct VectoApp: App {
                 }
             }
             .environmentObject(store)
+            .environment(\.swipeOpenState, swipeOpen)
             .environment(\.locale, Locale(identifier: "ru_RU"))
             .preferredColorScheme(.light)
             .persistentSystemOverlays(.visible)
@@ -386,6 +388,7 @@ private struct WarehouseDock: View {
     @Environment(\.dynamicTypeSize) private var type
     @GestureState private var touch: CGFloat?
     @State private var measuredSpan: CGFloat = 0
+    @State private var bounceTick: [String: Int] = [:]
 
     private let dockHeight: CGFloat = 58
     private var selectedIndex: Int { tabs.firstIndex(of: selected) ?? 0 }
@@ -403,6 +406,9 @@ private struct WarehouseDock: View {
         .frame(height: dockHeight + 12)
         .padding(.horizontal, 16)
         .sensoryFeedback(.selection, trigger: selectedIndex)
+        .onChange(of: selected) { _, tab in
+            bounceTick[tab.rawValue, default: 0] += 1
+        }
     }
 
     private var controls: some View {
@@ -536,8 +542,7 @@ private struct WarehouseDock: View {
             VStack(spacing: 2) {
                 Image(systemName: active ? tab.filledIcon : tab.icon)
                     .font(.system(size: 18, weight: .medium))
-                    .symbolEffect(.bounce, value: reduced ? false : active)
-                    .scaleEffect(reduced ? 1 : (active ? 1.04 : 1))
+                    .symbolEffect(.bounce, value: reduced ? 0 : (bounceTick[tab.rawValue] ?? 0))
                     .frame(width: 22, height: 20)
                     .overlay(alignment: .topTrailing) {
                         if count > 0 {
@@ -561,7 +566,6 @@ private struct WarehouseDock: View {
                 }
             }
             .foregroundStyle(active ? DockInk.active : DockInk.idle)
-            .animation(reduced ? nil : .easeOut(duration: 0.18), value: active)
             .frame(maxWidth: .infinity)
             .frame(height: dockHeight)
             .contentShape(Rectangle())
@@ -593,7 +597,7 @@ struct MainTabs: View {
     @State private var summaryOpen = true
     @State private var produceRecipe: Recipe?
     @AppStorage("vecto.board") private var layout = 0
-    @AppStorage("vecto.viewMode") private var viewMode = VectoViewMode.table.rawValue
+    @AppStorage("vecto.viewMode") private var viewMode = VectoViewMode.cards.rawValue
     @Environment(\.dynamicTypeSize) private var type
     @Environment(\.verticalSizeClass) private var heightClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -817,7 +821,9 @@ struct MainTabs: View {
                 Button("Удалить", role: .destructive) {
                     Task { await store.removeDocument(kind: item.kind, id: item.recordId, permission: item.permission) }
                 }
+                .accessibilityIdentifier("dialog.delete")
                 Button("Отмена", role: .cancel) {}
+                .accessibilityIdentifier("dialog.cancel")
             } message: { item in
                 Text("«\(item.title)» будет удалена.")
             }
@@ -1208,27 +1214,20 @@ struct MainTabs: View {
     private var attentionBoard: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Требует внимания").font(.headline)
-            VStack(spacing: 0) {
+            VectoInsetGroup {
                 if tabs.contains(.materials) {
                     workRow(.materials, "Нужно закупить", data.attention.shortages, data.attention.shortages > 0 ? VectoTheme.warning : .secondary)
-                    if tabs.contains(.production) || tabs.contains(.purchases) || tabs.contains(.sales) {
-                        groupedDivider
-                    }
                 }
                 if tabs.contains(.production) {
                     workRow(.production, "Незавершённое производство", data.pending.count, .stockOK)
-                    if tabs.contains(.purchases) || tabs.contains(.sales) { groupedDivider }
                 }
                 if tabs.contains(.purchases) {
                     workRow(.purchases, "Ожидает приёмки", data.waiting.count, .copper)
-                    if tabs.contains(.sales) { groupedDivider }
                 }
                 if tabs.contains(.sales) {
                     workRow(.sales, "Ожидает отгрузки", data.sales == nil ? nil : data.attention.shipments, .copper)
                 }
             }
-            .padding(.vertical, 4)
-            .panel(0)
             Text("Быстрые действия").font(.headline)
             GlassCluster(spacing: 8) {
                 HStack(spacing: 8) {
@@ -1291,31 +1290,23 @@ struct MainTabs: View {
             if recent.isEmpty {
                 Text("Операций пока нет").foregroundStyle(.secondary).panel()
             } else {
-                VStack(spacing: 0) {
-                    ForEach(Array(recent.enumerated()), id: \.element.id) { index, item in
+                LazyVStack(spacing: VectoListMetrics.cardGap) {
+                    ForEach(recent, id: \.id) { item in
                         Button { open(item.tab, item.open ? .open : .all) } label: {
-                            HStack(alignment: .center, spacing: 10) {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(item.name).font(.system(size: 16, weight: .semibold)).foregroundStyle(VectoTheme.ink)
-                                    Text("\(item.kind) · \(WarehouseDate.label(item.date))")
-                                        .font(.system(size: 13, weight: .medium))
-                                        .foregroundStyle(VectoTheme.muteInk)
-                                }
-                                Spacer(minLength: 8)
-                                statusPill(item.status, open: item.open)
-                            }
-                            .padding(.vertical, 12)
-                            .padding(.horizontal, 16)
-                            .contentShape(Rectangle())
-                        }.buttonStyle(PressableStyle())
-                        if index < recent.count - 1 {
-                            Rectangle().fill(Color(red: 0.937, green: 0.925, blue: 0.906))
-                                .frame(height: 1)
-                                .padding(.horizontal, 16)
+                            VectoListRowLabel(
+                                title: item.name,
+                                subtitle: "\(item.kind) · \(WarehouseDate.label(item.date))",
+                                icon: item.tab.icon,
+                                iconTint: item.open ? VectoTheme.warning : VectoTheme.ok,
+                                pill: item.status,
+                                pillTone: item.open ? VectoTheme.warning : VectoTheme.ok,
+                                chevron: true
+                            )
                         }
+                        .buttonStyle(PressableStyle())
+                        .vectoItemCard(padding: 12)
                     }
                 }
-                .panel(0)
             }
         }
     }
@@ -1381,8 +1372,11 @@ struct MainTabs: View {
                 Spacer(minLength: 0)
                 Text(count.map { String($0) } ?? "—").font(.system(size: 16, weight: .semibold).monospacedDigit())
                 Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
-            }.padding(.horizontal, 16).padding(.vertical, 12).contentShape(Rectangle())
+            }.padding(.horizontal, 16).padding(.vertical, 12).frame(minHeight: 60).contentShape(Rectangle())
         }.buttonStyle(PressableStyle())
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(Color.black.opacity(0.06)).frame(height: 0.5).padding(.leading, 66)
+        }
     }
 
     private var groupedDivider: some View {
@@ -1702,7 +1696,7 @@ struct MainTabs: View {
         return options
     }
 
-    private var showingTable: Bool { (VectoViewMode(rawValue: viewMode) ?? .table) == .table }
+    private var showingTable: Bool { (VectoViewMode(rawValue: viewMode) ?? .cards) == .table }
 
     @ViewBuilder private var register: some View {
         if selected == .sales {
@@ -1725,17 +1719,21 @@ struct MainTabs: View {
                         if showingTable {
                             StockTable(items: items, data: data, product: selected == .products,
                                        canEdit: { row in !store.stale && !store.busy && row.revision?.isEmpty == false },
-                                       open: { editing = $0 })
+                                       open: { editing = $0 },
+                                       remove: store.uiTesting ? { row in
+                                           removing = RemovableDocument(
+                                            kind: selected == .products ? "product" : "material",
+                                            recordId: row.id,
+                                            title: row.name,
+                                            permission: selected == .products ? "products" : "materials"
+                                           )
+                                       } : nil)
                         } else {
-                            LazyVStack(spacing: 0) {
-                                ForEach(Array(items.enumerated()), id: \.offset) { index, row in
+                            LazyVStack(spacing: VectoListMetrics.cardGap) {
+                                ForEach(items) { row in
                                     materialCard(row, threshold)
-                                    if index < items.count - 1 {
-                                        Rectangle().fill(VectoTheme.line).frame(height: 0.5).padding(.leading, 14)
-                                    }
                                 }
                             }
-                            .panel(0)
                         }
                     }
                     .id(showingTable)
@@ -1791,7 +1789,10 @@ struct MainTabs: View {
                         ProductionTable(items: rows,
                                         canRelease: data.access.allows("materials") && !store.busy && !store.stale,
                                         embedded: true,
-                                        release: { job = $0 })
+                                        release: { job = $0 },
+                                        remove: { row in
+                                            removing = RemovableDocument(kind: "production", recordId: row.id, title: row.name, permission: "production")
+                                        })
                     } else {
                         groupedCards(rows) { productionCard($0) }
                     }
@@ -1809,6 +1810,7 @@ struct MainTabs: View {
             HStack {
                 Text("Найдено").foregroundStyle(.secondary)
                 Text(String(count)).monospacedDigit().bold()
+                    .accessibilityIdentifier("list.count")
                 Spacer()
                 if store.stale { Image(systemName: "wifi.slash") }
                 else { Text(WarehouseDate.clock(data.refreshed)).foregroundStyle(.secondary) }
@@ -1817,14 +1819,24 @@ struct MainTabs: View {
     }
 
     private func productionCard(_ row: Production) -> some View {
-        ProductionCard(task: row, canRelease: data.access.allows("materials") && !store.busy && !store.stale) { job = row }
+        ProductionCard(task: row, canRelease: data.access.allows("materials") && !store.busy && !store.stale, release: { job = row }, remove: {
+            removing = RemovableDocument(kind: "production", recordId: row.id, title: row.name, permission: "production")
+        })
     }
 
     private func materialCard(_ row: Material, _ threshold: Decimal?) -> some View {
         StockRegisterCard(row: row, data: data, product: selected == .products,
-            canEdit: !store.stale && !store.busy && row.revision?.isEmpty == false) {
-            editing = row
-        }
+            canEdit: !store.stale && !store.busy && row.revision?.isEmpty == false,
+            details: { editing = row },
+            remove: store.uiTesting ? {
+                removing = RemovableDocument(
+                    kind: selected == .products ? "product" : "material",
+                    recordId: row.id,
+                    title: row.name,
+                    permission: selected == .products ? "products" : "materials"
+                )
+            } : nil)
+
     }
 
     private func purchaseQuantity(_ row: Purchase) -> some View {
@@ -1845,12 +1857,9 @@ struct MainTabs: View {
     }
 
     private func groupedCards<Item: Identifiable, Card: View>(_ items: [Item], @ViewBuilder card: @escaping (Item) -> Card) -> some View {
-        LazyVStack(spacing: 0) {
-            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+        LazyVStack(spacing: VectoListMetrics.cardGap) {
+            ForEach(items) { item in
                 card(item)
-                if index < items.count - 1 {
-                    Rectangle().fill(VectoTheme.line).frame(height: 0.5).padding(.leading, 14)
-                }
             }
         }
     }
@@ -1889,12 +1898,21 @@ struct MainTabs: View {
                     "В пути · \(WarehouseDate.label(row.date))")
                 .font(.system(size: 13, weight: .medium)).foregroundStyle(row.received ? Color.stockOK : VectoTheme.warning)
         }
-        .padding(embedded ? 16 : 0)
-        .padding(.vertical, embedded ? 4 : 0)
-        .modifier(EmbeddedCardChrome(embedded: embedded))
-        .cardSwipe(trailing: row.canReceive && !store.busy && !store.stale
-                   ? [CardSwipeAction("Принять", icon: "checkmark", run: { order = row })]
-                   : [])
+        .vectoItemCard()
+        .cardSwipe(rowID: "purchase-\(row.id)", trailing: purchaseSwipe(row))
+    }
+
+    private func purchaseSwipe(_ row: Purchase) -> [CardSwipeAction] {
+        var actions: [CardSwipeAction] = []
+        if row.canReceive && !store.busy && !store.stale {
+            actions.append(CardSwipeAction("Принять", icon: "checkmark", run: { order = row }))
+        }
+        if data.access.allows("purchases") {
+            actions.append(CardSwipeAction("Удалить", icon: "trash", destructive: true, run: {
+                removing = RemovableDocument(kind: "purchase", recordId: String(row.id), title: row.materialName, permission: "purchases")
+            }))
+        }
+        return actions
     }
 
     @ViewBuilder private var salesRegister: some View {
@@ -1949,17 +1967,23 @@ struct MainTabs: View {
                 }
             }
         }
-        .padding(embedded ? 16 : 0)
-        .padding(.vertical, embedded ? 4 : 0)
-        .modifier(EmbeddedCardChrome(embedded: embedded))
-        .cardSwipe(trailing: saleSwipe(row))
+        .vectoItemCard()
+        .cardSwipe(rowID: "sale-\(row.id)", trailing: saleSwipe(row))
     }
 
     private func saleSwipe(_ row: Sale) -> [CardSwipeAction] {
-        guard !row.shipped, let products = data.products, (try? ShipmentPlan(sale: row, products: products)) != nil else { return [] }
-        return [CardSwipeAction("Отгрузить", icon: "truck.box", run: {
-            if let plan = try? ShipmentPlan(sale: row, products: products) { shipment = plan }
-        })]
+        var actions: [CardSwipeAction] = []
+        if !row.shipped, let products = data.products, (try? ShipmentPlan(sale: row, products: products)) != nil {
+            actions.append(CardSwipeAction("Отгрузить", icon: "truck.box", run: {
+                if let plan = try? ShipmentPlan(sale: row, products: products) { shipment = plan }
+            }))
+        }
+        if data.access.allows("sales") {
+            actions.append(CardSwipeAction("Удалить", icon: "trash", destructive: true, run: {
+                removing = RemovableDocument(kind: "sale", recordId: String(row.id), title: row.productName, permission: "sales")
+            }))
+        }
+        return actions
     }
 
     private func purchaseTable(_ orders: [Purchase], embedded: Bool = false) -> some View {
@@ -1972,11 +1996,7 @@ struct MainTabs: View {
             items: orders,
             chrome: !embedded,
             onSelect: { row in if row.canReceive && !store.busy && !store.stale { order = row } },
-            trailingSwipe: { row in
-                row.canReceive && !store.busy && !store.stale
-                    ? [CardSwipeAction("Принять", icon: "checkmark", run: { order = row })]
-                    : []
-            }
+            trailingSwipe: { row in purchaseSwipe(row) }
         ) { row, _ in
             HStack(spacing: 10) {
                 TableNameCell(title: row.materialName,

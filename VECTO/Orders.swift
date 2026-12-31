@@ -20,7 +20,7 @@ struct CustomerOrders: View {
     @State private var confirmation: Change?
     @State private var working = false
     @State private var message = ""
-    @AppStorage("vecto.viewMode") private var viewMode = VectoViewMode.table.rawValue
+    @AppStorage("vecto.viewMode") private var viewMode = VectoViewMode.cards.rawValue
 
     private struct Change: Identifiable {
         let id = UUID()
@@ -103,7 +103,7 @@ struct CustomerOrders: View {
                             return sum.money(data.currency)
                         }
                     ) { rows in
-                        if (VectoViewMode(rawValue: viewMode) ?? .table) == .table {
+                        if (VectoViewMode(rawValue: viewMode) ?? .cards) == .table {
                             orderTable(rows)
                             if let selected, let order = rows.first(where: { $0.id == selected }) {
                                 VStack(alignment: .leading, spacing: 10) {
@@ -113,8 +113,8 @@ struct CustomerOrders: View {
                                 .padding(12)
                             }
                         } else {
-                            LazyVStack(spacing: 0) {
-                                ForEach(Array(rows.enumerated()), id: \.element.id) { index, order in
+                            LazyVStack(spacing: VectoListMetrics.cardGap) {
+                                ForEach(rows) { order in
                                     VStack(alignment: .leading, spacing: 10) {
                                         Button {
                                             selected = selected == order.id ? nil : order.id
@@ -122,11 +122,8 @@ struct CustomerOrders: View {
                                         } label: { summary(order) }.buttonStyle(PressableStyle())
                                         if selected == order.id { details(order) }
                                     }
-                                    .padding(12)
-                                    .cardSwipe(trailing: orderSwipe(order))
-                                    if index < rows.count - 1 {
-                                        Rectangle().fill(VectoTheme.line).frame(height: 0.5).padding(.leading, 14)
-                                    }
+                                    .vectoItemCard(padding: 12)
+                                    .cardSwipe(rowID: "order-\(order.id)", trailing: orderSwipe(order))
                                 }
                             }
                         }

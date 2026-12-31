@@ -132,7 +132,7 @@ struct BulkSaleSheet: View {
                     .font(.footnote).foregroundStyle(VectoTheme.danger)
             }
         }.panel()
-        .cardSwipe(trailing: [CardSwipeAction("Убрать", icon: "trash", destructive: true, run: {
+        .cardSwipe(rowID: "bulk-sale-\(line.wrappedValue.id)", trailing: [CardSwipeAction("Убрать", icon: "trash", destructive: true, run: {
             lines.removeAll { $0.id == line.wrappedValue.id }
         })])
     }

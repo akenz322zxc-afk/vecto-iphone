@@ -182,6 +182,7 @@ struct ChatView: View {
             if !mine { Spacer(minLength: 40) }
         }
         .cardSwipe(
+            rowID: "chat-\(row.id)",
             leading: [CardSwipeAction("Ответить", icon: "arrowshape.turn.up.left", run: { reply = row })],
             trailing: row.canDelete(username: store.webSession?.account.username, role: store.data?.access.role, peer: peer)
                 ? [CardSwipeAction("Удалить", icon: "trash", destructive: true, run: { Task { await remove(row) } })]
@@ -414,6 +415,7 @@ struct TasksView: View {
                 .strokeBorder(VectoTheme.line, lineWidth: 0.5)
         )
         .cardSwipe(
+            rowID: "task-\(task.id)",
             leading: [CardSwipeAction(task.done ? "Вернуть" : "Готово", icon: task.done ? "arrow.uturn.backward" : "checkmark", run: {
                 Task { await toggle(task) }
             })],

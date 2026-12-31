@@ -245,7 +245,7 @@ enum CrashSignalStorage {
             guard let base = dest.baseAddress else { return }
             memset(base, 0, dest.count)
             text.withCString { src in
-                strncpy(base, src, dest.count - 1)
+                _ = strncpy(base, src, dest.count - 1)
             }
         }
     }
@@ -303,7 +303,7 @@ extension CrashSignalStorage {
         writeCString(fd, "\nstack:\n")
         for symbol in Thread.callStackSymbols {
             symbol.withCString { pointer in
-                write(fd, pointer, strlen(pointer))
+                _ = write(fd, pointer, strlen(pointer))
             }
             writeCString(fd, "\n")
         }
@@ -360,7 +360,7 @@ extension CrashSignalStorage {
 
     private static func writeCString(_ fd: Int32, _ text: String) {
         text.withCString { pointer in
-            write(fd, pointer, strlen(pointer))
+            _ = write(fd, pointer, strlen(pointer))
         }
     }
 

@@ -498,6 +498,7 @@ struct StockRegisterCard: View {
     let canEdit: Bool
     var siblings: [Material] = []
     let details: () -> Void
+    var remove: (() -> Void)? = nil
     @State private var saved = false
     @State private var weighing = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -538,13 +539,23 @@ struct StockRegisterCard: View {
                 }
             }
         }
-        .padding(15)
+        .vectoItemCard(padding: 15)
         .cardSwipe(
+            rowID: "stock-\(row.id)",
             leading: canEdit ? [CardSwipeAction("Остаток", icon: "pencil", run: {
                 VectoHaptic.tap()
                 weighing = true
             })] : [],
-            trailing: canEdit ? [CardSwipeAction("Правка", icon: "slider.horizontal.3", run: { details() })] : []
+            trailing: {
+                var actions: [CardSwipeAction] = []
+                if canEdit {
+                    actions.append(CardSwipeAction("Правка", icon: "slider.horizontal.3", run: { details() }))
+                }
+                if let remove {
+                    actions.append(CardSwipeAction("Удалить", icon: "trash", destructive: true, run: remove))
+                }
+                return actions
+            }()
         )
         .sensoryFeedback(.success, trigger: saved) { _, newValue in newValue }
         .sheet(isPresented: $weighing) {
@@ -596,6 +607,7 @@ struct StockTable: View {
     let product: Bool
     let canEdit: (Material) -> Bool
     let open: (Material) -> Void
+    var remove: ((Material) -> Void)? = nil
     @State private var weighing: Material?
 
     var body: some View {
@@ -614,7 +626,14 @@ struct StockTable: View {
                 })] : []
             },
             trailingSwipe: { row in
-                canEdit(row) ? [CardSwipeAction("Правка", icon: "slider.horizontal.3", run: { open(row) })] : []
+                var actions: [CardSwipeAction] = []
+                if canEdit(row) {
+                    actions.append(CardSwipeAction("Правка", icon: "slider.horizontal.3", run: { open(row) }))
+                }
+                if let remove {
+                    actions.append(CardSwipeAction("Удалить", icon: "trash", destructive: true, run: { remove(row) }))
+                }
+                return actions
             }
         ) { row, _ in
             stockRow(row)

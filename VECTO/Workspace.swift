@@ -57,6 +57,55 @@ final class Workspace: ObservableObject {
                      products: products ?? self.products, partners: partners, settings: settings, recipes: recipes,
                      sales: sales, supplierPrices: supplierPrices, stockLots: stockLots, partnersError: partnersError)
         }
+
+        func removing(kind: String, id: String) -> Snapshot {
+            switch kind {
+            case "material":
+                return replacing(stock: stock.filter { $0.id != id })
+            case "product":
+                return replacing(products: (products ?? []).filter { $0.id != id })
+            case "purchase":
+                return Snapshot(access: access, stock: stock, purchases: purchases.filter { String($0.id) != id },
+                                production: production, products: products, partners: partners, settings: settings,
+                                recipes: recipes, sales: sales, supplierPrices: supplierPrices, stockLots: stockLots,
+                                partnersError: partnersError)
+            case "sale":
+                return Snapshot(access: access, stock: stock, purchases: purchases, production: production,
+                                products: products, partners: partners, settings: settings, recipes: recipes,
+                                sales: sales?.filter { String($0.id) != id }, supplierPrices: supplierPrices,
+                                stockLots: stockLots, partnersError: partnersError)
+            case "production":
+                return Snapshot(access: access, stock: stock, purchases: purchases,
+                                production: production.filter { $0.id != id }, products: products, partners: partners,
+                                settings: settings, recipes: recipes, sales: sales, supplierPrices: supplierPrices,
+                                stockLots: stockLots, partnersError: partnersError)
+            case "recipe":
+                return Snapshot(access: access, stock: stock, purchases: purchases, production: production,
+                                products: products, partners: partners, settings: settings,
+                                recipes: recipes?.filter { $0.serverId != id && $0.id != id && $0.id != "recipe:\(id)" },
+                                sales: sales, supplierPrices: supplierPrices, stockLots: stockLots, partnersError: partnersError)
+            case "partner":
+                return Snapshot(access: access, stock: stock, purchases: purchases, production: production,
+                                products: products, partners: partners?.filter { String($0.id) != id }, settings: settings,
+                                recipes: recipes, sales: sales, supplierPrices: supplierPrices, stockLots: stockLots,
+                                partnersError: partnersError)
+            default:
+                return self
+            }
+        }
+
+        func contains(kind: String, id: String) -> Bool {
+            switch kind {
+            case "material": return stock.contains { $0.id == id }
+            case "product": return products?.contains { $0.id == id } == true
+            case "purchase": return purchases.contains { String($0.id) == id }
+            case "sale": return sales?.contains { String($0.id) == id } == true
+            case "production": return production.contains { $0.id == id }
+            case "recipe": return recipes?.contains { $0.serverId == id || $0.id == id || $0.id == "recipe:\(id)" } == true
+            case "partner": return partners?.contains { String($0.id) == id } == true
+            default: return false
+            }
+        }
     }
 
     @Published private(set) var displayName: String?
@@ -89,6 +138,7 @@ final class Workspace: ObservableObject {
     var faceIDEnabled: Bool { UserDefaults.standard.bool(forKey: Self.faceIDKey) }
     var hasSavedSession: Bool { SessionKey.read() != nil }
     private(set) var uiTesting = false
+    private var pendingDeletes: Set<String> = []
 
     func installUITestDemo() {
         uiTesting = true
@@ -588,7 +638,7 @@ final class Workspace: ObservableObject {
         stale = false
         let permissionsChanged = data?.access.sections != snapshot.access.sections || data?.access.hiddenSections != snapshot.access.hiddenSections
         let firstLoad = data == nil
-        data = snapshot
+        data = reconcilePendingDeletes(snapshot)
         if firstLoad || permissionsChanged || draftReadFailed { refreshDrafts() }
     }
 
@@ -933,7 +983,17 @@ final class Workspace: ObservableObject {
     }
 
     func removeDocument(kind: String, id: String, permission: String) async {
-        guard !stale, !busy, let api = sessionAPI, data?.access.allows(permission) == true else { return }
+        guard data?.access.allows(permission) == true, let snapshot = data else { return }
+        let token = "\(kind):\(id)"
+        pendingDeletes.insert(token)
+        data = snapshot.removing(kind: kind, id: id)
+        if uiTesting { return }
+        guard !stale, !busy, let api = sessionAPI else {
+            pendingDeletes.remove(token)
+            data = snapshot
+            alert = "Не удалось удалить запись."
+            return
+        }
         busy = true
         defer { busy = false }
         do {
@@ -949,14 +1009,35 @@ final class Workspace: ObservableObject {
                 guard let sale = Int64(id) else { throw StockError.invalid }
                 try await api.deleteSale(sale)
             case "production": try await api.deleteProduction(id)
+            case "material", "product":
+                break
             default: throw StockError.invalid
             }
             try await load()
+            if data?.contains(kind: kind, id: id) != true {
+                pendingDeletes.remove(token)
+            }
             alert = "Запись удалена"
         } catch {
+            pendingDeletes.remove(token)
+            data = snapshot
             if case StockError.expired = error { handle(error); return }
             alert = (error as? LocalizedError)?.errorDescription ?? "Не удалось удалить запись."
         }
+    }
+
+    func reconcilePendingDeletes(_ snapshot: Snapshot) -> Snapshot {
+        var next = snapshot
+        for token in pendingDeletes {
+            let parts = token.split(separator: ":", maxSplits: 1).map(String.init)
+            guard parts.count == 2 else { continue }
+            if next.contains(kind: parts[0], id: parts[1]) {
+                next = next.removing(kind: parts[0], id: parts[1])
+            } else {
+                pendingDeletes.remove(token)
+            }
+        }
+        return next
     }
 
     func savePartner(_ draft: PartnerDraft, id: Int64?) async throws {

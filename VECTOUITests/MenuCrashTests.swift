@@ -122,6 +122,7 @@ final class MenuCrashTests: XCTestCase {
             app.scrollViews.firstMatch.swipeDown()
         }
         tapDock("Склад")
+        switchToTableIfNeeded()
         attachScreenshot("tour-02-warehouse-table")
         if app.scrollViews.firstMatch.exists {
             app.scrollViews.firstMatch.swipeUp()
@@ -131,6 +132,18 @@ final class MenuCrashTests: XCTestCase {
         attachScreenshot("tour-03-warehouse-cards")
         tapDock("Закупки")
         attachScreenshot("tour-04-purchases")
+        let purchaseRow = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "list.row.")).firstMatch
+        if purchaseRow.waitForExistence(timeout: 3) {
+            let start = purchaseRow.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.5))
+            let end = purchaseRow.coordinate(withNormalizedOffset: CGVector(dx: 0.52, dy: 0.5))
+            start.press(forDuration: 0.08, thenDragTo: end)
+            attachScreenshot("tour-04b-purchases-swipe-delete")
+            if app.buttons["Отмена"].waitForExistence(timeout: 1) {
+                app.buttons["Отмена"].tap()
+            } else {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.22)).tap()
+            }
+        }
         tapDock("Производство")
         attachScreenshot("tour-05-production")
         openMenu()
@@ -139,9 +152,14 @@ final class MenuCrashTests: XCTestCase {
         attachScreenshot("tour-07-sales")
         openMenu()
         tapMenuRow("Рецепты")
+        switchToCardsIfNeeded()
+        if app.scrollViews.firstMatch.exists {
+            app.scrollViews.firstMatch.swipeUp()
+        }
         attachScreenshot("tour-08-recipes")
         openMenu()
         tapMenuRow("Контрагенты")
+        switchToCardsIfNeeded()
         attachScreenshot("tour-09-partners")
         openMenu()
         tapMenuRow("Заказы")
