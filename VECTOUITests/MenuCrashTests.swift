@@ -156,11 +156,20 @@ final class MenuCrashTests: XCTestCase {
                 app.buttons["Отмена"].tap()
             }
         }
+        let list = scrollSurface()
+        if list.exists { list.swipeDown() }
         let group = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "date.group.header.")).firstMatch
         if group.waitForExistence(timeout: 3) {
-            group.tap()
+            if group.isHittable {
+                group.tap()
+            } else {
+                group.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            }
             attachScreenshot("tour-05b-production-collapsed")
-            group.tap()
+            if group.exists {
+                if group.isHittable { group.tap() }
+                else { group.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+            }
         }
         openMenu()
         attachScreenshot("tour-06-menu")
@@ -293,12 +302,20 @@ final class MenuCrashTests: XCTestCase {
     private func openFirstProductionTask() -> Bool {
         let rows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "list.row.production-"))
         let list = scrollSurface()
+        if list.exists { list.swipeUp() }
         for _ in 0..<4 {
             for index in 0..<rows.count {
                 let row = rows.element(boundBy: index)
-                if row.exists && row.isHittable {
+                guard row.exists else { continue }
+                if row.isHittable {
                     row.tap()
-                    return app.navigationBars["Выпуск"].waitForExistence(timeout: 4) || app.buttons["release.save"].waitForExistence(timeout: 2)
+                } else if row.frame.minY > 180, row.frame.minY < 620 {
+                    row.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5)).tap()
+                } else {
+                    continue
+                }
+                if app.navigationBars["Выпуск"].waitForExistence(timeout: 3) || app.buttons["release.save"].waitForExistence(timeout: 2) {
+                    return true
                 }
             }
             if list.exists { list.swipeUp() }

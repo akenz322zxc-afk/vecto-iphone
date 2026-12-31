@@ -124,9 +124,9 @@ final class ScrollAndTabTests: XCTestCase {
 
     private func revealDeleteOnFirstRow() {
         let row = hittableRow()
-        let start = row.coordinate(withNormalizedOffset: CGVector(dx: 0.86, dy: 0.5))
-        let end = row.coordinate(withNormalizedOffset: CGVector(dx: 0.18, dy: 0.5))
-        start.press(forDuration: 0.05, thenDragTo: end)
+        let start = row.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.5))
+        let end = row.coordinate(withNormalizedOffset: CGVector(dx: 0.52, dy: 0.5))
+        start.press(forDuration: 0.08, thenDragTo: end)
         if !app.buttons["swipe.delete"].waitForExistence(timeout: 1.5) {
             row.swipeLeft()
         }
@@ -135,12 +135,12 @@ final class ScrollAndTabTests: XCTestCase {
     }
 
     private func hittableRow() -> XCUIElement {
-        let rows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "list.row."))
-        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 6), "No list row found")
+        let buttons = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "list.row."))
+        XCTAssertTrue(buttons.firstMatch.waitForExistence(timeout: 6) || firstRow().exists, "No list row found")
         let dockTop = app.buttons["dock.menu"].exists ? app.buttons["dock.menu"].frame.minY - 8 : 10_000
-        for index in 0..<rows.count {
-            let row = rows.element(boundBy: index)
-            if row.exists, row.isHittable, row.frame.maxY < dockTop, row.frame.height > 36 {
+        for index in 0..<buttons.count {
+            let row = buttons.element(boundBy: index)
+            if row.exists, row.isHittable, row.frame.maxY < dockTop, row.frame.minY > 160, row.frame.height > 36 {
                 return row
             }
         }
