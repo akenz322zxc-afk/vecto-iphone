@@ -29,13 +29,13 @@ struct InventorySummary: View {
                         Text("Стоимость сырья").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
                         if let total = valuation.total {
                             Text(total.money(data.currency))
-                                .font(.title2.bold()).monospacedDigit()
+                                .font(.title2.weight(.bold)()).monospacedDigit()
                                 .minimumScaleFactor(0.78).fixedSize(horizontal: false, vertical: true)
                             Text(valuation.unpriced > 0 ? "Без цены · \(RussianPlural.form(valuation.unpriced, "позиция", "позиции", "позиций"))" :
                                  (supplier == nil ? "По средним ценам партий" : "По партиям поставщика"))
                                 .font(.footnote).foregroundStyle(.secondary)
                         } else {
-                            Text("Нет оценки").font(.title2.bold())
+                            Text("Нет оценки").font(.title2.weight(.bold)())
                         }
                     }
                     Spacer(minLength: 0)
@@ -78,7 +78,7 @@ struct InventorySummary: View {
                 )
                 .rotationEffect(.degrees(-90))
             Text("\(percent)%")
-                .font(.subheadline.semibold.monospacedDigit())
+                .font(.subheadline.weight(.semibold).monospacedDigit())
                 .foregroundStyle(VectoTheme.ink)
         }
         .frame(width: 64, height: 64)
@@ -195,7 +195,7 @@ struct StockEditor: View {
                     HStack(spacing: 12) {
                         SectionGlyph(symbol: product ? "shippingbox" : "square.3.layers.3d")
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(row.name).font(.title3.bold())
+                            Text(row.name).font(.title3.weight(.bold)())
                             Text(product ? "Продукция" : "Сырьё · \(row.unit)").font(.caption).foregroundStyle(.secondary)
                         }
                     }
@@ -276,7 +276,7 @@ struct StockEditor: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(label).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
             HStack {
-                TextField(old?.fieldText ?? "0", text: value).font(.title2.bold().monospacedDigit())
+                TextField(old?.fieldText ?? "0", text: value).font(.title2.weight(.bold)().monospacedDigit())
                     .keyboardType(.decimalPad).accessibilityLabel(label).disabled(saving || stopped)
                     .focused($focused, equals: focus)
                     .submitLabel(focus == .quantity && oldPrice != nil ? .next : .done)
@@ -440,7 +440,7 @@ struct BulkPurchaseEditor: View {
                 if !selecting {
                     if valid {
                         let sum = totals.reduce(Decimal.zero, +)
-                        Text(sum.money(data.currency)).font(.subheadline.bold().monospacedDigit())
+                        Text(sum.money(data.currency)).font(.subheadline.weight(.bold)().monospacedDigit())
                     } else {
                         Text("Проверьте строки").font(.footnote).foregroundStyle(Color.copper)
                     }
@@ -457,7 +457,7 @@ struct BulkPurchaseEditor: View {
                     if append(entries) { dismiss() } else { problem = true; submitted = false }
                 }
             } label: {
-                Text(selecting ? "К количеству" : "В список").font(.subheadline.bold())
+                Text(selecting ? "К количеству" : "В список").font(.subheadline.weight(.bold)())
             }.vectoAction().disabled(lines.isEmpty || (!selecting && !valid))
         }.padding(.horizontal, 18).padding(.vertical, 10).background(.ultraThinMaterial)
     }
@@ -512,7 +512,7 @@ struct StockRegisterCard: View {
             HStack(alignment: .center, spacing: 10) {
                 SectionGlyph(symbol: product ? "shippingbox" : "square.3.layers.3d")
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(row.name).font(.headline.semibold)
+                    Text(row.name).font(.headline.weight(.semibold))
                     HStack(spacing: 5) {
                         Circle().fill(statusTone).frame(width: 6, height: 6)
                         Text(status).font(.footnote.weight(.medium)).foregroundStyle(statusTone)
@@ -593,9 +593,9 @@ struct StockRegisterCard: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 4) {
                 Text(title).font(.footnote.weight(.medium)).foregroundStyle(.secondary)
-                if editable { Image(systemName: "pencil").font(.caption2.semibold).foregroundStyle(Color.copper) }
+                if editable { Image(systemName: "pencil").font(.caption2.weight(.semibold)).foregroundStyle(Color.copper) }
             }
-            Text(amount).font(.subheadline.semibold.monospacedDigit())
+            Text(amount).font(.subheadline.weight(.semibold).monospacedDigit())
                 .fixedSize(horizontal: false, vertical: true)
         }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
     }

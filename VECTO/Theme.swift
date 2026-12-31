@@ -363,7 +363,7 @@ struct EmptyGlass: View {
                 .foregroundStyle(.secondary)
                 .frame(width: 56, height: 56)
                 .vectoGlass(Circle())
-            Text(title).font(.headline.semibold).tracking(-0.3)
+            Text(title).font(.headline.weight(.semibold)).tracking(-0.3)
             Text(text).font(.footnote).foregroundStyle(VectoTheme.mute)
                 .multilineTextAlignment(.center).frame(maxWidth: 280)
             if let actionTitle, let action {
@@ -572,7 +572,7 @@ struct StatusBadge: View {
 
     var body: some View {
         Text(text)
-            .font(.caption.semibold.monospaced())
+            .font(.caption.weight(.semibold).monospaced())
             .textCase(.uppercase)
             .tracking(0.4)
             .foregroundStyle(readable)
@@ -610,7 +610,7 @@ struct InlineField: View {
                 .foregroundStyle(VectoTheme.mute)
             TextField("0", text: $text)
                 .keyboardType(keyboard)
-                .font(.headline.semibold.monospacedDigit())
+                .font(.headline.weight(.semibold).monospacedDigit())
                 .submitLabel(.done)
                 .padding(.horizontal, 13)
                 .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
@@ -716,7 +716,7 @@ struct MenuField<Content: View>: View {
                         .lineLimit(1)
                     Spacer(minLength: 8)
                     Image(systemName: "chevron.up.chevron.down")
-                        .font(.caption.semibold)
+                        .font(.caption.weight(.semibold))
                         .foregroundStyle(VectoTheme.mute)
                 }
                 .padding(.horizontal, 13)
@@ -752,7 +752,7 @@ struct ChoiceField: View {
                         .lineLimit(1)
                     Spacer(minLength: 8)
                     Image(systemName: "chevron.up.chevron.down")
-                        .font(.caption.semibold)
+                        .font(.caption.weight(.semibold))
                         .foregroundStyle(VectoTheme.mute)
                 }
                 .padding(.horizontal, 13)
@@ -798,7 +798,7 @@ struct AvatarMark: View {
 
     var body: some View {
         Text(initials)
-            .font(.caption2.bold)
+            .font(.caption2.weight(.bold))
             .foregroundStyle(.white)
             .frame(width: size, height: size)
             .background(VectoTheme.ink, in: Circle())

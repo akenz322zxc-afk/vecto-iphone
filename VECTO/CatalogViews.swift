@@ -81,9 +81,9 @@ struct RecipesBoard: View {
 
     private func kpi(_ title: String, _ value: String, _ note: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.footnote.semibold).foregroundStyle(.secondary)
+            Text(title).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
                 .lineLimit(1).minimumScaleFactor(0.9)
-            Text(value).font(.title2.semibold.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
+            Text(value).font(.title2.weight(.semibold).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
             Spacer(minLength: 4)
             Text(note).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
                 .frame(maxWidth: .infinity, minHeight: 34, alignment: .topLeading)
@@ -133,7 +133,7 @@ struct RecipesBoard: View {
             HStack(alignment: .top, spacing: 12) {
                 VectoIconTile(symbol: "book.closed", tint: ready ? VectoTheme.ok : VectoTheme.warning)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(recipe.name).font(.headline.semibold).fixedSize(horizontal: false, vertical: true)
+                    Text(recipe.name).font(.headline.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
                     Text("Выход \(recipe.outputQuantity.display) \(recipe.outputUnit) · " + RussianPlural.form(recipe.ingredients.count, "позиция", "позиции", "позиций") + " сырья")
                         .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
                 }
@@ -141,7 +141,7 @@ struct RecipesBoard: View {
                 VStack(alignment: .trailing, spacing: 6) {
                     if let cost {
                         Text(cost.money(data.currency))
-                            .font(.headline.semibold.monospacedDigit())
+                            .font(.headline.weight(.semibold).monospacedDigit())
                     }
                     VectoStatusPill(text: ready ? "Хватает" : "Нехватка", tone: ready ? VectoTheme.ok : VectoTheme.warning)
                 }
@@ -288,7 +288,7 @@ private struct RecipeDetailSheet: View {
                     }
                     if data.access.allows("recipes"), recipe.serverId != nil {
                         Button("Удалить рецепт", role: .destructive) { confirmDelete = true }
-                            .font(.subheadline.semibold)
+                            .font(.subheadline.weight(.semibold))
                     }
                 }
                 .padding(16)
@@ -319,9 +319,9 @@ private struct RecipeDetailSheet: View {
     private var ingredientTable: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("Сырьё").font(.caption.semibold.monospaced()).textCase(.uppercase).tracking(0.5).foregroundStyle(VectoTheme.mute)
+                Text("Сырьё").font(.caption.weight(.semibold).monospaced()).textCase(.uppercase).tracking(0.5).foregroundStyle(VectoTheme.mute)
                 Spacer()
-                Text("Кол-во").font(.caption.semibold.monospaced()).textCase(.uppercase).tracking(0.5).foregroundStyle(VectoTheme.mute)
+                Text("Кол-во").font(.caption.weight(.semibold).monospaced()).textCase(.uppercase).tracking(0.5).foregroundStyle(VectoTheme.mute)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
@@ -398,7 +398,7 @@ private struct RecipeSheet: View {
                     ForEach($parts) { $part in
                         VStack(alignment: .leading, spacing: 10) {
                             HStack {
-                                Text("Сырьё").font(.footnote.semibold).foregroundStyle(VectoTheme.mute)
+                                Text("Сырьё").font(.footnote.weight(.semibold)).foregroundStyle(VectoTheme.mute)
                                 Spacer()
                                 if parts.count > 1 {
                                     Button("Убрать", role: .destructive) {
@@ -417,7 +417,7 @@ private struct RecipeSheet: View {
                                 VStack(alignment: .leading, spacing: 6) {
                                     Text("Ед.").font(.footnote.weight(.medium)).foregroundStyle(VectoTheme.mute)
                                     Text(part.unit)
-                                        .font(.headline.semibold.monospacedDigit())
+                                        .font(.headline.weight(.semibold).monospacedDigit())
                                         .foregroundStyle(VectoTheme.ink)
                                         .frame(maxWidth: .infinity, minHeight: 46)
                                         .background(VectoTheme.fieldFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -575,10 +575,10 @@ struct PartnersBoard: View {
 
     private func partnerKpi(_ title: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.footnote.semibold).foregroundStyle(.secondary)
+            Text(title).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
                 .lineLimit(1).minimumScaleFactor(0.9)
             Spacer(minLength: 4)
-            Text(value).font(.title2.semibold.monospacedDigit())
+            Text(value).font(.title2.weight(.semibold).monospacedDigit())
         }
         .frame(maxWidth: .infinity, minHeight: 96, maxHeight: .infinity, alignment: .topLeading)
         .panel()
@@ -612,7 +612,7 @@ struct PartnersBoard: View {
         HStack(spacing: 12) {
             AvatarMark(name: partner.name, size: 40)
             VStack(alignment: .leading, spacing: 4) {
-                Text(partner.name).font(.headline.semibold).fixedSize(horizontal: false, vertical: true)
+                Text(partner.name).font(.headline.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
                 Text([partner.kindLabel, partner.phone].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.secondary)
@@ -620,11 +620,11 @@ struct PartnersBoard: View {
             }
             Spacer(minLength: 8)
             Text(partner.balanceLabel)
-                .font(.subheadline.semibold.monospacedDigit())
+                .font(.subheadline.weight(.semibold).monospacedDigit())
                 .foregroundStyle(VectoTheme.ink)
                 .lineLimit(1)
             Image(systemName: "chevron.right")
-                .font(.footnote.semibold)
+                .font(.footnote.weight(.semibold))
                 .foregroundStyle(VectoTheme.muteSoft)
         }
         .vectoItemCard()

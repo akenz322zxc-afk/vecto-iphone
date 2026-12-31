@@ -201,7 +201,7 @@ struct ReleaseSheet: View {
     private var resultCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Результат")
-                .font(.caption.semibold)
+                .font(.caption.weight(.semibold))
                 .textCase(.uppercase)
                 .tracking(0.7)
                 .foregroundStyle(VectoTheme.mute)
@@ -221,7 +221,7 @@ struct ReleaseSheet: View {
         let unit = lines.first?.need.unit ?? ""
         return VStack(alignment: .leading, spacing: 8) {
             Text("Списание сырья")
-                .font(.caption.semibold)
+                .font(.caption.weight(.semibold))
                 .textCase(.uppercase)
                 .tracking(0.7)
                 .foregroundStyle(VectoTheme.mute)
@@ -287,7 +287,7 @@ struct ReleaseSheet: View {
         HStack {
             Text(title).foregroundStyle(VectoTheme.mute)
             Spacer()
-            Text(value).font(.headline.semibold.monospacedDigit())
+            Text(value).font(.headline.weight(.semibold).monospacedDigit())
         }
         .padding(.horizontal, 16)
         .frame(minHeight: 48)
@@ -320,7 +320,7 @@ struct ReleaseSheet: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.caption).foregroundStyle(VectoTheme.mute)
             Text(value)
-                .font(bold ? .footnote.bold().monospacedDigit() : .footnote.semibold.monospacedDigit())
+                .font(bold ? .footnote.weight(.bold)().monospacedDigit() : .footnote.weight(.semibold).monospacedDigit())
                 .foregroundStyle(color)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
@@ -332,7 +332,7 @@ struct ReleaseSheet: View {
     private func chip(_ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.footnote.semibold)
+                .font(.footnote.weight(.semibold))
                 .frame(maxWidth: .infinity)
                 .frame(height: 36)
         }

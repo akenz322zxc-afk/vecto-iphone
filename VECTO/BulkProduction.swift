@@ -103,7 +103,7 @@ struct BulkProductionSheet: View {
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                     .foregroundStyle(selected ? VectoTheme.ink : VectoTheme.mute)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(recipe.name).font(.headline.semibold).foregroundStyle(VectoTheme.ink)
+                    Text(recipe.name).font(.headline.weight(.semibold)).foregroundStyle(VectoTheme.ink)
                     Text("Выход \(recipe.outputQuantity.display) \(recipe.outputUnit)")
                         .font(.footnote.weight(.medium))
                         .foregroundStyle(VectoTheme.muteInk)

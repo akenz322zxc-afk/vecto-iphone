@@ -250,7 +250,7 @@ struct CustomerOrders: View {
                 .font(.footnote.weight(.medium))
                 .foregroundStyle(VectoTheme.mute)
             Text(buyer(order))
-                .font(.headline.semibold)
+                .font(.headline.weight(.semibold))
                 .foregroundStyle(VectoTheme.ink)
                 .fixedSize(horizontal: false, vertical: true)
             ViewThatFits(in: .horizontal) {
@@ -278,7 +278,7 @@ struct CustomerOrders: View {
         if let deadline = order.paymentDueDate { LabeledContent("Оплатить до", value: WarehouseDate.label(deadline)) }
         if order.status != "cancelled" {
             LabeledContent("Оплачено", value: order.paid.money(data.currency)).monospacedDigit()
-            LabeledContent("К оплате", value: order.due.money(data.currency)).bold().monospacedDigit()
+            LabeledContent("К оплате", value: order.due.money(data.currency)).weight(.bold)().monospacedDigit()
         }
         if working { ProgressView("Проверяем заказ") }
         else if order.revision?.isEmpty != false {

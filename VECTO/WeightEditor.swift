@@ -12,13 +12,13 @@ struct WeightPill: View {
         Button(action: action) {
             HStack(spacing: 5) {
                 Text("\(quantity.display) \(unit)")
-                    .font(.subheadline.semibold.monospacedDigit())
+                    .font(.subheadline.weight(.semibold).monospacedDigit())
                     .foregroundStyle(VectoTheme.ink)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                 if editable {
                     Image(systemName: "pencil")
-                        .font(.caption2.semibold)
+                        .font(.caption2.weight(.semibold))
                         .foregroundStyle(VectoTheme.mute)
                 }
             }
@@ -132,7 +132,7 @@ struct InlineStockEditor: View {
         HStack(alignment: .top, spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(current.name)
-                    .font(.headline.semibold)
+                    .font(.headline.weight(.semibold))
                     .foregroundStyle(VectoTheme.ink)
                     .lineLimit(2)
                 HStack(spacing: 6) {
@@ -141,7 +141,7 @@ struct InlineStockEditor: View {
                         .foregroundStyle(VectoTheme.muteInk)
                     if let deltaText {
                         Text(deltaText)
-                            .font(.footnote.semibold.monospacedDigit())
+                            .font(.footnote.weight(.semibold).monospacedDigit())
                             .foregroundStyle(deltaColor)
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
@@ -150,7 +150,7 @@ struct InlineStockEditor: View {
             }
             Spacer(minLength: 8)
             Button("Закрыть") { dismiss() }
-                .font(.subheadline.semibold)
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(VectoTheme.ink)
                 .disabled(saving)
         }
@@ -161,7 +161,7 @@ struct InlineStockEditor: View {
             SelectAllDecimalField(text: $input, selectAll: $selectAll)
                 .frame(maxWidth: .infinity, maxHeight: 52, alignment: .leading)
             Text(current.unit)
-                .font(.footnote.semibold)
+                .font(.footnote.weight(.semibold))
                 .foregroundStyle(VectoTheme.ink)
                 .padding(.horizontal, 8)
                 .frame(height: 28)
@@ -172,7 +172,7 @@ struct InlineStockEditor: View {
                     selectAll = false
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.title3.semibold)
+                        .font(.title3.weight(.semibold))
                         .foregroundStyle(VectoTheme.muteSoft)
                         .frame(width: 32, height: 32)
                 }
@@ -206,7 +206,7 @@ struct InlineStockEditor: View {
                 Task { await save(advance: false) }
             } label: {
                 Text(saving ? "Сохраняем…" : "Сохранить")
-                    .font(.headline.bold)
+                    .font(.headline.weight(.bold))
                     .foregroundStyle(canSave ? Color.white : VectoTheme.muteInk)
                     .frame(maxWidth: .infinity)
                     .frame(height: 48)
@@ -220,7 +220,7 @@ struct InlineStockEditor: View {
                     Task { await save(advance: true) }
                 } label: {
                     Text(changed ? "Сохранить и дальше →" : "Дальше →")
-                        .font(.footnote.semibold)
+                        .font(.footnote.weight(.semibold))
                         .foregroundStyle(VectoTheme.ink)
                         .padding(.horizontal, 12)
                         .frame(height: 48)
@@ -236,7 +236,7 @@ struct InlineStockEditor: View {
     private func chip(_ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.subheadline.semibold.monospacedDigit())
+                .font(.subheadline.weight(.semibold).monospacedDigit())
                 .foregroundStyle(VectoTheme.ink)
                 .frame(maxWidth: .infinity, minHeight: 40)
                 .background(Color.white, in: Capsule())
@@ -305,7 +305,7 @@ private struct SelectAllDecimalField: UIViewRepresentable {
     func makeUIView(context: Context) -> UITextField {
         let field = UITextField()
         field.keyboardType = .decimalPad
-        field.font = .monospacedDigitSystemFont(ofSize: 26, weight: .semibold)
+        field.font = .monospacedDigitSystemFont(ofSize: 26, weight: .weight(.semibold))
         field.textColor = UIColor(red: 0.067, green: 0.067, blue: 0.067, alpha: 1)
         field.adjustsFontSizeToFitWidth = true
         field.minimumFontSize = 18

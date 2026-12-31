@@ -91,7 +91,7 @@ struct ChatView: View {
                         Task { await send() }
                     } label: {
                         Image(systemName: "arrow.up")
-                            .font(.subheadline.semibold)
+                            .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.white)
                             .frame(width: 36, height: 36)
                             .background(VectoTheme.ink, in: Circle())
@@ -146,7 +146,7 @@ struct ChatView: View {
             if !mine { AvatarMark(name: row.displayName, size: 28) }
             VStack(alignment: .leading, spacing: 4) {
                 if !mine && peer == nil {
-                    Text(row.displayName).font(.caption.bold).foregroundStyle(VectoTheme.mute)
+                    Text(row.displayName).font(.caption.weight(.bold)).foregroundStyle(VectoTheme.mute)
                 }
                 if let quote = row.replyBody, !quote.isEmpty {
                     VStack(alignment: .leading, spacing: 2) {
@@ -362,12 +362,12 @@ struct TasksView: View {
                 ZStack {
                     RoundedRectangle(cornerRadius: 6).fill(task.done ? VectoTheme.honey : Color.primary.opacity(0.06))
                     RoundedRectangle(cornerRadius: 6).strokeBorder(task.done ? Color.clear : Color.primary.opacity(0.35), lineWidth: 1.5)
-                    if task.done { Image(systemName: "checkmark").font(.caption2.bold).foregroundStyle(VectoTheme.honeyInk) }
+                    if task.done { Image(systemName: "checkmark").font(.caption2.weight(.bold)).foregroundStyle(VectoTheme.honeyInk) }
                 }.frame(width: 20, height: 20).frame(width: 44, height: 44)
             }.buttonStyle(PressableStyle()).disabled(toggling == task.id)
             Button { if canChange { editing = task } } label: {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(task.title).font(.headline.semibold)
+                    Text(task.title).font(.headline.weight(.semibold))
                         .strikethrough(task.done)
                         .foregroundStyle(task.done ? VectoTheme.mute : VectoTheme.ink)
                     if let note = task.note, !note.isEmpty {
@@ -402,7 +402,7 @@ struct TasksView: View {
     private func badge(_ text: String, late: Bool) -> some View {
         HStack(spacing: 5) {
             if late { Circle().fill(VectoTheme.danger).frame(width: 6, height: 6) }
-            Text(text).font(.caption.semibold)
+            Text(text).font(.caption.weight(.semibold))
         }
         .padding(.horizontal, 8).frame(minHeight: 26)
         .background((late ? VectoTheme.danger : VectoTheme.ink).opacity(late ? 0.14 : 0.08), in: Capsule())
@@ -577,7 +577,7 @@ struct CalendarBoard: View {
             HStack {
                 Button { shift(-1) } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }
                 Spacer()
-                Text("\(MonthGrid.months[grid.month - 1]) \(String(grid.year))").font(.headline.semibold)
+                Text("\(MonthGrid.months[grid.month - 1]) \(String(grid.year))").font(.headline.weight(.semibold))
                 Spacer()
                 Button { shift(1) } label: { Image(systemName: "chevron.right").frame(width: 44, height: 44) }
                 Button("Сегодня") {
@@ -601,7 +601,7 @@ struct CalendarBoard: View {
                     } label: {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(String(cell.number))
-                                .font(.footnote.semibold)
+                                .font(.footnote.weight(.semibold))
                                 .foregroundStyle(cell.day == WarehouseDate.key(Date()) ? VectoTheme.honeyInk : Color.primary)
                                 .frame(width: 24, height: 24)
                                 .background(cell.day == WarehouseDate.key(Date()) ? VectoTheme.honey : Color.clear, in: Circle())
@@ -641,7 +641,7 @@ struct CalendarBoard: View {
 
     private var dayPanel: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(longDay(selected)).font(.title3.semibold)
+            Text(longDay(selected)).font(.title3.weight(.semibold))
             let items = dayItems
             if loading && items.isEmpty { ProgressView() }
             else if items.isEmpty {
@@ -687,7 +687,7 @@ struct CalendarBoard: View {
                 }
             } label: {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(item.title).font(.headline.semibold)
+                    Text(item.title).font(.headline.weight(.semibold))
                         .strikethrough(item.done).opacity(item.done ? 0.55 : 1)
                     Text(item.detail).font(.footnote).foregroundStyle(.secondary)
                 }.frame(maxWidth: .infinity, alignment: .leading)

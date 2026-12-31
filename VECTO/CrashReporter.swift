@@ -397,7 +397,7 @@ struct CrashReportLaunchSheet: View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Приложение закрылось с ошибкой")
-                    .font(.title2.semibold)
+                    .font(.title2.weight(.semibold))
                     .foregroundStyle(VectoTheme.ink)
                 Text("Отчёт можно скопировать или отправить. После закрытия файл удаляется с этого экрана.")
                     .font(.subheadline)

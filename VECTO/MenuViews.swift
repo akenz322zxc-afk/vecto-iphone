@@ -109,7 +109,7 @@ struct MenuHeader: View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(companyName(data))
-                    .font(.title2.semibold)
+                    .font(.title2.weight(.semibold))
                     .tracking(-0.4)
                     .foregroundStyle(VectoTheme.ink)
                     .lineLimit(2)
@@ -263,7 +263,7 @@ struct MenuSectionCard<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(title)
-                .font(.caption.semibold)
+                .font(.caption.weight(.semibold))
                 .textCase(.uppercase)
                 .tracking(0.7)
                 .foregroundStyle(VectoTheme.mute)
@@ -458,7 +458,7 @@ struct MenuRowLabel: View {
         HStack(spacing: 12) {
             VectoIconTile(symbol: icon, tint: menuTint(title))
             VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.headline.semibold).foregroundStyle(VectoTheme.ink)
+                Text(title).font(.headline.weight(.semibold)).foregroundStyle(VectoTheme.ink)
                 Text(subtitle)
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(VectoTheme.mute)
@@ -469,14 +469,14 @@ struct MenuRowLabel: View {
             Spacer(minLength: 8)
             if let badge, badge > 0 {
                 Text(String(badge))
-                    .font(.footnote.semibold.monospacedDigit())
+                    .font(.footnote.weight(.semibold).monospacedDigit())
                     .foregroundStyle(VectoTheme.ink)
                     .padding(.horizontal, 8)
                     .frame(height: 24)
                     .background(VectoTheme.canvasSoft, in: Capsule())
             }
             Image(systemName: "chevron.right")
-                .font(.footnote.semibold)
+                .font(.footnote.weight(.semibold))
                 .foregroundStyle(VectoTheme.mute)
         }
         .padding(.horizontal, 16)

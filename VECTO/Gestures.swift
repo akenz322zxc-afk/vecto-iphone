@@ -170,8 +170,8 @@ struct CardSwipe<Content: View>: View {
                     action.run()
                 } label: {
                     VStack(spacing: 4) {
-                        Image(systemName: action.icon).font(.headline.semibold)
-                        Text(action.title).font(.caption2.semibold).lineLimit(1)
+                        Image(systemName: action.icon).font(.headline.weight(.semibold))
+                        Text(action.title).font(.caption2.weight(.semibold)).lineLimit(1)
                     }
                     .foregroundStyle(action.destructive ? Color.white : VectoTheme.honeyInk)
                     .frame(width: actionWidth - 6)

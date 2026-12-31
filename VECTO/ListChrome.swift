@@ -37,7 +37,7 @@ struct VectoIconTile: View {
 
     var body: some View {
         Image(systemName: symbol)
-            .font(.caption2.semibold)
+            .font(.caption2.weight(.semibold))
             .foregroundStyle(tint)
             .frame(width: size, height: size)
             .background(tint.opacity(0.13), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
@@ -50,7 +50,7 @@ struct VectoStatusPill: View {
 
     var body: some View {
         Text(text)
-            .font(.caption.semibold)
+            .font(.caption.weight(.semibold))
             .foregroundStyle(readable)
             .padding(.horizontal, 9)
             .frame(height: 24)
@@ -83,7 +83,7 @@ struct VectoListRowLabel: View {
             }
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
-                    .font(.headline.semibold)
+                    .font(.headline.weight(.semibold))
                     .foregroundStyle(VectoTheme.ink)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
@@ -97,7 +97,7 @@ struct VectoListRowLabel: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             if let trailing, !trailing.isEmpty {
                 Text(trailing)
-                    .font(.headline.semibold.monospacedDigit())
+                    .font(.headline.weight(.semibold).monospacedDigit())
                     .foregroundStyle(VectoTheme.ink)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
@@ -107,7 +107,7 @@ struct VectoListRowLabel: View {
             }
             if chevron {
                 Image(systemName: "chevron.right")
-                    .font(.footnote.semibold)
+                    .font(.footnote.weight(.semibold))
                     .foregroundStyle(VectoTheme.muteSoft)
             }
         }
@@ -133,7 +133,7 @@ struct VectoInsetGroup<Content: View>: View {
         VStack(alignment: .leading, spacing: 8) {
             if let title, !title.isEmpty {
                 Text(title)
-                    .font(.caption.semibold)
+                    .font(.caption.weight(.semibold))
                     .textCase(.uppercase)
                     .tracking(0.7)
                     .foregroundStyle(VectoTheme.mute)
@@ -202,7 +202,7 @@ struct VectoGroupHeader: View {
             HStack(alignment: .center, spacing: 10) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(title)
-                        .font(.headline.semibold)
+                        .font(.headline.weight(.semibold))
                         .foregroundStyle(VectoTheme.ink)
                     HStack(spacing: 6) {
                         Text(subtitle)
@@ -214,13 +214,13 @@ struct VectoGroupHeader: View {
                 Spacer(minLength: 8)
                 if let total, !total.isEmpty {
                     Text(total)
-                        .font(.subheadline.semibold.monospacedDigit())
+                        .font(.subheadline.weight(.semibold).monospacedDigit())
                         .foregroundStyle(VectoTheme.ink)
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
                 }
                 Image(systemName: "chevron.down")
-                    .font(.footnote.semibold)
+                    .font(.footnote.weight(.semibold))
                     .foregroundStyle(.tertiary)
                     .rotationEffect(.degrees(expanded ? 0 : -90))
                     .animation(.spring(response: 0.28, dampingFraction: 0.86), value: expanded)

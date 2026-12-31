@@ -95,7 +95,7 @@ struct ShortagePurchaseSheet: View {
     private func lineCard(_ line: Binding<Line>) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(line.wrappedValue.item.name)
-                .font(.headline.semibold)
+                .font(.headline.weight(.semibold))
                 .foregroundStyle(VectoTheme.ink)
             Text("Не хватает \(line.wrappedValue.quantity) \(line.wrappedValue.item.unit)")
                 .font(.footnote.weight(.medium))
@@ -136,7 +136,7 @@ struct ShortageBanner: View {
         if !shortages.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Не хватает сырья")
-                    .font(.subheadline.semibold)
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(VectoTheme.ink)
                 ForEach(shortages) { gap in
                     HStack(alignment: .center, spacing: 8) {
@@ -151,7 +151,7 @@ struct ShortageBanner: View {
                         Spacer(minLength: 8)
                         if canBuy {
                             Button("Закупить") { buyOne(gap) }
-                                .font(.footnote.semibold)
+                                .font(.footnote.weight(.semibold))
                                 .foregroundStyle(Color.white)
                                 .padding(.horizontal, 10)
                                 .frame(height: 32)
@@ -163,7 +163,7 @@ struct ShortageBanner: View {
                 if canBuy {
                     Button(action: buyAll) {
                         Text(shortages.count == 1 ? "Закупить нехватку" : "Закупить всю нехватку")
-                            .font(.subheadline.bold)
+                            .font(.subheadline.weight(.bold))
                             .foregroundStyle(Color.white)
                             .frame(maxWidth: .infinity)
                             .frame(height: 44)

@@ -131,7 +131,7 @@ struct LaunchSplash: View {
             VStack(spacing: 16) {
                 Image("Mark").resizable().frame(width: 72, height: 72)
                     .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                Text("VECTO").font(.title.bold()).tracking(1.6)
+                Text("VECTO").font(.title.weight(.bold)()).tracking(1.6)
                 ProgressView().tint(Color.copper)
                 Text(text).font(.subheadline).foregroundStyle(.secondary)
             }
@@ -183,12 +183,12 @@ struct SignInView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                             .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.copper.opacity(0.35), lineWidth: 0.8))
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("VECTO").font(.title.bold).tracking(1.8)
+                            Text("VECTO").font(.title.weight(.bold)).tracking(1.8)
                             Text("Склад, касса и команда").font(.subheadline).foregroundStyle(.secondary)
                         }
                     }.padding(.top, 36)
                     Text(store.locked ? "С возвращением" : "Вход на склад")
-                        .font(.largeTitle.semibold)
+                        .font(.largeTitle.weight(.semibold))
                         .tracking(-0.6)
                         .foregroundStyle(VectoTheme.ink)
                     if let message = store.loginError, !message.isEmpty {
@@ -497,7 +497,7 @@ private struct WarehouseDock: View {
                     create()
                 } label: {
                     Image(systemName: "plus")
-                        .font(.headline.semibold)
+                        .font(.headline.weight(.semibold))
                         .foregroundStyle(DockInk.active)
                         .frame(width: 46, height: 48)
                         .contentShape(Rectangle())
@@ -514,7 +514,7 @@ private struct WarehouseDock: View {
                 more()
             } label: {
                 Image(systemName: menuActive ? "square.grid.3x3.fill" : "square.grid.3x3")
-                    .font(.headline.semibold)
+                    .font(.headline.weight(.semibold))
                     .foregroundStyle(DockInk.active)
                     .frame(width: 46, height: 48)
                     .background {
@@ -547,7 +547,7 @@ private struct WarehouseDock: View {
                     .overlay(alignment: .topTrailing) {
                         if count > 0 {
                             Text(count > 99 ? "99+" : String(count))
-                                .font(.caption2.bold.monospacedDigit())
+                                .font(.caption2.weight(.bold).monospacedDigit())
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 4)
                                 .frame(minWidth: 16, minHeight: 16)
@@ -937,7 +937,7 @@ struct MainTabs: View {
         if store.stale {
             Button { Task { await store.refresh() } } label: {
                 Label("Нет свежих данных · повторить", systemImage: "wifi.slash")
-                    .font(.footnote.bold()).padding(.vertical, 8)
+                    .font(.footnote.weight(.bold)()).padding(.vertical, 8)
             }
         }
     }
@@ -1187,7 +1187,7 @@ struct MainTabs: View {
                     Spacer()
                     Text(store.drafts.contains(where: \.uncertain) ? "Сверить" : "Открыть")
                     Image(systemName: "chevron.right")
-                }.font(.subheadline.bold()).frame(minHeight: 44)
+                }.font(.subheadline.weight(.bold)()).frame(minHeight: 44)
             }
         }
         if layout != 2 && !data.pending.isEmpty {
@@ -1275,11 +1275,11 @@ struct MainTabs: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
                     Text(title)
-                        .font(.footnote.semibold)
+                        .font(.footnote.weight(.semibold))
                         .lineLimit(1)
                         .minimumScaleFactor(0.9)
                     Spacer()
-                    Image(systemName: "arrow.up.right").font(.caption.semibold).foregroundStyle(.secondary)
+                    Image(systemName: "arrow.up.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                         .frame(width: 32, height: 32)
                         .overlay(Circle().strokeBorder(.primary.opacity(0.2)))
                 }
@@ -1396,7 +1396,7 @@ struct MainTabs: View {
 
     private func statusPill(_ title: String, open: Bool) -> some View {
         Text(title)
-            .font(.caption.semibold)
+            .font(.caption.weight(.semibold))
             .foregroundStyle(open ? Color(red: 0.545, green: 0.271, blue: 0.012) : Color(red: 0.106, green: 0.478, blue: 0.239))
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
@@ -1453,8 +1453,8 @@ struct MainTabs: View {
                 SectionGlyph(symbol: tab.icon, hue: hue)
                 Text(label).font(.headline)
                 Spacer(minLength: 0)
-                Text(count.map { String($0) } ?? "—").font(.headline.semibold.monospacedDigit())
-                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
+                Text(count.map { String($0) } ?? "—").font(.headline.weight(.semibold).monospacedDigit())
+                Image(systemName: "chevron.right").font(.caption.weight(.bold)()).foregroundStyle(.tertiary)
             }.padding(.horizontal, 16).padding(.vertical, 12).frame(minHeight: 60).contentShape(Rectangle())
         }.buttonStyle(PressableStyle())
         .overlay(alignment: .bottom) {
@@ -1479,13 +1479,13 @@ struct MainTabs: View {
                     Spacer()
                     Image(systemName: "arrow.up.right")
                 }.font(.subheadline).foregroundStyle(.secondary)
-                Text(sum > 0 ? money(sum) : "Нет оценки").font(.title.bold().monospacedDigit())
+                Text(sum > 0 ? money(sum) : "Нет оценки").font(.title.weight(.bold)().monospacedDigit())
                 ForEach(0..<min(4, values.count), id: \.self) { i in
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
                             Text(values[i].0)
                             Spacer()
-                            Text(values[i].1.display).monospacedDigit().bold()
+                            Text(values[i].1.display).monospacedDigit().weight(.bold)()
                         }.font(.subheadline)
                         ProgressView(value: NSDecimalNumber(decimal: values[i].1 / sum).doubleValue)
                             .tint(i == 0 ? Color.copper : Color.stockOK)
@@ -1544,7 +1544,7 @@ struct MainTabs: View {
                     .frame(width: 38, height: 38).background(Color.copper.opacity(0.12), in: Circle())
                 Text(title).font(.headline)
                 Spacer()
-                Text(count.map { String($0) } ?? "—").font(.title2.bold()).monospacedDigit()
+                Text(count.map { String($0) } ?? "—").font(.title2.weight(.bold)()).monospacedDigit()
                 Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
             }.panel()
         }.buttonStyle(PressableStyle())
@@ -1788,7 +1788,7 @@ struct MainTabs: View {
                     Label("Заказы покупателей", systemImage: "doc.text")
                     Spacer()
                     Image(systemName: "chevron.right").font(.caption)
-                }.font(.subheadline.bold())
+                }.font(.subheadline.weight(.bold)())
             }
         }
         switch section {
@@ -1888,7 +1888,7 @@ struct MainTabs: View {
         } else {
             HStack {
                 Text("Найдено").foregroundStyle(.secondary)
-                Text(String(count)).monospacedDigit().bold()
+                Text(String(count)).monospacedDigit().weight(.bold)()
                     .accessibilityIdentifier("list.count")
                 Spacer()
                 if store.stale { Image(systemName: "wifi.slash") }
@@ -2498,7 +2498,7 @@ struct MovementView: View {
                         Label("Выпущено", systemImage: "flask").font(.headline)
                         if report.production.isEmpty { Text("Нет завершённых заданий").foregroundStyle(.secondary) }
                         ForEach(report.production.keys.sorted(), id: \.self) { unit in
-                            Text("\((report.production[unit] ?? 0).display) \(unit)").font(.title2.bold())
+                            Text("\((report.production[unit] ?? 0).display) \(unit)").font(.title2.weight(.bold)())
                         }
                     }.panel()
                 }
@@ -2515,7 +2515,7 @@ struct MovementView: View {
         VStack(alignment: .leading, spacing: 8) {
             LabeledContent(label, value: "\(item.count) док.").font(.headline)
             if item.missing == 0 && !data.currency.isEmpty {
-                Text("\(item.value.money(data.currency))").font(.title2.bold().monospacedDigit())
+                Text("\(item.value.money(data.currency))").font(.title2.weight(.bold)().monospacedDigit())
             } else {
                 Text("Недостаточно данных для суммы").foregroundStyle(.secondary)
             }
@@ -2561,7 +2561,7 @@ struct StaffView: View {
                         HStack(spacing: 12) {
                             AvatarMark(name: person.displayName, size: 42)
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(person.displayName).font(.headline.semibold)
+                                Text(person.displayName).font(.headline.weight(.semibold))
                                 Text(person.username).font(.footnote.weight(.medium)).foregroundStyle(.secondary)
                             }
                             Spacer()
@@ -2777,7 +2777,7 @@ struct TillHistory: View {
             HStack(alignment: .center, spacing: 10) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text((entry.isReturn ? "Возврат" : "Чек") + " №" + (entry.number ?? "—"))
-                        .font(.headline.semibold)
+                        .font(.headline.weight(.semibold))
                         .foregroundStyle(VectoTheme.ink)
                     Text(entry.date.map(WarehouseDate.label) ?? "Без даты")
                         .font(.footnote.weight(.medium))
@@ -2785,7 +2785,7 @@ struct TillHistory: View {
                 }
                 Spacer(minLength: 8)
                 Text(entry.total.money(currency))
-                    .font(.subheadline.semibold.monospacedDigit())
+                    .font(.subheadline.weight(.semibold).monospacedDigit())
                     .foregroundStyle(VectoTheme.ink)
             }
             .padding(.horizontal, 14)
