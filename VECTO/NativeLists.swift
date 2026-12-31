@@ -212,7 +212,7 @@ extension View {
             .listSectionSpacing(.compact)
             .scrollContentBackground(.hidden)
             .background(Backdrop())
-            .contentMargins(.bottom, 64, for: .scrollContent)
+            .contentMargins(.bottom, 88, for: .scrollContent)
             .vectoScrollEdges()
             .vectoDynamicTypeCap()
     }
@@ -262,8 +262,11 @@ struct TabAccessoryHost: ViewModifier {
     var more: () -> Void
 
     func body(content: Content) -> some View {
-        content.safeAreaInset(edge: .bottom, spacing: 8) {
+        // Overlay keeps the buttons above the tab bar, including the minimized
+        // bar, so tab taps and the buttons themselves stay hittable.
+        content.overlay(alignment: .bottom) {
             TabAccessoryButtons(offersActions: offersActions, menuActive: menuActive, create: create, more: more)
+                .padding(.bottom, 90)
         }
     }
 }

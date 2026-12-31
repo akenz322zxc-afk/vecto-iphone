@@ -108,8 +108,12 @@ jobs:
                   payload = node.get("payloadRef") or {}
                   if isinstance(payload, dict):
                       ident = payload.get("id")
-                  if ident and filename and str(filename).lower().endswith((".png", ".jpg", ".jpeg")):
-                      dest = out / str(filename)
+                  label = str(filename) if filename else ""
+                  numbered = len(label) > 3 and label[0].isdigit() and label[1].isdigit() and label[2] == "-"
+                  image = label.lower().endswith((".png", ".jpg", ".jpeg")) or label.startswith(("tour-", "sparse-")) or numbered
+                  if ident and image:
+                      dest_name = label if label.lower().endswith((".png", ".jpg", ".jpeg")) else label + ".png"
+                      dest = out / dest_name
                       subprocess.run(["xcrun", "xcresulttool", "export", "--legacy", "--path", result, "--id", ident, "--output-path", str(dest), "--type", "file"], check=False)
                   for value in node.values():
                       walk(value)
@@ -117,6 +121,9 @@ jobs:
                   for value in node:
                       walk(value)
           walk(data)
+          for path in list(out.glob("*.png")):
+              if path.read_bytes()[:8] != b"\x89PNG":
+                  path.unlink()
           # Fallback: xcresult bundles store screenshot payloads as raw PNG files.
           if not any(out.glob("*.png")):
               data_dir = pathlib.Path(result) / "Data"

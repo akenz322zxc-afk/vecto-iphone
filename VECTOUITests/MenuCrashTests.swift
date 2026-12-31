@@ -120,6 +120,7 @@ final class MenuCrashTests: XCTestCase {
             app.scrollViews.firstMatch.swipeDown()
         }
         tapDock("Склад")
+        XCTAssertTrue(app.navigationBars["Склад"].waitForExistence(timeout: 5), "Warehouse tab did not open")
         switchToTableIfNeeded()
         attachScreenshot("tour-02-warehouse-table")
         let warehouseList = scrollSurface()
@@ -131,6 +132,7 @@ final class MenuCrashTests: XCTestCase {
         switchToCardsIfNeeded()
         attachScreenshot("tour-03-warehouse-cards")
         tapDock("Закупки")
+        XCTAssertTrue(app.navigationBars["Закупки"].waitForExistence(timeout: 5), "Purchases tab did not open")
         attachScreenshot("tour-04-purchases")
         let header = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "date.group.header.")).firstMatch
         let purchaseRow = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "list.row.")).firstMatch
@@ -149,6 +151,7 @@ final class MenuCrashTests: XCTestCase {
             }
         }
         tapDock("Производство")
+        XCTAssertTrue(app.navigationBars["Производство"].waitForExistence(timeout: 5), "Production tab did not open")
         attachScreenshot("tour-05-production")
         if openFirstProductionTask() {
             if app.buttons["release.save"].waitForExistence(timeout: 3) {
@@ -219,19 +222,35 @@ final class MenuCrashTests: XCTestCase {
         XCTAssertTrue(app.buttons["Готово"].exists || app.staticTexts["Операции"].waitForExistence(timeout: 2))
     }
 
+    private func dismissNotice(timeout: TimeInterval = 0) {
+        let ok = app.buttons["Понятно"]
+        let present = timeout > 0 ? ok.waitForExistence(timeout: timeout) : ok.exists
+        if present {
+            ok.tap()
+            _ = ok.waitForNonExistence(timeout: 3)
+        }
+    }
+
     private func dismissReleaseSheet() {
         let sheet = app.navigationBars["Выпуск"]
-        guard sheet.exists else { return }
-        _ = sheet.waitForNonExistence(timeout: 6)
-        if app.navigationBars["Выпуск"].exists, app.buttons["Отмена"].exists, app.buttons["Отмена"].isEnabled {
-            app.buttons["Отмена"].tap()
-            _ = sheet.waitForNonExistence(timeout: 4)
+        let hadSheet = sheet.exists
+        if hadSheet {
+            _ = sheet.waitForNonExistence(timeout: 12)
+            if app.navigationBars["Выпуск"].exists, app.buttons["release.save"].exists, !app.buttons["release.save"].isEnabled {
+                _ = sheet.waitForNonExistence(timeout: 8)
+            }
+            if app.navigationBars["Выпуск"].exists, app.buttons["Отмена"].exists, app.buttons["Отмена"].isEnabled {
+                app.buttons["Отмена"].tap()
+                _ = sheet.waitForNonExistence(timeout: 4)
+            }
         }
+        dismissNotice(timeout: hadSheet ? 3 : 0)
         _ = app.tabBars.firstMatch.waitForExistence(timeout: 6)
     }
 
     private func restoreChrome() {
         dismissReleaseSheet()
+        dismissNotice()
         let list = scrollSurface()
         if list.exists { list.swipeDown() }
         let menu = app.buttons["dock.menu"]
