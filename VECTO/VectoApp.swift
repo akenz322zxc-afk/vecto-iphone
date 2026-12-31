@@ -597,7 +597,7 @@ struct MainTabs: View {
     @State private var summaryOpen = true
     @State private var produceRecipe: Recipe?
     @AppStorage("vecto.board") private var layout = 0
-    @AppStorage("vecto.viewMode") private var viewMode = VectoViewMode.table.rawValue
+    @AppStorage("vecto.viewMode") private var viewMode = VectoViewMode.cards.rawValue
     @Environment(\.dynamicTypeSize) private var type
     @Environment(\.verticalSizeClass) private var heightClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1696,7 +1696,7 @@ struct MainTabs: View {
         return options
     }
 
-    private var showingTable: Bool { (VectoViewMode(rawValue: viewMode) ?? .table) == .table }
+    private var showingTable: Bool { (VectoViewMode(rawValue: viewMode) ?? .cards) == .table }
 
     @ViewBuilder private var register: some View {
         if selected == .sales {

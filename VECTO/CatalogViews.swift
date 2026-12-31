@@ -10,9 +10,9 @@ struct RecipesBoard: View {
     @State private var editing: Recipe?
     @State private var inspecting: Recipe?
     @State private var creating = false
-    @State private var summaryOpen = true
+    @State private var summaryOpen = false
     @State private var pendingDelete: Recipe?
-    @AppStorage("vecto.viewMode") private var viewMode = VectoViewMode.table.rawValue
+    @AppStorage("vecto.viewMode") private var viewMode = VectoViewMode.cards.rawValue
 
     var body: some View {
         let rows = data.recipes ?? []
@@ -39,7 +39,7 @@ struct RecipesBoard: View {
                 EmptyGlass(icon: "book", title: query.isEmpty ? "Рецептов нет" : "Ничего не найдено",
                            text: "Добавьте первый рецепт: выход и состав сырья.",
                            actionTitle: data.access.allows("recipes") ? "Новый рецепт" : nil) { creating = true }
-            } else if (VectoViewMode(rawValue: viewMode) ?? .table) == .table {
+            } else if (VectoViewMode(rawValue: viewMode) ?? .cards) == .table {
                 recipeTable(items)
             } else {
                 LazyVStack(spacing: VectoListMetrics.cardGap) {
@@ -514,11 +514,11 @@ struct PartnersBoard: View {
     @EnvironmentObject private var store: Workspace
     @State private var query = ""
     @State private var creating = false
-    @State private var summaryOpen = true
+    @State private var summaryOpen = false
     @State private var kindFilter = "all"
     @State private var editingPartner: Partner?
     @State private var pendingDelete: Partner?
-    @AppStorage("vecto.viewMode") private var viewMode = VectoViewMode.table.rawValue
+    @AppStorage("vecto.viewMode") private var viewMode = VectoViewMode.cards.rawValue
 
     var body: some View {
         let rows = data.partners ?? []
@@ -560,7 +560,7 @@ struct PartnersBoard: View {
                 Text("Не удалось загрузить контрагентов. Потяните вниз для обновления.").panel()
             } else if items.isEmpty && data.partners != nil {
                 EmptyGlass(icon: "person.2", title: "Контрагентов нет", text: "Добавьте поставщика или покупателя.")
-            } else if (VectoViewMode(rawValue: viewMode) ?? .table) == .table {
+            } else if (VectoViewMode(rawValue: viewMode) ?? .cards) == .table {
                 partnerTable(items)
             } else {
                 LazyVStack(spacing: VectoListMetrics.cardGap) {
@@ -627,17 +627,19 @@ struct PartnersBoard: View {
 
     private func partnerCard(_ partner: Partner) -> some View {
         HStack(spacing: 12) {
-            AvatarMark(name: partner.name, size: 42)
-            VStack(alignment: .leading, spacing: 6) {
-                Text(partner.name).font(.system(size: 16, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 10) {
-                    Text(partner.kindLabel)
-                    if let phone = partner.phone { Text(phone) }
-                    Text(partner.balanceLabel).monospacedDigit()
-                }
-                .font(.system(size: 15, weight: .medium)).foregroundStyle(.secondary)
+            AvatarMark(name: partner.name, size: 40)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(partner.name).font(.system(size: 17, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+                Text([partner.kindLabel, partner.phone].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
-            Spacer(minLength: 0)
+            Spacer(minLength: 8)
+            Text(partner.balanceLabel)
+                .font(.system(size: 15, weight: .semibold).monospacedDigit())
+                .foregroundStyle(VectoTheme.ink)
+                .lineLimit(1)
             Image(systemName: "chevron.right")
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(VectoTheme.muteSoft)

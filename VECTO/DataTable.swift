@@ -24,7 +24,7 @@ struct ViewModeToggle: View {
     private let pillHeight: CGFloat = 30
 
     private var currentIndex: Int {
-        (VectoViewMode(rawValue: mode) ?? .table) == .cards ? 1 : 0
+        (VectoViewMode(rawValue: mode) ?? .cards) == .cards ? 1 : 0
     }
 
     var body: some View {

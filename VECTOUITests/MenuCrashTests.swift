@@ -122,6 +122,7 @@ final class MenuCrashTests: XCTestCase {
             app.scrollViews.firstMatch.swipeDown()
         }
         tapDock("Склад")
+        switchToTableIfNeeded()
         attachScreenshot("tour-02-warehouse-table")
         if app.scrollViews.firstMatch.exists {
             app.scrollViews.firstMatch.swipeUp()
@@ -151,9 +152,14 @@ final class MenuCrashTests: XCTestCase {
         attachScreenshot("tour-07-sales")
         openMenu()
         tapMenuRow("Рецепты")
+        switchToCardsIfNeeded()
+        if app.scrollViews.firstMatch.exists {
+            app.scrollViews.firstMatch.swipeUp()
+        }
         attachScreenshot("tour-08-recipes")
         openMenu()
         tapMenuRow("Контрагенты")
+        switchToCardsIfNeeded()
         attachScreenshot("tour-09-partners")
         openMenu()
         tapMenuRow("Заказы")

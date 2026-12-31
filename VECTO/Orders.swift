@@ -20,7 +20,7 @@ struct CustomerOrders: View {
     @State private var confirmation: Change?
     @State private var working = false
     @State private var message = ""
-    @AppStorage("vecto.viewMode") private var viewMode = VectoViewMode.table.rawValue
+    @AppStorage("vecto.viewMode") private var viewMode = VectoViewMode.cards.rawValue
 
     private struct Change: Identifiable {
         let id = UUID()
@@ -103,7 +103,7 @@ struct CustomerOrders: View {
                             return sum.money(data.currency)
                         }
                     ) { rows in
-                        if (VectoViewMode(rawValue: viewMode) ?? .table) == .table {
+                        if (VectoViewMode(rawValue: viewMode) ?? .cards) == .table {
                             orderTable(rows)
                             if let selected, let order = rows.first(where: { $0.id == selected }) {
                                 VStack(alignment: .leading, spacing: 10) {
