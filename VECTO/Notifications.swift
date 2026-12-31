@@ -147,7 +147,7 @@ private struct ReminderSettings: View {
                         Task { await save() }
                     } label: {
                         Text(current == nil ? "Включить напоминание" : "Сохранить время")
-                            .font(.system(size: 13.5, weight: .medium))
+                            .font(.footnote.weight(.medium))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 15)
                             .frame(height: 36)

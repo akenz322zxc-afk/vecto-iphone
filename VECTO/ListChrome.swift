@@ -2,10 +2,10 @@ import SwiftUI
 
 enum VectoListMetrics {
     static let cardRadius: CGFloat = 18
-    static let cardGap: CGFloat = 10
-    static let rowMinHeight: CGFloat = 60
-    static let innerPadding: CGFloat = 16
-    static let iconTile: CGFloat = 38
+    static let cardGap: CGFloat = 8
+    static let rowMinHeight: CGFloat = 48
+    static let innerPadding: CGFloat = 14
+    static let iconTile: CGFloat = 32
 }
 
 extension VectoTheme {
@@ -37,7 +37,7 @@ struct VectoIconTile: View {
 
     var body: some View {
         Image(systemName: symbol)
-            .font(.system(size: size * 0.42, weight: .semibold))
+            .font(.caption2.weight(.semibold))
             .foregroundStyle(tint)
             .frame(width: size, height: size)
             .background(tint.opacity(0.13), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
@@ -50,7 +50,7 @@ struct VectoStatusPill: View {
 
     var body: some View {
         Text(text)
-            .font(.system(size: 12, weight: .semibold))
+            .font(.caption.weight(.semibold))
             .foregroundStyle(readable)
             .padding(.horizontal, 9)
             .frame(height: 24)
@@ -83,13 +83,13 @@ struct VectoListRowLabel: View {
             }
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.headline.weight(.semibold))
                     .foregroundStyle(VectoTheme.ink)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
                 if let subtitle, !subtitle.isEmpty {
                     Text(subtitle)
-                        .font(.system(size: 15, weight: .medium))
+                        .font(.subheadline.weight(.medium))
                         .foregroundStyle(VectoTheme.mute)
                         .lineLimit(2)
                 }
@@ -97,7 +97,7 @@ struct VectoListRowLabel: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             if let trailing, !trailing.isEmpty {
                 Text(trailing)
-                    .font(.system(size: 16, weight: .semibold).monospacedDigit())
+                    .font(.headline.weight(.semibold).monospacedDigit())
                     .foregroundStyle(VectoTheme.ink)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
@@ -107,7 +107,7 @@ struct VectoListRowLabel: View {
             }
             if chevron {
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.footnote.weight(.semibold))
                     .foregroundStyle(VectoTheme.muteSoft)
             }
         }
@@ -133,7 +133,7 @@ struct VectoInsetGroup<Content: View>: View {
         VStack(alignment: .leading, spacing: 8) {
             if let title, !title.isEmpty {
                 Text(title)
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .font(.caption.weight(.semibold))
                     .textCase(.uppercase)
                     .tracking(0.7)
                     .foregroundStyle(VectoTheme.mute)
@@ -202,11 +202,11 @@ struct VectoGroupHeader: View {
             HStack(alignment: .center, spacing: 10) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(title)
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.headline.weight(.semibold))
                         .foregroundStyle(VectoTheme.ink)
                     HStack(spacing: 6) {
                         Text(subtitle)
-                            .font(.system(size: 13, weight: .medium).monospacedDigit())
+                            .font(.footnote.weight(.medium).monospacedDigit())
                             .foregroundStyle(VectoTheme.muteInk)
                         VectoStatusPill(text: pending ? "В работе" : "Готово", tone: pending ? VectoTheme.warning : VectoTheme.ok)
                     }
@@ -214,15 +214,16 @@ struct VectoGroupHeader: View {
                 Spacer(minLength: 8)
                 if let total, !total.isEmpty {
                     Text(total)
-                        .font(.system(size: 15, weight: .semibold).monospacedDigit())
+                        .font(.subheadline.weight(.semibold).monospacedDigit())
                         .foregroundStyle(VectoTheme.ink)
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
                 }
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(VectoTheme.muteInk)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
                     .rotationEffect(.degrees(expanded ? 0 : -90))
+                    .animation(.spring(response: 0.28, dampingFraction: 0.86), value: expanded)
             }
             .padding(.horizontal, VectoListMetrics.innerPadding)
             .frame(minHeight: collapsedCard ? 64 : 58)

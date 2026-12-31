@@ -37,7 +37,7 @@ extension EnvironmentValues {
 }
 
 /// Horizontal card swipe that yields to vertical scrolling and the left-edge pop gesture.
-/// Drag offset lives on the row (`@GestureState` + local `@State`); the list never stores per-tick offsets.
+/// The pan lives on UIKit so a vertical flick fails immediately and the enclosing ScrollView keeps the touch.
 struct CardSwipe<Content: View>: View {
     var rowID: String = ""
     var leading: [CardSwipeAction] = []
@@ -48,15 +48,15 @@ struct CardSwipe<Content: View>: View {
     @Environment(\.swipeOpenState) private var openState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var opened: CGFloat = 0
-    @GestureState private var drag: CGFloat = 0
+    @State private var drag: CGFloat = 0
     @State private var axisLocked = false
 
     private let actionWidth: CGFloat = 78
-    private let activation: CGFloat = 12
 
     private var leadingWidth: CGFloat { CGFloat(leading.count) * actionWidth }
     private var trailingWidth: CGFloat { CGFloat(trailing.count) * actionWidth }
     private var identity: String { rowID.isEmpty ? "anon" : rowID }
+    private var swipeEnabled: Bool { !leading.isEmpty || !trailing.isEmpty }
 
     var body: some View {
         ZStack {
@@ -66,11 +66,11 @@ struct CardSwipe<Content: View>: View {
                 actionStack(trailing, alignment: .trailing)
             }
             .zIndex(1)
+            .allowsHitTesting(abs(current) > 8)
             content()
-            .zIndex(0)
+                .zIndex(0)
                 .offset(x: current)
                 .allowsHitTesting(abs(current) < 8)
-                .simultaneousGesture(swipe)
                 .overlay {
                     if abs(opened) > 0 {
                         Color.clear
@@ -80,6 +80,15 @@ struct CardSwipe<Content: View>: View {
                 }
         }
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        .background {
+            if swipeEnabled {
+                HorizontalRowSwipe(
+                    onChanged: handleChanged,
+                    onEnded: handleEnded
+                )
+                .allowsHitTesting(false)
+            }
+        }
         .onChange(of: openState?.openRowID) { _, next in
             guard !identity.isEmpty, next != identity, opened != 0 else { return }
             settle(0, haptic: false)
@@ -96,48 +105,45 @@ struct CardSwipe<Content: View>: View {
         return max(-(maxTrailing + 36), next)
     }
 
-    private var swipe: some Gesture {
-        DragGesture(minimumDistance: activation, coordinateSpace: .local)
-            .updating($drag) { value, state, _ in
-                guard allows(value) else { return }
-                state = value.translation.width
-            }
-            .onChanged { value in
-                guard allows(value) else { return }
-                if !axisLocked {
-                    axisLocked = true
-                    openState?.openRowID = identity
-                }
-            }
-            .onEnded { value in
-                defer { axisLocked = false }
-                guard allows(value) else {
-                    settle(opened)
-                    return
-                }
-                let projected = opened + value.translation.width
-                let predicted = opened + value.predictedEndTranslation.width
-                if predicted < -max(trailingWidth * 2.1, 168), let destructive = trailing.first(where: \.destructive) {
-                    VectoHaptic.confirm()
-                    settle(0, haptic: false)
-                    destructive.run()
-                    return
-                }
-                if projected > leadingWidth * 0.42, !leading.isEmpty {
-                    settle(leadingWidth)
-                } else if projected < -trailingWidth * 0.42, !trailing.isEmpty {
-                    settle(-trailingWidth)
-                } else {
-                    settle(0)
-                }
-            }
+    private func handleChanged(_ translation: CGFloat) {
+        guard allows(translation) else { return }
+        drag = translation
+        if !axisLocked {
+            axisLocked = true
+            openState?.openRowID = identity
+        }
     }
 
-    private func allows(_ value: DragGesture.Value) -> Bool {
-        if value.startLocation.x < 28 { return false }
-        let dx = value.translation.width
-        let dy = value.translation.height
-        return abs(dx) > abs(dy) && abs(dx) > activation
+    private func handleEnded(_ translation: CGFloat, _ predicted: CGFloat) {
+        defer {
+            axisLocked = false
+            drag = 0
+        }
+        guard allows(translation) || abs(opened) > 0 else {
+            settle(opened)
+            return
+        }
+        let projected = opened + translation
+        let forecast = opened + predicted
+        if forecast < -max(trailingWidth * 2.1, 168), let destructive = trailing.first(where: \.destructive) {
+            VectoHaptic.confirm()
+            settle(0, haptic: false)
+            destructive.run()
+            return
+        }
+        if projected > leadingWidth * 0.42, !leading.isEmpty {
+            settle(leadingWidth)
+        } else if projected < -trailingWidth * 0.42, !trailing.isEmpty {
+            settle(-trailingWidth)
+        } else {
+            settle(0)
+        }
+    }
+
+    private func allows(_ translation: CGFloat) -> Bool {
+        if translation > 0 { return !leading.isEmpty }
+        if translation < 0 { return !trailing.isEmpty }
+        return abs(opened) > 0
     }
 
     private func settle(_ value: CGFloat, haptic: Bool = true) {
@@ -147,6 +153,7 @@ struct CardSwipe<Content: View>: View {
         } else {
             opened = value
         }
+        drag = 0
         if value == 0 {
             if openState?.openRowID == identity { openState?.openRowID = nil }
         } else {
@@ -163,8 +170,8 @@ struct CardSwipe<Content: View>: View {
                     action.run()
                 } label: {
                     VStack(spacing: 4) {
-                        Image(systemName: action.icon).font(.system(size: 16, weight: .semibold))
-                        Text(action.title).font(.system(size: 11, weight: .semibold)).lineLimit(1)
+                        Image(systemName: action.icon).font(.headline.weight(.semibold))
+                        Text(action.title).font(.caption2.weight(.semibold)).lineLimit(1)
                     }
                     .foregroundStyle(action.destructive ? Color.white : VectoTheme.honeyInk)
                     .frame(width: actionWidth - 6)
@@ -183,6 +190,121 @@ struct CardSwipe<Content: View>: View {
         .padding(.horizontal, 4)
         .frame(maxHeight: .infinity)
         .opacity(alignment == .leading ? (current > 8 ? 1 : 0) : (current < -8 ? 1 : 0))
+    }
+}
+
+/// Installs a pan on the row host. Vertical movement fails before the recognizer begins, so ScrollView scrolls.
+private struct HorizontalRowSwipe: UIViewRepresentable {
+    var onChanged: (CGFloat) -> Void
+    var onEnded: (CGFloat, CGFloat) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onChanged: onChanged, onEnded: onEnded)
+    }
+
+    func makeUIView(context: Context) -> CatcherView {
+        let view = CatcherView()
+        view.coordinator = context.coordinator
+        view.isUserInteractionEnabled = false
+        view.backgroundColor = .clear
+        return view
+    }
+
+    func updateUIView(_ uiView: CatcherView, context: Context) {
+        context.coordinator.onChanged = onChanged
+        context.coordinator.onEnded = onEnded
+        uiView.coordinator = context.coordinator
+        uiView.install()
+    }
+
+    static func dismantleUIView(_ uiView: CatcherView, coordinator: Coordinator) {
+        uiView.uninstall()
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var onChanged: (CGFloat) -> Void
+        var onEnded: (CGFloat, CGFloat) -> Void
+
+        init(onChanged: @escaping (CGFloat) -> Void, onEnded: @escaping (CGFloat, CGFloat) -> Void) {
+            self.onChanged = onChanged
+            self.onEnded = onEnded
+        }
+
+        @objc func handle(_ pan: UIPanGestureRecognizer) {
+            let view = pan.view
+            let translation = pan.translation(in: view).x
+            let predicted = pan.velocity(in: view).x * 0.18 + translation
+            switch pan.state {
+            case .began, .changed:
+                onChanged(translation)
+            case .ended, .cancelled, .failed:
+                onEnded(translation, predicted)
+            default:
+                break
+            }
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = gestureRecognizer as? UIPanGestureRecognizer, let view = pan.view else { return false }
+            let start = pan.location(in: view)
+            if start.x < 28 { return false }
+            let velocity = pan.velocity(in: view)
+            let translation = pan.translation(in: view)
+            let dx = abs(velocity.x) > 12 ? velocity.x : translation.x
+            let dy = abs(velocity.y) > 12 ? velocity.y : translation.y
+            if abs(dx) < 8 && abs(dy) < 8 { return false }
+            return abs(dx) > abs(dy) * 1.5
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            true
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            false
+        }
+    }
+
+    final class CatcherView: UIView {
+        var coordinator: Coordinator?
+        private let pan = UIPanGestureRecognizer()
+        private weak var host: UIView?
+
+        override func didMoveToSuperview() {
+            super.didMoveToSuperview()
+            install()
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            install()
+        }
+
+        func install() {
+            guard let coordinator else { return }
+            pan.removeTarget(nil, action: nil)
+            pan.addTarget(coordinator, action: #selector(Coordinator.handle(_:)))
+            pan.delegate = coordinator
+            pan.cancelsTouchesInView = false
+            pan.delaysTouchesBegan = false
+            pan.delaysTouchesEnded = false
+            pan.maximumNumberOfTouches = 1
+            let nextHost = superview
+            if host !== nextHost {
+                uninstall()
+                host = nextHost
+            }
+            if let host, pan.view !== host {
+                host.addGestureRecognizer(pan)
+            }
+        }
+
+        func uninstall() {
+            if pan.view != nil {
+                pan.view?.removeGestureRecognizer(pan)
+            }
+            host = nil
+        }
     }
 }
 

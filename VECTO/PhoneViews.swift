@@ -4,7 +4,7 @@ struct SectionGlyph: View {
     let symbol: String
     var hue: Color = .copper
     var body: some View {
-        Image(systemName: symbol).font(.system(size: 17, weight: .medium))
+        Image(systemName: symbol).font(.headline)
             .foregroundStyle(hue).frame(width: 36, height: 36)
             .background(hue.opacity(0.13), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
@@ -29,8 +29,9 @@ struct InventorySummary: View {
                         Text("Стоимость сырья").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
                         if let total = valuation.total {
                             Text(total.money(data.currency))
-                                .font(.system(.title2, design: .rounded, weight: .bold)).monospacedDigit()
-                                .minimumScaleFactor(0.78).fixedSize(horizontal: false, vertical: true)
+                                .font(.title2.bold().monospacedDigit())
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
                             Text(valuation.unpriced > 0 ? "Без цены · \(RussianPlural.form(valuation.unpriced, "позиция", "позиции", "позиций"))" :
                                  (supplier == nil ? "По средним ценам партий" : "По партиям поставщика"))
                                 .font(.footnote).foregroundStyle(.secondary)
@@ -78,7 +79,7 @@ struct InventorySummary: View {
                 )
                 .rotationEffect(.degrees(-90))
             Text("\(percent)%")
-                .font(.system(size: 15, weight: .semibold).monospacedDigit())
+                .font(.subheadline.weight(.semibold).monospacedDigit())
                 .foregroundStyle(VectoTheme.ink)
         }
         .frame(width: 64, height: 64)
@@ -224,7 +225,7 @@ struct StockEditor: View {
                         }.panel()
                         .onChange(of: priceParty) { _, _ in supplierAmount = supplierQuote?.price.fieldText ?? "" }
                         if priceParty != nil {
-                            field("Новая закупочная цена", supplierQuote?.price, "\(data.currency) / \(row.unit)", $supplierAmount)
+                            field("Новая закупочная цена", supplierQuote?.price, "\(Decimal.displayCurrency(data.currency)) / \(row.unit)", $supplierAmount)
                             Text("Для следующих закупок. Стоимость принятых партий сохранится.").font(.footnote).foregroundStyle(.secondary)
                         }
                     } else {
@@ -232,7 +233,7 @@ struct StockEditor: View {
                             field("Фактический остаток", row.quantity, row.unit, $quantity, focus: .quantity)
                             if oldPrice != nil {
                                 Divider()
-                                field(product ? "Цена" : "Базовая цена", oldPrice, "\(data.currency) / \(row.unit)", $amount, focus: .price)
+                                field(product ? "Цена" : "Базовая цена", oldPrice, "\(Decimal.displayCurrency(data.currency)) / \(row.unit)", $amount, focus: .price)
                             }
                         }.panel()
                         if !product {
@@ -475,7 +476,7 @@ private struct PurchaseLineFields: View {
                 Text("За единицу").tag(false)
                 Text("Общая сумма").tag(true)
             }.pickerStyle(.segmented)
-            AmountField(title: line.totalMode ? "Сумма, \(currency)" : "Цена, \(currency)", value: $line.amount)
+            AmountField(title: line.totalMode ? "Сумма, \(Decimal.displayCurrency(currency))" : "Цена, \(Decimal.displayCurrency(currency))", value: $line.amount)
             if let total = line.total, let price = line.unitPrice {
                 LabeledContent(line.totalMode ? "Цена за \(line.item.unit)" : "Сумма",
                                value: "\((line.totalMode ? price : total).money(currency))")
@@ -512,10 +513,10 @@ struct StockRegisterCard: View {
             HStack(alignment: .center, spacing: 10) {
                 SectionGlyph(symbol: product ? "shippingbox" : "square.3.layers.3d")
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(row.name).font(.system(size: 16, weight: .semibold))
+                    Text(row.name).font(.headline.weight(.semibold))
                     HStack(spacing: 5) {
                         Circle().fill(statusTone).frame(width: 6, height: 6)
-                        Text(status).font(.system(size: 13, weight: .medium)).foregroundStyle(statusTone)
+                        Text(status).font(.footnote.weight(.medium)).foregroundStyle(statusTone)
                     }
                 }
                 Spacer(minLength: 2)
@@ -592,10 +593,10 @@ struct StockRegisterCard: View {
     private func value(_ title: String, _ amount: String, editable: Bool) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 4) {
-                Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
-                if editable { Image(systemName: "pencil").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.copper) }
+                Text(title).font(.footnote.weight(.medium)).foregroundStyle(.secondary)
+                if editable { Image(systemName: "pencil").font(.caption2.weight(.semibold)).foregroundStyle(Color.copper) }
             }
-            Text(amount).font(.system(size: 15, weight: .semibold).monospacedDigit())
+            Text(amount).font(.subheadline.weight(.semibold).monospacedDigit())
                 .fixedSize(horizontal: false, vertical: true)
         }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
     }
@@ -611,32 +612,29 @@ struct StockTable: View {
     @State private var weighing: Material?
 
     var body: some View {
-        VectoTable(
-            columns: [
-                VectoTableColumn(id: "name", title: product ? "Продукция" : "Материал", flexible: true),
-                VectoTableColumn(id: "qty", title: "Остаток", alignment: .trailing, width: VectoTableMetrics.stockQty),
-                VectoTableColumn(id: "sum", title: data.currency.isEmpty ? "Сумма" : "Сумма, \(data.currency)", alignment: .trailing, width: VectoTableMetrics.stockSum)
-            ],
-            items: items,
-            onSelect: open,
-            leadingSwipe: { row in
-                canEdit(row) ? [CardSwipeAction("Остаток", icon: "pencil", run: {
-                    VectoHaptic.tap()
-                    weighing = row
-                })] : []
-            },
-            trailingSwipe: { row in
-                var actions: [CardSwipeAction] = []
-                if canEdit(row) {
-                    actions.append(CardSwipeAction("Правка", icon: "slider.horizontal.3", run: { open(row) }))
-                }
-                if let remove {
-                    actions.append(CardSwipeAction("Удалить", icon: "trash", destructive: true, run: { remove(row) }))
-                }
-                return actions
+        Section {
+            ForEach(items) { row in
+                stockRow(row)
+                    .contentShape(Rectangle())
+                    .onTapGesture { open(row) }
+                    .accessibilityIdentifier("list.row.\(row.id)")
+                    .vectoSwipe(
+                        leading: canEdit(row) ? [CardSwipeAction("Остаток", icon: "pencil", run: {
+                            VectoHaptic.tap()
+                            weighing = row
+                        })] : [],
+                        trailing: {
+                            var actions: [CardSwipeAction] = []
+                            if canEdit(row) {
+                                actions.append(CardSwipeAction("Правка", icon: "slider.horizontal.3", run: { open(row) }))
+                            }
+                            if let remove {
+                                actions.append(CardSwipeAction("Удалить", icon: "trash", destructive: true, run: { remove(row) }))
+                            }
+                            return actions
+                        }()
+                    )
             }
-        ) { row, _ in
-            stockRow(row)
         }
         .sheet(item: $weighing) { row in
             InlineStockEditor(current: row, items: items, product: product, data: data)

@@ -61,7 +61,7 @@ struct ViewModeToggle: View {
             }
         } label: {
             Image(systemName: icon)
-                .font(.system(size: 14, weight: .medium))
+                .font(.footnote.weight(.medium))
                 .foregroundStyle(pillIndex == index ? Color.white : VectoTheme.toggleIdle)
                 .frame(width: halfWidth, height: pillHeight)
                 .contentShape(Capsule())
@@ -106,7 +106,7 @@ struct VectoTable<Item: Identifiable, RowContent: View>: View {
     }
 
     private var tableBody: some View {
-        LazyVStack(spacing: 0) {
+        VStack(spacing: 0) {
             header
             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                 tableRow(item, index: index)
@@ -118,10 +118,9 @@ struct VectoTable<Item: Identifiable, RowContent: View>: View {
         HStack(spacing: 10) {
             ForEach(columns) { column in
                 Text(column.title)
-                    .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                    .font(.caption.weight(.semibold))
                     .textCase(.uppercase)
-                    .tracking(0.1)
-                    .foregroundStyle(VectoTheme.mute)
+                    .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
                     .frame(maxWidth: column.flexible ? .infinity : nil, alignment: column.alignment)
@@ -137,29 +136,23 @@ struct VectoTable<Item: Identifiable, RowContent: View>: View {
 
     @ViewBuilder private func tableRow(_ item: Item, index: Int) -> some View {
         VStack(spacing: 0) {
-            Button {
-                onSelect?(item)
-            } label: {
-                row(item, index)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
-                    .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
-                    .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            }
-            .buttonStyle(TableRowPressStyle())
-            .padding(.horizontal, 4)
-            .padding(.vertical, 2)
-            .accessibilityIdentifier("list.row.\(String(describing: item.id))")
-            .cardSwipe(
-                rowID: String(describing: item.id),
-                leading: leadingSwipe?(item) ?? [],
-                trailing: trailingSwipe?(item) ?? [],
-                cornerRadius: 12
-            )
+            row(item, index)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                .contentShape(Rectangle())
+                .onTapGesture { onSelect?(item) }
+                .accessibilityIdentifier("list.row.\(String(describing: item.id))")
+                .vectoSwipe(
+                    leading: leadingSwipe?(item) ?? [],
+                    trailing: trailingSwipe?(item) ?? []
+                )
             if index < items.count - 1 {
-                ListHairline()
+                Divider()
+                    .padding(.leading, 16)
             }
         }
+        .background(Color(.secondarySystemGroupedBackground))
     }
 }
 
@@ -181,13 +174,8 @@ private struct TableChrome: ViewModifier {
     func body(content: Content) -> some View {
         if enabled {
             content
-                .background(Color.white, in: RoundedRectangle(cornerRadius: VectoListMetrics.cardRadius, style: .continuous))
-                .clipShape(RoundedRectangle(cornerRadius: VectoListMetrics.cardRadius, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: VectoListMetrics.cardRadius, style: .continuous)
-                        .strokeBorder(Color.black.opacity(0.06), lineWidth: 0.5)
-                        .allowsHitTesting(false)
-                )
+                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         else { content }
     }
@@ -206,17 +194,18 @@ struct TableNameCell: View {
             }
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(VectoTheme.ink)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .font(.body)
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                    .truncationMode(.tail)
                 if let subtitle, !subtitle.isEmpty {
                     Text(subtitle)
-                        .font(.system(size: 13, weight: .medium).monospacedDigit())
-                        .foregroundStyle(VectoTheme.mute)
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
+                        .font(.footnote.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.65)
+                        .allowsTightening(true)
                 }
             }
         }
@@ -234,8 +223,8 @@ struct TableValueCell: View {
 
     var body: some View {
         Text(text)
-            .font(mono ? .system(size: 15, weight: .semibold).monospacedDigit() : .system(size: 15, weight: .semibold))
-            .foregroundStyle(tone)
+            .font(mono ? .body.monospacedDigit() : .body)
+            .foregroundStyle(tone == VectoTheme.ink ? Color.primary : tone)
             .lineLimit(1)
             .minimumScaleFactor(0.85)
             .frame(width: width, alignment: alignment)
@@ -268,7 +257,7 @@ struct DateExpandToggle: View {
             action()
         } label: {
             Text(expandedAll ? "Свернуть все" : "Развернуть все")
-                .font(.system(size: 14, weight: .medium))
+                .font(.footnote.weight(.medium))
                 .foregroundStyle(VectoTheme.ink)
                 .padding(.horizontal, 12)
                 .frame(height: 36)
@@ -281,26 +270,50 @@ struct DateExpandToggle: View {
 
 struct DateGroupSection<Content: View>: View {
     let info: DateGroupInfo
-    let expanded: Bool
-    let toggle: () -> Void
+    @Binding var expanded: Bool
     @ViewBuilder var content: () -> Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: VectoListMetrics.cardGap) {
-            VectoGroupHeader(
-                title: info.title,
-                subtitle: info.subtitle,
-                total: info.total,
-                pending: info.pending,
-                expanded: expanded,
-                collapsedCard: !expanded,
-                toggle: toggle
-            )
-            if expanded {
-                content()
-                    .transition(.opacity.combined(with: .move(edge: .top)))
+        Section(isExpanded: $expanded) {
+            content()
+        } header: {
+            DateGroupHeader(info: info, expanded: expanded)
+        }
+    }
+}
+
+struct DateGroupHeader: View {
+    let info: DateGroupInfo
+    var expanded: Bool
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(info.title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .textCase(nil)
+                HStack(spacing: 6) {
+                    Text(info.subtitle)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    VectoStatusCapsule(text: info.pending ? "В работе" : "Готово", tone: info.pending ? VectoTheme.warning : VectoTheme.ok)
+                }
+            }
+            Spacer(minLength: 8)
+            if let total = info.total, !total.isEmpty {
+                Text(total)
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
             }
         }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel("\(info.title), \(info.subtitle)")
+        .accessibilityValue(expanded ? "Развёрнуто" : "Свёрнуто")
+        .accessibilityIdentifier("date.group.header.\(info.id)")
     }
 }
 
@@ -322,16 +335,13 @@ struct DateGroupedBoard<Item: Identifiable, Rows: View>: View {
         let grouped = groups
         let keys = grouped.map(\.key)
         let pendingKeys = Set(grouped.filter { $0.items.contains(where: pending) }.map(\.key))
-        LazyVStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Spacer(minLength: 0)
+        Group {
+            Section {
                 DateExpandToggle(expandedAll: !keys.isEmpty && keys.allSatisfy { expanded.contains($0) }) {
-                    withAnimation(.snappy(duration: 0.22)) {
-                        if keys.allSatisfy({ expanded.contains($0) }) {
-                            expanded = []
-                        } else {
-                            expanded = Set(keys)
-                        }
+                    if keys.allSatisfy({ expanded.contains($0) }) {
+                        expanded = []
+                    } else {
+                        expanded = Set(keys)
                     }
                 }
             }
@@ -345,13 +355,7 @@ struct DateGroupedBoard<Item: Identifiable, Rows: View>: View {
                         total: total(group.items),
                         pending: group.items.contains(where: pending)
                     ),
-                    expanded: expanded.contains(group.key),
-                    toggle: {
-                        withAnimation(.snappy(duration: 0.22)) {
-                            if expanded.contains(group.key) { expanded.remove(group.key) }
-                            else { expanded.insert(group.key) }
-                        }
-                    }
+                    expanded: expandedBinding(for: group.key)
                 ) {
                     rows(group.items)
                 }
@@ -361,6 +365,16 @@ struct DateGroupedBoard<Item: Identifiable, Rows: View>: View {
         .onChange(of: keys) { _, next in
             if !primed { prime(keys: next, pending: pendingKeys) }
         }
+    }
+
+    private func expandedBinding(for key: String) -> Binding<Bool> {
+        Binding(
+            get: { expanded.contains(key) },
+            set: { isOn in
+                if isOn { expanded.insert(key) }
+                else { expanded.remove(key) }
+            }
+        )
     }
 
     private func prime(keys: [String], pending: Set<String>) {

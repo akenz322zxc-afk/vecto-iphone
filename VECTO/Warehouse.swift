@@ -628,7 +628,7 @@ extension Decimal {
     private static let wholeMoneyFormatter = displayFormatter(min: 0, max: 0, decimalSeparator: ".")
     private static let unitPriceFormatter = displayFormatter(min: 2, max: 2, decimalSeparator: ".")
     private static let unitPriceFineFormatter = displayFormatter(min: 0, max: 3, decimalSeparator: ".")
-    private static let percentFormatter = displayFormatter(min: 0, max: 1)
+    private static let percentFormatter = displayFormatter(min: 0, max: 1, decimalSeparator: ".")
     private static let unsignedInput = try! NSRegularExpression(pattern: #"^[0-9]{1,15}(\.[0-9]{1,6})?$"#)
 
     private static func matches(_ text: String, _ regex: NSRegularExpression) -> Bool {
@@ -655,6 +655,18 @@ extension Decimal {
         return key.contains("сум") || key.contains("so'm") || key.contains("so‘m")
     }
 
+    static func isDollarCurrency(_ currency: String) -> Bool {
+        let key = currency.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        return key == "USD" || key == "$" || key == "US$"
+    }
+
+    /// Display symbol. USD is shown as `$`.
+    static func displayCurrency(_ currency: String) -> String {
+        let symbol = currency.trimmingCharacters(in: .whitespacesAndNewlines)
+        if isDollarCurrency(symbol) { return "$" }
+        return symbol
+    }
+
     func moneyDisplay(currency: String = "") -> String {
         if Self.isWholeUnitCurrency(currency) {
             var value = self
@@ -676,7 +688,7 @@ extension Decimal {
 
     func money(_ currency: String) -> String {
         let amount = moneyDisplay(currency: currency)
-        let symbol = currency.trimmingCharacters(in: .whitespacesAndNewlines)
+        let symbol = Self.displayCurrency(currency)
         return symbol.isEmpty ? amount : "\(amount) \(symbol)"
     }
 
@@ -694,12 +706,15 @@ extension Decimal {
     }
 
     func unitPriceAmount(_ currency: String) -> String {
-        Self.isWholeUnitCurrency(currency) ? moneyDisplay(currency: currency) : unitPriceDisplay
+        if Self.isWholeUnitCurrency(currency) || Self.isDollarCurrency(currency) {
+            return moneyDisplay(currency: currency)
+        }
+        return unitPriceDisplay
     }
 
     func unitPrice(_ currency: String, unit: String) -> String {
         let price = unitPriceAmount(currency)
-        let symbol = currency.trimmingCharacters(in: .whitespacesAndNewlines)
+        let symbol = Self.displayCurrency(currency)
         if symbol.isEmpty { return "\(price) / \(unit)" }
         return "\(price) \(symbol) / \(unit)"
     }

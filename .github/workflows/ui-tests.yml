@@ -101,22 +101,35 @@ jobs:
           except Exception as error:
               print("xcresult parse failed", error)
               data = {}
+          def unwrap(value):
+              while isinstance(value, dict) and "_value" in value:
+                  value = value["_value"]
+              return value
           def walk(node):
               if isinstance(node, dict):
-                  filename = node.get("filename") or node.get("name")
+                  filename = unwrap(node.get("filename") or node.get("name"))
                   ident = None
-                  payload = node.get("payloadRef") or {}
+                  payload = unwrap(node.get("payloadRef") or {})
                   if isinstance(payload, dict):
-                      ident = payload.get("id")
-                  if ident and filename and str(filename).lower().endswith((".png", ".jpg", ".jpeg")):
-                      dest = out / str(filename)
-                      subprocess.run(["xcrun", "xcresulttool", "export", "--legacy", "--path", result, "--id", ident, "--output-path", str(dest), "--type", "file"], check=False)
+                      ident = unwrap(payload.get("id"))
+                  label = str(filename) if filename else ""
+                  numbered = len(label) > 3 and label[0].isdigit() and label[1].isdigit() and label[2] == "-"
+                  image = label.lower().endswith((".png", ".jpg", ".jpeg")) or label.startswith(("tour-", "sparse-", "swipe-")) or numbered
+                  if ident and image:
+                      dest_name = label if label.lower().endswith((".png", ".jpg", ".jpeg")) else label + ".png"
+                      dest = out / dest_name
+                      exported = subprocess.run(["xcrun", "xcresulttool", "export", "--legacy", "--path", result, "--id", str(ident), "--output-path", str(dest), "--type", "file"], check=False)
+                      if exported.returncode != 0 or not dest.exists():
+                          subprocess.run(["xcrun", "xcresulttool", "export", "--path", result, "--id", str(ident), "--output-path", str(dest), "--type", "file"], check=False)
                   for value in node.values():
                       walk(value)
               elif isinstance(node, list):
                   for value in node:
                       walk(value)
           walk(data)
+          for path in list(out.glob("*.png")):
+              if path.read_bytes()[:8] != b"\x89PNG":
+                  path.unlink()
           # Fallback: xcresult bundles store screenshot payloads as raw PNG files.
           if not any(out.glob("*.png")):
               data_dir = pathlib.Path(result) / "Data"
@@ -171,7 +184,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: screenshots-1.5.0
+          name: screenshots-1.5.1
           retention-days: 7
           if-no-files-found: warn
           path: ${{ runner.temp }}/uitest-artifacts/screenshots

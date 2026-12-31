@@ -95,14 +95,14 @@ struct ShortagePurchaseSheet: View {
     private func lineCard(_ line: Binding<Line>) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(line.wrappedValue.item.name)
-                .font(.system(size: 16, weight: .semibold))
+                .font(.headline.weight(.semibold))
                 .foregroundStyle(VectoTheme.ink)
             Text("Не хватает \(line.wrappedValue.quantity) \(line.wrappedValue.item.unit)")
-                .font(.system(size: 13, weight: .medium))
+                .font(.footnote.weight(.medium))
                 .foregroundStyle(VectoTheme.warning)
             HStack(alignment: .top, spacing: 10) {
                 GlassField(title: "Количество, \(line.wrappedValue.item.unit)", text: line.quantity, keyboard: .decimalPad)
-                GlassField(title: "Цена, \(data.currency)", text: line.price, keyboard: .decimalPad)
+                GlassField(title: "Цена, \(Decimal.displayCurrency(data.currency))", text: line.price, keyboard: .decimalPad)
             }
         }
         .padding(14)
@@ -136,22 +136,22 @@ struct ShortageBanner: View {
         if !shortages.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Не хватает сырья")
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(VectoTheme.ink)
                 ForEach(shortages) { gap in
                     HStack(alignment: .center, spacing: 8) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(gap.material)
-                                .font(.system(size: 14, weight: .medium))
+                                .font(.footnote.weight(.medium))
                                 .foregroundStyle(VectoTheme.ink)
                             Text("Не хватает \(gap.deficit.display) \(gap.unit)")
-                                .font(.system(size: 13, weight: .medium).monospacedDigit())
+                                .font(.footnote.weight(.medium).monospacedDigit())
                                 .foregroundStyle(VectoTheme.warning)
                         }
                         Spacer(minLength: 8)
                         if canBuy {
                             Button("Закупить") { buyOne(gap) }
-                                .font(.system(size: 13, weight: .semibold))
+                                .font(.footnote.weight(.semibold))
                                 .foregroundStyle(Color.white)
                                 .padding(.horizontal, 10)
                                 .frame(height: 32)
@@ -163,7 +163,7 @@ struct ShortageBanner: View {
                 if canBuy {
                     Button(action: buyAll) {
                         Text(shortages.count == 1 ? "Закупить нехватку" : "Закупить всю нехватку")
-                            .font(.system(size: 15, weight: .bold))
+                            .font(.subheadline.weight(.bold))
                             .foregroundStyle(Color.white)
                             .frame(maxWidth: .infinity)
                             .frame(height: 44)

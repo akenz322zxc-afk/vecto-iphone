@@ -58,10 +58,32 @@ struct VectoApp: App {
             .environment(\.locale, Locale(identifier: "ru_RU"))
             .preferredColorScheme(.light)
             .persistentSystemOverlays(.visible)
-            .tint(VectoTheme.ink)
+            .tint(VectoTheme.accent)
             .alert("VECTO", isPresented: Binding(get: { store.alert != nil && store.data != nil }, set: { if !$0 { store.alert = nil } })) {
                 Button("Понятно", role: .cancel) {}
             } message: { Text(store.alert ?? "") }
+            .overlay(alignment: .bottom) {
+                if let toast = store.toast, store.data != nil {
+                    Text(toast)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                        .vectoGlass(Capsule(), interactive: false)
+                        .padding(.bottom, 88)
+                        .accessibilityIdentifier("release.toast")
+                        .allowsHitTesting(false)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .animation(.snappy(duration: 0.22), value: store.toast)
+            .task(id: store.toast) {
+                guard store.toast != nil else { return }
+                VectoHaptic.success()
+                try? await Task.sleep(for: .seconds(2))
+                if !Task.isCancelled { store.toast = nil }
+            }
             .sheet(isPresented: Binding(
                 get: { crashes.launchReport != nil && !UITestLaunch.enabled },
                 set: { if !$0 { crashes.dismissLaunchReport() } }
@@ -142,19 +164,19 @@ struct LaunchSplash: View {
 extension Color {
     static let stockOK = VectoTheme.ok
     static let actionInk = Color.white
-    static let copper = VectoTheme.ink
+    static let copper = VectoTheme.accent
 }
 
 extension View {
     @ViewBuilder func vectoAction() -> some View {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
-            self.buttonStyle(.glassProminent).tint(VectoTheme.ink).foregroundStyle(Color.actionInk)
+            self.buttonStyle(.glassProminent).tint(VectoTheme.accent).foregroundStyle(Color.actionInk)
         } else {
-            self.buttonStyle(.borderedProminent).tint(VectoTheme.ink)
+            self.buttonStyle(.borderedProminent).tint(VectoTheme.accent)
         }
         #else
-        self.buttonStyle(.borderedProminent).tint(VectoTheme.ink)
+        self.buttonStyle(.borderedProminent).tint(VectoTheme.accent)
         #endif
     }
 }
@@ -183,12 +205,12 @@ struct SignInView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                             .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.copper.opacity(0.35), lineWidth: 0.8))
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("VECTO").font(.system(size: 28, weight: .bold)).tracking(1.8)
+                            Text("VECTO").font(.title.weight(.bold)).tracking(1.8)
                             Text("Склад, касса и команда").font(.subheadline).foregroundStyle(.secondary)
                         }
                     }.padding(.top, 36)
                     Text(store.locked ? "С возвращением" : "Вход на склад")
-                        .font(.system(size: 34, weight: .semibold))
+                        .font(.largeTitle.weight(.semibold))
                         .tracking(-0.6)
                         .foregroundStyle(VectoTheme.ink)
                     if let message = store.loginError, !message.isEmpty {
@@ -222,7 +244,7 @@ struct SignInView: View {
                                 ChainGlassField(title: "Логин", text: $name, focus: $focus, equals: .name, submit: .next) { focus = .password }
                                     .textContentType(.username)
                                 VStack(alignment: .leading, spacing: 6) {
-                                    Text("Пароль").font(.system(size: 12.5, weight: .medium)).foregroundStyle(.secondary)
+                                    Text("Пароль").font(.caption.weight(.medium)).foregroundStyle(.secondary)
                                     HStack {
                                         Group {
                                             if reveal { TextField("Пароль", text: $password) }
@@ -263,7 +285,7 @@ struct SignInView: View {
                                 Task { await store.unlock() }
                             } label: {
                                 Label("Войти с Face ID", systemImage: "faceid")
-                                    .font(.system(size: 15, weight: .medium))
+                                    .font(.subheadline.weight(.medium))
                                     .frame(maxWidth: .infinity, minHeight: 44)
                             }.buttonStyle(PressableStyle()).foregroundStyle(Color.copper)
                         }
@@ -497,7 +519,7 @@ private struct WarehouseDock: View {
                     create()
                 } label: {
                     Image(systemName: "plus")
-                        .font(.system(size: 17, weight: .semibold))
+                        .font(.headline.weight(.semibold))
                         .foregroundStyle(DockInk.active)
                         .frame(width: 46, height: 48)
                         .contentShape(Rectangle())
@@ -514,7 +536,7 @@ private struct WarehouseDock: View {
                 more()
             } label: {
                 Image(systemName: menuActive ? "square.grid.3x3.fill" : "square.grid.3x3")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.headline.weight(.semibold))
                     .foregroundStyle(DockInk.active)
                     .frame(width: 46, height: 48)
                     .background {
@@ -541,13 +563,13 @@ private struct WarehouseDock: View {
         return Button { if touch == nil { choose(tab) } } label: {
             VStack(spacing: 2) {
                 Image(systemName: active ? tab.filledIcon : tab.icon)
-                    .font(.system(size: 18, weight: .medium))
+                    .font(.title3)
                     .symbolEffect(.bounce, value: reduced ? 0 : (bounceTick[tab.rawValue] ?? 0))
                     .frame(width: 22, height: 20)
                     .overlay(alignment: .topTrailing) {
                         if count > 0 {
                             Text(count > 99 ? "99+" : String(count))
-                                .font(.system(size: 9, weight: .bold).monospacedDigit())
+                                .font(.caption2.weight(.bold).monospacedDigit())
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 4)
                                 .frame(minWidth: 16, minHeight: 16)
@@ -559,7 +581,7 @@ private struct WarehouseDock: View {
                     }
                 if !type.isAccessibilitySize {
                     Text(tab == .production ? "Выпуск" : tab.rawValue)
-                        .font(.system(size: 10, weight: .medium))
+                        .font(.caption2)
                         .lineLimit(1)
                         .minimumScaleFactor(0.55)
                         .frame(maxWidth: .infinity)
@@ -613,6 +635,10 @@ struct MainTabs: View {
     @State private var shipment: ShipmentPlan?
     @State private var overviewGroup = 0
     @State private var stockScope = StockScope.all
+    @State private var lastPrimary = SectionTab.overview
+    @State private var weighingRow: Material?
+    @State private var stockEditTick = 0
+    @State private var deleteTick = 0
 
     private var tabs: [SectionTab] {
         var result: [SectionTab] = [.overview]
@@ -633,6 +659,7 @@ struct MainTabs: View {
         menu = false
         query = ""
         selected = tabs.contains(tab) ? tab : .overview
+        if primary.contains(selected) { lastPrimary = selected }
         if tab == .materials || tab == .products {
             filter = .all
             filterPinned = false
@@ -676,29 +703,32 @@ struct MainTabs: View {
     }
 
     var body: some View {
-        page
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            WarehouseDock(tabs: primary, selected: selected, purchases: data.waiting.count,
-                          jobs: data.pending.count, offersActions: offersActions,
-                          menuActive: menu || !primary.contains(selected),
-                          choose: { open($0) },
-                          create: {
-                              CrashReporter.shared.breadcrumb("sheet.actions")
-                              actions = true
-                          }, more: {
-                              CrashReporter.shared.breadcrumb("menu.open")
-                              menu = true
-                          })
-                .padding(.top, 10)
-                .padding(.bottom, 4)
-                .frame(maxWidth: .infinity)
-                .background(alignment: .bottom) {
-                    MenuPresenter(
-                        presented: $menu,
-                        safeCover: CrashReporter.shared.useSafeMenuPresentation,
-                        onOpenTab: { open($0) }
-                    )
-                }
+        nativeTabs
+        .background(alignment: .bottom) {
+            MenuPresenter(
+                presented: $menu,
+                safeCover: CrashReporter.shared.useSafeMenuPresentation,
+                onOpenTab: { open($0) }
+            )
+            .allowsHitTesting(false)
+        }
+        .sheet(isPresented: $actions, onDismiss: dismissActionSheet) { shortcuts }
+        .sheet(item: $creation) { kind in
+            CreateDocument(kind: kind, startWithList: false, recipeName: produceRecipe?.name)
+                .vectoSheetChrome()
+        }
+        .sheet(isPresented: $bulkPurchase) {
+            CreateDocument(kind: .purchase, startWithList: true)
+                .vectoSheetChrome()
+        }
+        .sheet(isPresented: $bulkSale) {
+            BulkSaleSheet().vectoSheetChrome()
+        }
+        .sheet(isPresented: $bulkProduction) {
+            BulkProductionSheet().vectoSheetChrome()
+        }
+        .sheet(item: $job) { row in
+            ReleaseSheet(task: row).vectoSheetChrome()
         }
         .sheet(isPresented: $profile) {
             NavigationStack {
@@ -711,6 +741,9 @@ struct MainTabs: View {
             StockEditor(row: row, product: selected == .products)
                 .presentationDetents([.large]).vectoSheetChrome()
         }
+        .sheet(item: $weighingRow, onDismiss: { stockEditTick += 1 }) { row in
+            InlineStockEditor(current: row, items: selected == .products ? (data.products ?? [row]) : data.stock, product: selected == .products, data: data)
+        }
         .sheet(isPresented: $notices) {
             NoticeCenter(size: $noticeSize) { section in
                 notices = false
@@ -718,7 +751,9 @@ struct MainTabs: View {
             }.presentationDetents([.height(366), .large], selection: $noticeSize).vectoSheetChrome()
         }
         .task(id: store.chatPulse) { await store.refreshUnread() }
-        .tint(Color.copper)
+        .tint(VectoTheme.accent)
+        .sensoryFeedback(.success, trigger: stockEditTick)
+        .sensoryFeedback(.warning, trigger: deleteTick)
         .onChange(of: tabs) { _, available in
             if !available.contains(selected) { editing = nil; open(.overview) }
             if !available.contains(.purchases) { order = nil }
@@ -727,25 +762,38 @@ struct MainTabs: View {
         }
     }
 
-    private var fullSectionAction: some View {
+    private func showsSectionActions(for section: SectionTab) -> Bool {
+        switch section {
+        case .purchases:
+            return data.access.allows("purchases") && !data.waiting.isEmpty
+        case .production:
+            return data.access.allows("materials") && !data.pending.isEmpty
+        case .sales:
+            return true
+        default:
+            return false
+        }
+    }
+
+    @ViewBuilder private func fullSectionAction(for section: SectionTab) -> some View {
         GlassCluster(spacing: 8) {
             HStack(spacing: 8) {
-                if selected == .purchases, data.access.allows("purchases"), !data.waiting.isEmpty {
+                if section == .purchases, data.access.allows("purchases"), !data.waiting.isEmpty {
                     ActionPill(title: "Принять все", icon: "checkmark", filled: true) {
                         Task { await store.receiveAll(data.waiting) }
                     }
                     .disabled(store.busy || store.stale)
                 }
-                if selected == .production, data.access.allows("materials"), !data.pending.isEmpty {
+                if section == .production, data.access.allows("materials"), !data.pending.isEmpty {
                     ActionPill(title: "Выпустить готовые", icon: "flask") {
                         Task { await releaseReadyJobs() }
                     }
                     .disabled(store.busy || store.stale)
                 }
-                if selected == .sales {
+                if section == .sales {
                     NavigationLink { CustomerOrders(data: data) } label: {
                         Label("Заказы", systemImage: "doc.text")
-                            .font(.system(size: 15, weight: .medium))
+                            .font(.subheadline.weight(.medium))
                             .padding(.horizontal, 15)
                             .frame(height: 40)
                     }
@@ -774,51 +822,97 @@ struct MainTabs: View {
         }
     }
 
-    private var page: some View {
-        NavigationStack {
-            pageRoot
+    private var tabSelection: Binding<SectionTab> {
+        Binding(
+            get: { primary.contains(selected) ? selected : lastPrimary },
+            set: { open($0) }
+        )
+    }
+
+    private var nativeTabs: some View {
+        tabHost
+        .modifier(NativeTabChrome())
+        .vectoDynamicTypeCap()
+    }
+
+    private func badge(for tab: SectionTab) -> Int {
+        switch tab {
+        case .purchases: return data.waiting.count
+        case .production: return data.pending.count
+        default: return 0
         }
     }
 
-    private var pageRoot: some View {
-        pagePresented
-            .navigationTitle("")
-            .navigationBarTitleDisplayMode(.inline)
+    @ViewBuilder private var tabHost: some View {
+        if #available(iOS 18.0, *) {
+            TabView(selection: tabSelection) {
+                if primary.contains(.overview) {
+                    Tab("Обзор", systemImage: SectionTab.overview.icon, value: SectionTab.overview) { tabPage(.overview) }
+                }
+                if primary.contains(.materials) {
+                    Tab("Склад", systemImage: SectionTab.materials.icon, value: SectionTab.materials) { tabPage(.materials) }
+                }
+                if primary.contains(.purchases) {
+                    Tab("Закупки", systemImage: SectionTab.purchases.icon, value: SectionTab.purchases) { tabPage(.purchases) }
+                        .badge(data.waiting.count)
+                }
+                if primary.contains(.production) {
+                    Tab("Выпуск", systemImage: SectionTab.production.icon, value: SectionTab.production) { tabPage(.production) }
+                        .badge(data.pending.count)
+                }
+            }
+        } else {
+            TabView(selection: tabSelection) {
+                ForEach(primary, id: \.self) { tab in
+                    tabPage(tab)
+                        .tabItem { Label(tab == .production ? "Выпуск" : tab.rawValue, systemImage: tab.icon) }
+                        .tag(tab)
+                        .badge(badge(for: tab))
+                }
+            }
+        }
+    }
+
+    private func tabPage(_ tab: SectionTab) -> some View {
+        NavigationStack {
+            pageRoot(for: visibleSection(on: tab))
+        }
+    }
+
+    private func visibleSection(on tab: SectionTab) -> SectionTab {
+        if selected == tab { return tab }
+        if !primary.contains(selected), tab == lastPrimary { return selected }
+        return tab
+    }
+
+    private var page: some View {
+        NavigationStack {
+            pageRoot(for: selected)
+        }
+    }
+
+    private func pageRoot(for section: SectionTab) -> some View {
+        pagePresented(for: section)
+            .navigationTitle(pageTitle(for: section))
+            .navigationBarTitleDisplayMode(.large)
+            .modifier(NativeSubtitle(text: pageSubtitle(for: section)))
             .toolbarBackground(.automatic, for: .navigationBar)
-            .toolbarColorScheme(.light, for: .navigationBar)
             .enableInteractivePop()
             .toolbar { pageToolbar }
             .onAppear { settlePreviewRoute() }
     }
 
-    private var pagePresented: some View {
-        pageDialogs
-            .sheet(isPresented: $actions, onDismiss: dismissActionSheet) { shortcuts }
-            .sheet(item: $creation) { kind in
-                CreateDocument(kind: kind, startWithList: false, recipeName: produceRecipe?.name)
-                    .vectoSheetChrome()
-            }
-            .sheet(isPresented: $bulkPurchase) {
-                CreateDocument(kind: .purchase, startWithList: true)
-                    .vectoSheetChrome()
-            }
-            .sheet(isPresented: $bulkSale) {
-                BulkSaleSheet().vectoSheetChrome()
-            }
-            .sheet(isPresented: $bulkProduction) {
-                BulkProductionSheet().vectoSheetChrome()
-            }
-            .sheet(item: $job) { row in
-                ReleaseSheet(task: row).vectoSheetChrome()
-            }
+    private func pagePresented(for section: SectionTab) -> some View {
+        pageDialogs(for: section)
     }
 
-    private var pageDialogs: some View {
-        pageCanvas
+    private func pageDialogs(for section: SectionTab) -> some View {
+        pageCanvas(for: section)
             .confirmationDialog("Удалить запись?", isPresented: Binding(
                 get: { removing != nil }, set: { if !$0 { removing = nil } }
             ), titleVisibility: .visible, presenting: removing) { item in
                 Button("Удалить", role: .destructive) {
+                    deleteTick += 1
                     Task { await store.removeDocument(kind: item.kind, id: item.recordId, permission: item.permission) }
                 }
                 .accessibilityIdentifier("dialog.delete")
@@ -850,15 +944,56 @@ struct MainTabs: View {
             }
     }
 
-    private var pageCanvas: some View {
-        ZStack {
-            Backdrop()
-            VStack(spacing: 0) {
-                staleBanner
-                pageScroll
-            }
-            .safeAreaPadding(.top, 0)
+    private func pageCanvas(for section: SectionTab) -> some View {
+        VStack(spacing: 0) {
+            staleBanner
+            pageScroll(for: section)
         }
+        .background(Backdrop())
+        .modifier(RegisterPinnedBar(enabled: showsPinnedFilters(for: section)) {
+            pinnedRegisterChrome(for: section)
+        })
+    }
+
+    private func showsPinnedFilters(for section: SectionTab) -> Bool {
+        switch section {
+        case .materials, .products, .purchases, .production, .sales: return true
+        default: return false
+        }
+    }
+
+    @ViewBuilder private func pinnedRegisterChrome(for section: SectionTab) -> some View {
+        if section == .materials || section == .products {
+            VStack(alignment: .leading, spacing: 8) {
+                stockFilters
+                if showingTable {
+                    stockColumnHeader(product: section == .products)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+        } else if section == .purchases || section == .production || section == .sales {
+            SegmentedTrack(options: filterOptions, value: Binding(
+                get: { filter },
+                set: { filter = $0; filterPinned = true }
+            ))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+        }
+    }
+
+    private func stockColumnHeader(product: Bool) -> some View {
+        let currency = Decimal.displayCurrency(data.currency)
+        return HStack {
+            Text(product ? "ПРОДУКЦИЯ" : "МАТЕРИАЛ")
+            Spacer()
+            Text("ОСТАТОК").frame(width: VectoTableMetrics.stockQty, alignment: .trailing)
+            Text(currency.isEmpty ? "СУММА" : "СУММА, \(currency)")
+                .frame(width: VectoTableMetrics.stockSum, alignment: .trailing)
+        }
+        .font(.caption.weight(.semibold))
+        .foregroundStyle(.secondary)
+        .accessibilityIdentifier("warehouse.columns")
     }
 
     @ViewBuilder private var staleBanner: some View {
@@ -870,62 +1005,61 @@ struct MainTabs: View {
         }
     }
 
-    private var pageScroll: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 14) {
-                    Color.clear.frame(height: 0).id("pageTop")
-                    pageScrollBody
+    @ViewBuilder private func pageScroll(for section: SectionTab) -> some View {
+        Group {
+            if section == .recipes || section == .partners {
+                register(for: section)
+            } else {
+                List {
+                    pageScrollBody(for: section)
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 12)
-                .padding(.bottom, VectoTheme.dockClearance)
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: selected)
+                .vectoInsetList()
+                .vectoKeyboardChrome()
             }
-            .vectoKeyboardChrome()
-            .refreshable { await store.refresh() }
-            .onAppear { refreshSmartFilter() }
-            .onChange(of: selected) { _, _ in
-                refreshSmartFilter()
-                proxy.scrollTo("pageTop", anchor: .top)
-            }
-            .onChange(of: data.waiting.count) { _, _ in refreshSmartFilter() }
-            .onChange(of: data.pending.count) { _, _ in refreshSmartFilter() }
-            .onChange(of: data.attention.shipments) { _, _ in refreshSmartFilter() }
         }
+        .refreshable { await store.refresh() }
+        .onAppear { refreshSmartFilter() }
+        .onChange(of: selected) { _, _ in
+            refreshSmartFilter()
+        }
+        .onChange(of: data.waiting.count) { _, _ in refreshSmartFilter() }
+        .onChange(of: data.pending.count) { _, _ in refreshSmartFilter() }
+        .onChange(of: data.attention.shipments) { _, _ in refreshSmartFilter() }
     }
 
-    @ViewBuilder private var pageScrollBody: some View {
-        if selected == .overview {
+    @ViewBuilder private func pageScrollBody(for section: SectionTab) -> some View {
+        if section == .overview {
             overview
         } else {
-            if selected != .recipes && selected != .partners {
-                sectionPageHeader
+            if section != .recipes && section != .partners {
+                Section {
+                    sectionPageHeader
+                        .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 2, trailing: 12))
+                        .listRowSeparator(.hidden)
+                    registerControls
+                        .listRowInsets(EdgeInsets(top: 2, leading: 12, bottom: 8, trailing: 12))
+                        .listRowSeparator(.hidden)
+                    if showsSectionActions(for: section) {
+                        fullSectionAction(for: section)
+                            .listRowSeparator(.hidden)
+                    }
+                }
             }
-            if selected != .recipes && selected != .partners { registerControls }
-            fullSectionAction
-            register
+            register(for: section)
         }
     }
 
     @ViewBuilder private var sectionPageHeader: some View {
-        if let secondaryTitle = bulkActionTitle, let secondaryAction = bulkAction {
-            PageHeader(
-                title: pageTitle,
-                subtitle: pageSubtitle,
-                secondaryTitle: secondaryTitle,
-                secondaryAction: secondaryAction,
-                actionTitle: pageActionTitle,
-                action: pageAction
-            )
-        } else {
-            PageHeader(
-                title: pageTitle,
-                subtitle: pageSubtitle,
-                actionTitle: pageActionTitle,
-                action: pageAction
-            )
+        HStack(spacing: 8) {
+            Spacer(minLength: 0)
+            if let secondaryTitle = bulkActionTitle, let secondaryAction = bulkAction {
+                ActionPill(title: secondaryTitle, icon: "square.stack.3d.up", filled: false, action: secondaryAction)
+            }
+            if let actionTitle = pageActionTitle, let action = pageAction {
+                ActionPill(title: actionTitle, icon: "plus", filled: true, action: action)
+            }
         }
+        .frame(minHeight: 36)
     }
 
     @ToolbarContentBuilder private var pageToolbar: some ToolbarContent {
@@ -935,8 +1069,65 @@ struct MainTabs: View {
             }.accessibilityLabel("Обзор склада")
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
-            pageToolbarTrailing
+            if offersActions {
+                Button {
+                    CrashReporter.shared.breadcrumb("sheet.actions")
+                    actions = true
+                } label: {
+                    Image(systemName: "plus")
+                }
+                .accessibilityLabel("Быстрые действия")
+                .accessibilityIdentifier("dock.create")
+            }
+            Button {
+                CrashReporter.shared.breadcrumb("menu.open")
+                menu = true
+            } label: {
+                Image(systemName: menu ? "square.grid.3x3.fill" : "square.grid.3x3")
+            }
+            .accessibilityLabel("Меню")
+            .accessibilityIdentifier("dock.menu")
         }
+        toolbarGroupSpacer
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            if store.busy {
+                ProgressView()
+                    .accessibilityLabel("Сохраняем")
+            }
+            Button {
+                CrashReporter.shared.breadcrumb("sheet.notices")
+                noticeSize = .height(366)
+                notices = true
+            } label: {
+                Image(systemName: "bell")
+                    .overlay(alignment: .topTrailing) {
+                        if !store.stale && (data.attention.total > 0 || (store.unread ?? 0) > 0) {
+                            Circle().fill(Color.red).frame(width: 8, height: 8).offset(x: 2, y: -2)
+                        }
+                    }
+            }
+            .accessibilityLabel("Уведомления")
+            Button("Мой профиль", systemImage: "person.crop.circle") {
+                CrashReporter.shared.breadcrumb("sheet.profile")
+                profile = true
+            }
+        }
+    }
+
+    @ToolbarContentBuilder private var toolbarGroupSpacer: some ToolbarContent {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            ToolbarSpacer(.fixed, placement: .topBarTrailing)
+        } else {
+            ToolbarItem(placement: .topBarTrailing) {
+                Color.clear.frame(width: 0, height: 0).accessibilityHidden(true)
+            }
+        }
+        #else
+        ToolbarItem(placement: .topBarTrailing) {
+            Color.clear.frame(width: 0, height: 0).accessibilityHidden(true)
+        }
+        #endif
     }
 
     private var pageToolbarTrailing: some View {
@@ -1111,14 +1302,10 @@ struct MainTabs: View {
     }
 
     private var overviewHeader: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Обзор склада")
-                .font(.system(size: 34, weight: .semibold))
-                .tracking(-0.6)
-                .foregroundStyle(VectoTheme.ink)
+        VStack(alignment: .leading, spacing: 6) {
             Text("Текущая стоимость, остатки и дела склада")
                 .font(.subheadline)
-                .foregroundStyle(VectoTheme.mute)
+                .foregroundStyle(.secondary)
             HStack(spacing: 8) {
                 companyStatusPill
                 Spacer(minLength: 8)
@@ -1192,21 +1379,21 @@ struct MainTabs: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
                     Text(title)
-                        .font(.system(size: 13.5, weight: .semibold))
+                        .font(.footnote.weight(.semibold))
                         .lineLimit(1)
                         .minimumScaleFactor(0.9)
                     Spacer()
-                    Image(systemName: "arrow.up.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+                    Image(systemName: "arrow.up.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                         .frame(width: 32, height: 32)
                         .overlay(Circle().strokeBorder(.primary.opacity(0.2)))
                 }
-                Text(value).font(.system(size: hero ? 28 : 22, weight: .semibold).monospacedDigit()).foregroundStyle(warn ? VectoTheme.warning : Color.primary)
+                Text(value).font(hero ? .title.weight(.semibold).monospacedDigit() : .title2.weight(.semibold).monospacedDigit()).foregroundStyle(warn ? VectoTheme.warning : VectoTheme.accent)
                     .minimumScaleFactor(0.7).lineLimit(1)
                 Spacer(minLength: 4)
-                Text(note).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(2)
-                    .frame(maxWidth: .infinity, minHeight: 34, alignment: .topLeading)
+                Text(note).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
             }
-            .frame(maxWidth: .infinity, minHeight: hero ? 118 : 132, maxHeight: .infinity, alignment: .topLeading)
+            .frame(maxWidth: .infinity, minHeight: hero ? 88 : 96, maxHeight: .infinity, alignment: .topLeading)
             .glassCard()
         }.buttonStyle(PressableStyle())
     }
@@ -1313,7 +1500,7 @@ struct MainTabs: View {
 
     private func statusPill(_ title: String, open: Bool) -> some View {
         Text(title)
-            .font(.system(size: 12, weight: .semibold))
+            .font(.caption.weight(.semibold))
             .foregroundStyle(open ? Color(red: 0.545, green: 0.271, blue: 0.012) : Color(red: 0.106, green: 0.478, blue: 0.239))
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
@@ -1368,9 +1555,9 @@ struct MainTabs: View {
         Button { open(tab, .open) } label: {
             HStack(spacing: 12) {
                 SectionGlyph(symbol: tab.icon, hue: hue)
-                Text(label).font(.system(size: 16, weight: .medium))
+                Text(label).font(.headline)
                 Spacer(minLength: 0)
-                Text(count.map { String($0) } ?? "—").font(.system(size: 16, weight: .semibold).monospacedDigit())
+                Text(count.map { String($0) } ?? "—").font(.headline.weight(.semibold).monospacedDigit())
                 Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
             }.padding(.horizontal, 16).padding(.vertical, 12).frame(minHeight: 60).contentShape(Rectangle())
         }.buttonStyle(PressableStyle())
@@ -1468,8 +1655,8 @@ struct MainTabs: View {
     }
 
 
-    private var pageTitle: String {
-        switch selected {
+    private func pageTitle(for section: SectionTab) -> String {
+        switch section {
         case .overview: return "Обзор склада"
         case .materials: return "Склад"
         case .purchases: return "Закупки"
@@ -1481,8 +1668,8 @@ struct MainTabs: View {
         }
     }
 
-    private var pageSubtitle: String {
-        switch selected {
+    private func pageSubtitle(for section: SectionTab) -> String {
+        switch section {
         case .overview: return "Текущая стоимость, остатки и дела склада"
         case .materials: return "Материалы, остатки и стоимость запасов"
         case .purchases: return "Заказы поставщикам, поставки в пути и приёмка"
@@ -1503,15 +1690,15 @@ struct MainTabs: View {
         }
     }
 
-    @ViewBuilder private var otherPages: some View {
-        if selected == .recipes {
+    @ViewBuilder private func otherPages(for section: SectionTab) -> some View {
+        if section == .recipes {
             RecipesBoard(data: data) { recipe in
                 produceRecipe = recipe
                 creation = .production
             }
-        } else if selected == .partners {
+        } else if section == .partners {
             PartnersBoard(data: data)
-        } else if selected == .sales {
+        } else if section == .sales {
             salesRegister
         }
     }
@@ -1549,19 +1736,13 @@ struct MainTabs: View {
 
     private var registerControls: some View {
         GlassCluster(spacing: 8) {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
                     SearchCapsule(prompt: searchPrompt, text: $query)
                     ViewModeToggle(mode: $viewMode)
                 }
                 if inventory {
                     warehouseSummary
-                    stockFilters
-                } else if selected != .partners && selected != .recipes {
-                    SegmentedTrack(options: filterOptions, value: Binding(
-                        get: { filter },
-                        set: { filter = $0; filterPinned = true }
-                    ))
                 }
             }
         }
@@ -1698,46 +1879,42 @@ struct MainTabs: View {
 
     private var showingTable: Bool { (VectoViewMode(rawValue: viewMode) ?? .cards) == .table }
 
-    @ViewBuilder private var register: some View {
-        if selected == .sales {
+    @ViewBuilder private func register(for section: SectionTab) -> some View {
+        if section == .sales {
             NavigationLink { CustomerOrders(data: data) } label: {
                 HStack {
                     Label("Заказы покупателей", systemImage: "doc.text")
                     Spacer()
                     Image(systemName: "chevron.right").font(.caption)
-                }.font(.subheadline.bold()).panel()
+                }.font(.subheadline.bold())
             }
         }
-        switch selected {
+        switch section {
         case .products, .materials:
-            if let rows = selected == .products ? data.products : Optional(data.stock) {
-                let threshold = selected == .materials ? data.minimum : nil
+            if let rows = section == .products ? data.products : Optional(data.stock) {
+                let threshold = section == .materials ? data.minimum : nil
                 let items = rows.filter { matches($0.name) && stockVisible($0, threshold) }
                 resultCount(items.count)
                 if !items.isEmpty {
                     Group {
                         if showingTable {
-                            StockTable(items: items, data: data, product: selected == .products,
+                            StockTable(items: items, data: data, product: section == .products,
                                        canEdit: { row in !store.stale && !store.busy && row.revision?.isEmpty == false },
                                        open: { editing = $0 },
                                        remove: store.uiTesting ? { row in
                                            removing = RemovableDocument(
-                                            kind: selected == .products ? "product" : "material",
+                                            kind: section == .products ? "product" : "material",
                                             recordId: row.id,
                                             title: row.name,
-                                            permission: selected == .products ? "products" : "materials"
+                                            permission: section == .products ? "products" : "materials"
                                            )
                                        } : nil)
                         } else {
-                            LazyVStack(spacing: VectoListMetrics.cardGap) {
-                                ForEach(items) { row in
-                                    materialCard(row, threshold)
-                                }
+                            ForEach(items) { row in
+                                materialCard(row, threshold, product: section == .products)
                             }
                         }
                     }
-                    .id(showingTable)
-                    .transition(.opacity)
                 }
             } else {
                 Text("Не удалось загрузить продукцию. Потяните вниз для обновления.").panel()
@@ -1798,7 +1975,7 @@ struct MainTabs: View {
                     }
                 }
             }
-        case .recipes, .sales, .partners: otherPages
+        case .recipes, .sales, .partners: otherPages(for: section)
         case .overview: EmptyView()
         }
     }
@@ -1814,7 +1991,11 @@ struct MainTabs: View {
                 Spacer()
                 if store.stale { Image(systemName: "wifi.slash") }
                 else { Text(WarehouseDate.clock(data.refreshed)).foregroundStyle(.secondary) }
-            }.font(.caption)
+            }
+            .font(.caption)
+            .listRowInsets(EdgeInsets(top: 2, leading: 20, bottom: 2, trailing: 20))
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
         }
     }
 
@@ -1824,19 +2005,49 @@ struct MainTabs: View {
         })
     }
 
-    private func materialCard(_ row: Material, _ threshold: Decimal?) -> some View {
-        StockRegisterCard(row: row, data: data, product: selected == .products,
-            canEdit: !store.stale && !store.busy && row.revision?.isEmpty == false,
-            details: { editing = row },
-            remove: store.uiTesting ? {
-                removing = RemovableDocument(
-                    kind: selected == .products ? "product" : "material",
-                    recordId: row.id,
-                    title: row.name,
-                    permission: selected == .products ? "products" : "materials"
-                )
-            } : nil)
-
+    private func materialCard(_ row: Material, _ threshold: Decimal?, product: Bool) -> some View {
+        let low = row.needsStock(product ? nil : threshold)
+        let price = product ? row.price : (row.basePrice ?? row.price)
+        let sum = price.map { row.quantity * $0 }
+        return Button {
+            editing = row
+        } label: {
+            VectoNativeRow(
+                title: row.name,
+                subtitle: price.map { $0.unitPrice(data.currency, unit: row.unit) } ?? "Без цены",
+                status: row.quantity <= 0 ? VectoTheme.danger : (low ? VectoTheme.warning : VectoTheme.ok),
+                chevron: true
+            ) {
+                HStack(spacing: 10) {
+                    WeightPill(quantity: row.quantity, unit: row.unit, editable: !store.stale && !store.busy && row.revision?.isEmpty == false, compact: true) {
+                        weighingRow = row
+                    }
+                    VectoTrailingValue(text: (sum == nil || sum == 0) ? "—" : (sum?.moneyDisplay(currency: data.currency) ?? "—"))
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("list.row.\(row.id)")
+        .vectoSwipe(
+            leading: (!store.stale && !store.busy && row.revision?.isEmpty == false) ? [CardSwipeAction("Остаток", icon: "pencil", run: { weighingRow = row })] : [],
+            trailing: {
+                var actions: [CardSwipeAction] = []
+                if !store.stale && !store.busy && row.revision?.isEmpty == false {
+                    actions.append(CardSwipeAction("Правка", icon: "slider.horizontal.3", run: { editing = row }))
+                }
+                if store.uiTesting {
+                    actions.append(CardSwipeAction("Удалить", icon: "trash", destructive: true, run: {
+                        removing = RemovableDocument(
+                            kind: product ? "product" : "material",
+                            recordId: row.id,
+                            title: row.name,
+                            permission: product ? "products" : "materials"
+                        )
+                    }))
+                }
+                return actions
+            }()
+        )
     }
 
     private func purchaseQuantity(_ row: Purchase) -> some View {
@@ -1857,10 +2068,8 @@ struct MainTabs: View {
     }
 
     private func groupedCards<Item: Identifiable, Card: View>(_ items: [Item], @ViewBuilder card: @escaping (Item) -> Card) -> some View {
-        LazyVStack(spacing: VectoListMetrics.cardGap) {
-            ForEach(items) { item in
-                card(item)
-            }
+        ForEach(items) { item in
+            card(item)
         }
     }
 
@@ -1869,37 +2078,23 @@ struct MainTabs: View {
     }
 
     private func purchaseCard(_ row: Purchase, embedded: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 12) {
-                SectionGlyph(symbol: row.received ? "checkmark" : "truck.box", hue: row.received ? .stockOK : .copper)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(row.materialName).font(.system(size: 16, weight: .semibold))
-                    Text(data.supplier(row)).font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
+        Button {
+            if row.canReceive && !store.busy && !store.stale { order = row }
+        } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                VectoNativeRow(
+                    title: row.materialName,
+                    subtitle: "\(data.supplier(row)) · \(row.quantity.display) \(row.unit ?? "")",
+                    chevron: row.canReceive
+                ) {
+                    VectoTrailingValue(text: row.amount?.moneyDisplay(currency: data.currency) ?? "—")
                 }
-                Spacer(minLength: 0)
-                if row.canReceive {
-                    ActionPill(title: "Принять", filled: true) { order = row }
-                        .disabled(store.busy || store.stale)
-                }
+                VectoStatusCapsule(text: row.received ? "Принято" : "В пути", tone: row.received ? VectoTheme.ok : VectoTheme.warning)
             }
-            Divider()
-            ViewThatFits(in: .horizontal) {
-                HStack {
-                    purchaseQuantity(row).fixedSize()
-                    Spacer()
-                    if row.price != nil { Text(money(row.amount)).bold().fixedSize() }
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    purchaseQuantity(row)
-                    if row.price != nil { Text(money(row.amount)).bold() }
-                }
-            }.font(.system(size: 15, weight: .semibold).monospacedDigit())
-            Text(row.received ? "Принято · \(row.receivedDate.map(WarehouseDate.label) ?? "дата не указана")" :
-                    "В пути · \(WarehouseDate.label(row.date))")
-                .font(.system(size: 13, weight: .medium)).foregroundStyle(row.received ? Color.stockOK : VectoTheme.warning)
         }
-        .vectoItemCard()
-        .cardSwipe(rowID: "purchase-\(row.id)", trailing: purchaseSwipe(row))
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("list.row.purchase-\(row.id)")
+        .vectoSwipe(trailing: purchaseSwipe(row))
     }
 
     private func purchaseSwipe(_ row: Purchase) -> [CardSwipeAction] {
@@ -1944,31 +2139,25 @@ struct MainTabs: View {
     }
 
     private func saleCard(_ row: Sale, embedded: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 12) {
-                SectionGlyph(symbol: "arrow.up.right", hue: row.shipped ? .stockOK : .copper)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(row.productName).font(.system(size: 16, weight: .semibold))
-                    Text(customer(row)).font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
-                }
+        Button {
+            if !row.shipped, let products = data.products, let plan = try? ShipmentPlan(sale: row, products: products) {
+                shipment = plan
             }
-            Divider()
-            LabeledContent("\(row.quantity.display) \(row.unit ?? "")", value: money(row.price.map { $0 * row.quantity }))
-                .font(.system(size: 15, weight: .semibold).monospacedDigit())
-            Text(row.shipped ? "Отгружено · \(row.shippedDate.map(WarehouseDate.label) ?? "дата не указана")" :
-                    "К отгрузке · \(WarehouseDate.label(row.date))")
-                .font(.system(size: 13, weight: .medium)).foregroundStyle(row.shipped ? Color.stockOK : VectoTheme.warning)
-            if !row.shipped, let products = data.products {
-                if let plan = try? ShipmentPlan(sale: row, products: products) {
-                    ActionPill(title: "Отгрузить", icon: "truck.box", filled: true) { shipment = plan }
-                        .disabled(store.busy)
-                } else {
-                    Text("Проверьте остаток продукции, единицу и цену.").font(.footnote)
+        } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                VectoNativeRow(
+                    title: row.productName,
+                    subtitle: "\(customer(row)) · \(row.quantity.display) \(row.unit ?? "")",
+                    chevron: !row.shipped
+                ) {
+                    VectoTrailingValue(text: row.price.map { ($0 * row.quantity).moneyDisplay(currency: data.currency) } ?? "—")
                 }
+                VectoStatusCapsule(text: row.shipped ? "Отгружено" : "К отгрузке", tone: row.shipped ? VectoTheme.ok : VectoTheme.warning)
             }
         }
-        .vectoItemCard()
-        .cardSwipe(rowID: "sale-\(row.id)", trailing: saleSwipe(row))
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("list.row.sale-\(row.id)")
+        .vectoSwipe(trailing: saleSwipe(row))
     }
 
     private func saleSwipe(_ row: Sale) -> [CardSwipeAction] {
@@ -1987,50 +2176,14 @@ struct MainTabs: View {
     }
 
     private func purchaseTable(_ orders: [Purchase], embedded: Bool = false) -> some View {
-        VectoTable(
-            columns: [
-                VectoTableColumn(id: "name", title: "Материал", flexible: true),
-                VectoTableColumn(id: "qty", title: "Кол-во", alignment: .trailing, width: VectoTableMetrics.qty),
-                VectoTableColumn(id: "sum", title: data.currency.isEmpty ? "Сумма" : "Сумма, \(data.currency)", alignment: .trailing, width: VectoTableMetrics.sum)
-            ],
-            items: orders,
-            chrome: !embedded,
-            onSelect: { row in if row.canReceive && !store.busy && !store.stale { order = row } },
-            trailingSwipe: { row in purchaseSwipe(row) }
-        ) { row, _ in
-            HStack(spacing: 10) {
-                TableNameCell(title: row.materialName,
-                              subtitle: data.supplier(row),
-                              tone: row.received ? VectoTheme.ok : VectoTheme.warning)
-                TableValueCell(text: "\(row.quantity.display) \(row.unit ?? "")", width: VectoTableMetrics.qty)
-                TableValueCell(text: row.amount?.moneyDisplay(currency: data.currency) ?? "—", width: VectoTableMetrics.sum)
-            }
+        ForEach(orders) { row in
+            purchaseCard(row, embedded: embedded)
         }
     }
 
     private func saleTable(_ items: [Sale], embedded: Bool = false) -> some View {
-        VectoTable(
-            columns: [
-                VectoTableColumn(id: "name", title: "Товар", flexible: true),
-                VectoTableColumn(id: "qty", title: "Кол-во", alignment: .trailing, width: VectoTableMetrics.qty),
-                VectoTableColumn(id: "sum", title: data.currency.isEmpty ? "Сумма" : "Сумма, \(data.currency)", alignment: .trailing, width: VectoTableMetrics.sum)
-            ],
-            items: items,
-            chrome: !embedded,
-            onSelect: { row in
-                if !row.shipped, let products = data.products, let plan = try? ShipmentPlan(sale: row, products: products) {
-                    shipment = plan
-                }
-            },
-            trailingSwipe: { saleSwipe($0) }
-        ) { row, _ in
-            HStack(spacing: 10) {
-                TableNameCell(title: row.productName,
-                              subtitle: customer(row),
-                              tone: row.shipped ? VectoTheme.ok : VectoTheme.warning)
-                TableValueCell(text: "\(row.quantity.display) \(row.unit ?? "")", width: VectoTableMetrics.qty)
-                TableValueCell(text: row.price.map { ($0 * row.quantity).moneyDisplay(currency: data.currency) } ?? "—", width: VectoTableMetrics.sum)
-            }
+        ForEach(items) { row in
+            saleCard(row, embedded: embedded)
         }
     }
 }
@@ -2171,7 +2324,7 @@ private struct CreateDocument: View {
                                 Text("За единицу").tag(false)
                                 Text("Общая сумма").tag(true)
                             }.pickerStyle(.segmented)
-                            AmountField(title: totalMode ? "Общая сумма, \(data.currency)" : "Цена за \(unit), \(data.currency)", value: $price)
+                            AmountField(title: totalMode ? "Общая сумма, \(Decimal.displayCurrency(data.currency))" : "Цена за \(unit), \(Decimal.displayCurrency(data.currency))", value: $price)
                             if let quote {
                                 Button { applyQuote() } label: {
                                     LabeledContent(quote.source, value: quote.price.unitPrice(data.currency, unit: unit))
@@ -2510,8 +2663,8 @@ struct StaffView: View {
                         HStack(spacing: 12) {
                             AvatarMark(name: person.displayName, size: 42)
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(person.displayName).font(.system(size: 16, weight: .semibold))
-                                Text(person.username).font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
+                                Text(person.displayName).font(.headline.weight(.semibold))
+                                Text(person.username).font(.footnote.weight(.medium)).foregroundStyle(.secondary)
                             }
                             Spacer()
                             StatusBadge(text: person.disabled == true ? "Закрыт" : "Активен",
@@ -2658,20 +2811,19 @@ struct TillHistory: View {
     @State private var attempt = UUID()
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 14) {
-                PageHeader(title: "История кассы", subtitle: "Чеки выбранного дня")
+        List {
+            Section {
                 DatePicker("Дата чека", selection: $date, displayedComponents: .date)
                     .environment(\.timeZone, TimeZone(identifier: "Asia/Tashkent") ?? .current)
                     .environment(\.locale, Locale(identifier: "ru_RU"))
-                    .padding(.horizontal, 4)
-                if loading { LoadingGlass(text: "Загружаем чеки") }
-                else if failed {
-                    ActionPill(title: "Повторить") { attempt = UUID() }
-                } else if entries.isEmpty {
-                    EmptyGlass(icon: "receipt", title: "Чеков нет", text: "За этот день касса не проводила чеки.")
-                } else {
-                    DateGroupedBoard(
+            }
+            if loading { LoadingGlass(text: "Загружаем чеки") }
+            else if failed {
+                ActionPill(title: "Повторить") { attempt = UUID() }
+            } else if entries.isEmpty {
+                EmptyGlass(icon: "receipt", title: "Чеков нет", text: "За этот день касса не проводила чеки.")
+            } else {
+                DateGroupedBoard(
                         items: entries,
                         date: { $0.date ?? "" },
                         pending: { $0.status != "paid" },
@@ -2680,23 +2832,15 @@ struct TillHistory: View {
                             return sum.money(currency)
                         }
                     ) { rows in
-                        LazyVStack(spacing: 0) {
-                            ForEach(Array(rows.enumerated()), id: \.element.id) { index, entry in
-                                receiptRow(entry)
-                                if index < rows.count - 1 {
-                                    Rectangle().fill(VectoTheme.line).frame(height: 0.5).padding(.leading, 14)
-                                }
-                            }
+                        ForEach(rows) { entry in
+                            receiptRow(entry)
                         }
                     }
-                }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
         }
-        .navigationTitle("")
-        .navigationBarTitleDisplayMode(.inline)
-        .background(Backdrop())
+        .vectoInsetList()
+        .navigationTitle("История кассы")
+        .navigationBarTitleDisplayMode(.large)
             .refreshable { attempt = UUID() }
             .enableInteractivePop()
             .task(id: WarehouseDate.key(date) + attempt.uuidString + String(store.pulse)) {
@@ -2735,15 +2879,15 @@ struct TillHistory: View {
             HStack(alignment: .center, spacing: 10) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text((entry.isReturn ? "Возврат" : "Чек") + " №" + (entry.number ?? "—"))
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.headline.weight(.semibold))
                         .foregroundStyle(VectoTheme.ink)
                     Text(entry.date.map(WarehouseDate.label) ?? "Без даты")
-                        .font(.system(size: 13, weight: .medium))
+                        .font(.footnote.weight(.medium))
                         .foregroundStyle(VectoTheme.mute)
                 }
                 Spacer(minLength: 8)
                 Text(entry.total.money(currency))
-                    .font(.system(size: 15, weight: .semibold).monospacedDigit())
+                    .font(.subheadline.weight(.semibold).monospacedDigit())
                     .foregroundStyle(VectoTheme.ink)
             }
             .padding(.horizontal, 14)
@@ -2861,7 +3005,7 @@ struct TillView: View {
                             Button(shift == nil ? "Открыть смену" : "Закрыть смену", role: .destructive) {
                                 Task { await changeShift() }
                             }
-                        } message: { Text("\(cash) \(currency)") }
+                        } message: { Text("\(cash) \(Decimal.displayCurrency(currency))") }
                     }
                 }
             } else if status.isEmpty { ProgressView() }
@@ -2947,7 +3091,7 @@ struct TillView: View {
         }
         if !lines.isEmpty {
             Section("Оплата") {
-                AmountField(title: "Скидка, \(currency)", value: $discount)
+                AmountField(title: "Скидка, \(Decimal.displayCurrency(currency))", value: $discount)
                 Picker("Способ", selection: $method) {
                     Text("Наличные").tag("cash")
                     Text("Карта").tag("card")
@@ -2955,7 +3099,7 @@ struct TillView: View {
                     Text("Наличные и карта").tag("split")
                 }
                 if method == "split" {
-                    AmountField(title: "Наличные, \(currency)", value: $cashPart)
+                    AmountField(title: "Наличные, \(Decimal.displayCurrency(currency))", value: $cashPart)
                     if let card = receipt?.payments.last {
                         LabeledContent("Карта", value: "\(card.amount.money(currency))").monospacedDigit()
                     }

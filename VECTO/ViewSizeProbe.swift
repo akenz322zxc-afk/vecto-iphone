@@ -55,7 +55,7 @@ private func legacyGiantMenuBody(data: Workspace.Snapshot) -> some View {
             VStack(alignment: .leading, spacing: 16) {
                 HStack {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(data.settings?.companyName ?? "VECTO").font(.system(size: 22, weight: .semibold))
+                        Text(data.settings?.companyName ?? "VECTO").font(.title2.weight(.semibold))
                         HStack {
                             Text(roleName(data.access.role))
                             Text("На связи")

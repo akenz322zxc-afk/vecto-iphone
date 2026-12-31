@@ -5,6 +5,7 @@ struct MenuPresenter: View {
     @Binding var presented: Bool
     var safeCover: Bool
     var onOpenTab: (SectionTab) -> Void
+    @State private var detent: PresentationDetent = .large
 
     var body: some View {
         Color.clear
@@ -13,10 +14,9 @@ struct MenuPresenter: View {
             .accessibilityHidden(true)
             .sheet(isPresented: sheetPresented) {
                 MenuSheet(presented: $presented, onOpenTab: onOpenTab)
-                    .presentationDetents([.large])
-                    .presentationDragIndicator(.visible)
-                    .presentationBackground(.ultraThinMaterial)
-                    .presentationCornerRadius(28)
+                    .presentationDetents([.medium, .large], selection: $detent)
+                    .vectoSheetChrome()
+                    .onAppear { detent = .large }
             }
             .fullScreenCover(isPresented: coverPresented) {
                 MenuSheet(presented: $presented, onOpenTab: onOpenTab)
@@ -85,22 +85,16 @@ private struct MenuScrollBody: View {
     @EnvironmentObject private var store: Workspace
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                MenuHeader()
-                MenuQuickActions(onOpenTab: openTab)
-                MenuOperationsSection(onOpenTab: openTab)
-                MenuCatalogSection(onOpenTab: openTab)
-                MenuTeamSection(onOpenTab: openTab)
-                MenuManageSection()
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 8)
-            .padding(.bottom, 28)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        List {
+            Section { MenuHeader() }
+            Section { MenuQuickActions(onOpenTab: openTab) }
+            MenuOperationsSection(onOpenTab: openTab)
+            MenuCatalogSection(onOpenTab: openTab)
+            MenuTeamSection(onOpenTab: openTab)
+            MenuManageSection()
         }
+        .vectoInsetList()
         .scrollDismissesKeyboard(.interactively)
-        .background(Backdrop())
     }
 
     private func openTab(_ tab: SectionTab) {
@@ -117,13 +111,13 @@ struct MenuHeader: View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(companyName(data))
-                    .font(.system(size: 22, weight: .semibold))
+                    .font(.title2.weight(.semibold))
                     .tracking(-0.4)
                     .foregroundStyle(VectoTheme.ink)
                     .lineLimit(2)
                 HStack(spacing: 8) {
                     Text(roleName(data?.access.role))
-                        .font(.system(size: 13, weight: .medium))
+                        .font(.footnote.weight(.medium))
                         .padding(.horizontal, 10)
                         .frame(height: 26)
                         .background(VectoTheme.stone, in: Capsule())
@@ -132,7 +126,7 @@ struct MenuHeader: View {
                             .fill(store.stale ? VectoTheme.warning : VectoTheme.ok)
                             .frame(width: 7, height: 7)
                         Text(store.stale ? "Нет связи" : "На связи")
-                            .font(.system(size: 13, weight: .medium))
+                            .font(.footnote.weight(.medium))
                             .foregroundStyle(VectoTheme.mute)
                     }
                 }
@@ -154,20 +148,62 @@ struct MenuQuickActions: View {
     var body: some View {
         let data = store.data
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
-            if canTill(data) {
-                MenuQuickLink(title: "Касса", icon: "creditcard") { AnyView(TillView(currency: data?.currency ?? "")) }
+            if data?.access.allows("purchases") == true {
+                MenuActionTile(title: "Новая закупка", value: data.map { "\($0.waiting.count) в пути" } ?? "Закупка", icon: "truck.box", tint: VectoTheme.warning) {
+                    onOpenTab(.purchases)
+                }
             }
             if data?.access.allows("sales") == true {
-                MenuQuickLink(title: "Заказы", icon: "doc.text") { AnyView(CustomerOrders(data: data ?? fallbackSnapshot)) }
+                MenuActionTile(title: "Новая продажа", value: "Продажа", icon: "cart", tint: VectoTheme.info) {
+                    onOpenTab(.sales)
+                }
             }
-            if data?.access.allows("materials") == true {
-                MenuQuickJump(title: "Склад", icon: "building.2") { onOpenTab(.materials) }
+            if data?.access.allows("production") == true {
+                MenuActionTile(title: "Выпуск", value: data.map { "\($0.pending.count) в работе" } ?? "Выпуск", icon: "flask", tint: Color(red: 0.55, green: 0.36, blue: 0.18)) {
+                    onOpenTab(.production)
+                }
             }
-            if data?.access.hiddenSections?.contains("tasks") != true {
-                MenuQuickLink(title: "Задачи", icon: "checklist") { AnyView(TasksView()) }
+            if data?.access.allows("purchases") == true {
+                MenuActionTile(title: "Приёмка", value: data.map { "\($0.waiting.count) ждут" } ?? "Приёмка", icon: "checkmark.circle", tint: VectoTheme.ok) {
+                    onOpenTab(.purchases)
+                }
             }
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 4)
+    }
+}
+
+private struct MenuActionTile: View {
+    let title: String
+    let value: String
+    let icon: String
+    let tint: Color
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 8) {
+                Image(systemName: icon)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(tint)
+                    .frame(width: 32, height: 32)
+                    .background(tint.opacity(0.16), in: Circle())
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                Text(value)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, minHeight: 68, alignment: .leading)
+            .padding(10)
+        }
+        .buttonStyle(PressableStyle())
+        .vectoGlass(RoundedRectangle(cornerRadius: 22, style: .continuous), interactive: true)
+        .accessibilityIdentifier("menu.tile.\(title)")
     }
 }
 
@@ -179,7 +215,7 @@ private struct MenuQuickLink: View {
     var body: some View {
         NavigationLink(destination: destination()) {
             Label(title, systemImage: icon)
-                .font(.system(size: 14, weight: .medium))
+                .font(.footnote.weight(.medium))
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
                 .padding(.horizontal, 12)
@@ -200,7 +236,7 @@ private struct MenuQuickJump: View {
     var body: some View {
         Button(action: action) {
             Label(title, systemImage: icon)
-                .font(.system(size: 14, weight: .medium))
+                .font(.footnote.weight(.medium))
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
                 .padding(.horizontal, 12)
@@ -229,7 +265,7 @@ struct MenuSectionCard<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(title)
-                .font(.system(size: 12.5, weight: .semibold))
+                .font(.caption.weight(.semibold))
                 .textCase(.uppercase)
                 .tracking(0.7)
                 .foregroundStyle(VectoTheme.mute)
@@ -261,7 +297,7 @@ struct MenuOperationsSection: View {
 
     var body: some View {
         let data = store.data
-        MenuSectionCard(title: "Операции") {
+        Section("Операции") {
             if canTill(data) {
                 MenuLinkRow(title: "Касса", subtitle: "Смена, чеки и оплата", icon: "creditcard") {
                     AnyView(TillView(currency: data?.currency ?? ""))
@@ -300,7 +336,7 @@ struct MenuCatalogSection: View {
 
     var body: some View {
         let data = store.data
-        MenuSectionCard(title: "Склад и каталог") {
+        Section("Склад и каталог") {
             if data?.access.allows("materials") == true {
                 MenuJumpRow(title: "Склад", subtitle: "Сырьё, остатки и стоимость", icon: "building.2", badge: data?.attention.shortages) {
                     onOpenTab(.materials)
@@ -331,7 +367,7 @@ struct MenuTeamSection: View {
 
     var body: some View {
         let data = store.data
-        MenuSectionCard(title: "Команда") {
+        Section("Команда") {
             if data?.access.hiddenSections?.contains("chat") != true {
                 MenuLinkRow(title: "Чат", subtitle: "Сообщения команды", icon: "bubble.left.and.bubble.right", badge: store.unread) {
                     AnyView(ChatView())
@@ -361,7 +397,7 @@ struct MenuManageSection: View {
 
     var body: some View {
         let data = store.data
-        MenuSectionCard(title: "Аналитика и управление") {
+        Section("Аналитика и управление") {
             if data?.access.allows("reports") == true {
                 MenuLinkRow(title: "Отчёты", subtitle: "Остатки, продажи и прибыль", icon: "chart.bar") {
                     AnyView(ReportsHub(data: data ?? fallbackSnapshot))
@@ -393,7 +429,7 @@ struct MenuJumpRow: View {
         Button(action: action) {
             MenuRowLabel(title: title, subtitle: subtitle, icon: icon, badge: badge)
         }
-        .buttonStyle(PressableStyle())
+        .buttonStyle(.plain)
         .accessibilityIdentifier("menu.row.\(title)")
     }
 }
@@ -407,9 +443,8 @@ struct MenuLinkRow: View {
 
     var body: some View {
         NavigationLink(destination: destination()) {
-            MenuRowLabel(title: title, subtitle: subtitle, icon: icon, badge: badge)
+            MenuRowLabel(title: title, subtitle: subtitle, icon: icon, badge: badge, showsChevron: false)
         }
-        .buttonStyle(PressableStyle())
         .accessibilityIdentifier("menu.row.\(title)")
     }
 }
@@ -419,38 +454,33 @@ struct MenuRowLabel: View {
     let subtitle: String
     let icon: String
     var badge: Int? = nil
+    var showsChevron = true
 
     var body: some View {
         HStack(spacing: 12) {
             VectoIconTile(symbol: icon, tint: menuTint(title))
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.system(size: 17, weight: .semibold)).foregroundStyle(VectoTheme.ink)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.body).foregroundStyle(.primary)
                 Text(subtitle)
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(VectoTheme.mute)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Spacer(minLength: 8)
             if let badge, badge > 0 {
                 Text(String(badge))
-                    .font(.system(size: 13, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(VectoTheme.ink)
-                    .padding(.horizontal, 8)
-                    .frame(height: 24)
-                    .background(VectoTheme.canvasSoft, in: Capsule())
+                    .font(.footnote.monospacedDigit())
+                    .foregroundStyle(.secondary)
             }
-            Image(systemName: "chevron.right")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(VectoTheme.mute)
+            if showsChevron {
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(Color.black.opacity(0.06)).frame(height: 0.5).padding(.leading, 66)
-        }
+        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
         .contentShape(Rectangle())
     }
 }

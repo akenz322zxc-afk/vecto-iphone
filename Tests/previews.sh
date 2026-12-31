@@ -131,7 +131,7 @@ for old, new in replacements:
         raise SystemExit(f"preview patch missed VECTO/VectoApp.swift: {old!r}")
     s = s.replace(old, new)
 
-old_main = '''                    MainTabs(data: data)'''
+old_main = '''                        MainTabs()'''
 new_main = '''                    Group {
                         switch ProcessInfo.processInfo.arguments.last {
                         case "Напоминание": NoticeCenter(size: .constant(.large)) { _ in }
@@ -147,15 +147,16 @@ new_main = '''                    Group {
                         case "Отчёты": NavigationStack { ReportsHub(data: data) }
                         case "Настройки": NavigationStack { WarehouseSettings(data: data) }
                         case "Сотрудники": NavigationStack { StaffView() }
-                        default: MainTabs(data: data)
+                        default: MainTabs()
                         }
                     }'''
 if old_main not in s:
     raise SystemExit("preview patch missed MainTabs call")
 s = s.replace(old_main, new_main, 1)
 
-old_inset = "        .safeAreaInset(edge: .bottom, spacing: 0) {"
+old_inset = "        nativeTabs"
 new_inset = '''
+        nativeTabs
         .task {
             guard ProcessInfo.processInfo.arguments.last == "Обзор" else { return }
             try? await Task.sleep(for: .seconds(1))
@@ -167,8 +168,7 @@ new_inset = '''
                 try? await Task.sleep(for: .milliseconds(420))
             }
             probe.stop()
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {'''
+        }'''
 if old_inset not in s:
     raise SystemExit("preview patch missed dock inset")
 s = s.replace(old_inset, new_inset, 1)
