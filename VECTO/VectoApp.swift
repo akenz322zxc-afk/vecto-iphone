@@ -740,22 +740,35 @@ struct MainTabs: View {
         }
     }
 
-    private var fullSectionAction: some View {
+    private func showsSectionActions(for section: SectionTab) -> Bool {
+        switch section {
+        case .purchases:
+            return data.access.allows("purchases") && !data.waiting.isEmpty
+        case .production:
+            return data.access.allows("materials") && !data.pending.isEmpty
+        case .sales:
+            return true
+        default:
+            return false
+        }
+    }
+
+    @ViewBuilder private func fullSectionAction(for section: SectionTab) -> some View {
         GlassCluster(spacing: 8) {
             HStack(spacing: 8) {
-                if selected == .purchases, data.access.allows("purchases"), !data.waiting.isEmpty {
+                if section == .purchases, data.access.allows("purchases"), !data.waiting.isEmpty {
                     ActionPill(title: "Принять все", icon: "checkmark", filled: true) {
                         Task { await store.receiveAll(data.waiting) }
                     }
                     .disabled(store.busy || store.stale)
                 }
-                if selected == .production, data.access.allows("materials"), !data.pending.isEmpty {
+                if section == .production, data.access.allows("materials"), !data.pending.isEmpty {
                     ActionPill(title: "Выпустить готовые", icon: "flask") {
                         Task { await releaseReadyJobs() }
                     }
                     .disabled(store.busy || store.stale)
                 }
-                if selected == .sales {
+                if section == .sales {
                     NavigationLink { CustomerOrders(data: data) } label: {
                         Label("Заказы", systemImage: "doc.text")
                             .font(.subheadline.weight(.medium))
@@ -974,7 +987,9 @@ struct MainTabs: View {
                 Section {
                     sectionPageHeader
                     registerControls
-                    fullSectionAction
+                    if showsSectionActions(for: section) {
+                        fullSectionAction(for: section)
+                    }
                 }
             }
             register(for: section)
