@@ -20,14 +20,14 @@ final class SwipeListTests: XCTestCase {
         let row = firstSwipeRow()
         revealDelete(on: row)
         attachScreenshot("swipe-warehouse-delete")
-        XCTAssertTrue(app.buttons["swipe.delete"].waitForExistence(timeout: 3), "Warehouse Delete action did not appear")
+        XCTAssertTrue(deleteButton().waitForExistence(timeout: 3), "Warehouse Delete action did not appear")
 
         cancelSwipe(on: row)
         XCTAssertEqual(listCount(), before, "Cancel must keep the warehouse row")
 
         revealDelete(on: firstSwipeRow())
-        XCTAssertTrue(app.buttons["swipe.delete"].waitForExistence(timeout: 3))
-        app.buttons["swipe.delete"].tap()
+        XCTAssertTrue(deleteButton().waitForExistence(timeout: 3))
+        deleteButton().tap()
         confirmDelete()
         XCTAssertTrue(waitForCount(before - 1), "Warehouse count should drop by 1, was \(listCount()) from \(before)")
         XCTAssertEqual(listCount(), before - 1)
@@ -44,14 +44,14 @@ final class SwipeListTests: XCTestCase {
         let row = firstSwipeRow()
         revealDelete(on: row)
         attachScreenshot("swipe-purchases-delete")
-        XCTAssertTrue(app.buttons["swipe.delete"].waitForExistence(timeout: 3), "Purchases Delete action did not appear")
+        XCTAssertTrue(deleteButton().waitForExistence(timeout: 3), "Purchases Delete action did not appear")
 
         cancelSwipe(on: row)
         XCTAssertEqual(listCount(), before, "Cancel must keep the purchase row")
 
         revealDelete(on: firstSwipeRow())
-        XCTAssertTrue(app.buttons["swipe.delete"].waitForExistence(timeout: 3))
-        app.buttons["swipe.delete"].tap()
+        XCTAssertTrue(deleteButton().waitForExistence(timeout: 3))
+        deleteButton().tap()
         confirmDelete()
         XCTAssertTrue(waitForCount(before - 1), "Purchases count should drop by 1, was \(listCount()) from \(before)")
         XCTAssertEqual(listCount(), before - 1)
@@ -102,24 +102,30 @@ final class SwipeListTests: XCTestCase {
 
     private func revealDelete(on row: XCUIElement) {
         XCTAssertTrue(row.waitForExistence(timeout: 4))
-        let start = row.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5))
-        let end = row.coordinate(withNormalizedOffset: CGVector(dx: 0.18, dy: 0.5))
-        start.press(forDuration: 0.05, thenDragTo: end)
-        if !app.buttons["swipe.delete"].waitForExistence(timeout: 1.5) {
+        let start = row.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.5))
+        let end = row.coordinate(withNormalizedOffset: CGVector(dx: 0.52, dy: 0.5))
+        start.press(forDuration: 0.08, thenDragTo: end)
+        if !deleteButton().waitForExistence(timeout: 1.5) {
             row.swipeLeft()
         }
     }
 
     private func cancelSwipe(on row: XCUIElement) {
-        if app.buttons["swipe.delete"].exists {
-            let start = row.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
+        if deleteButton().exists {
+            let start = row.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5))
             let end = row.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5))
             start.press(forDuration: 0.05, thenDragTo: end)
         }
-        if app.buttons["swipe.delete"].exists {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.18)).tap()
+        if deleteButton().exists {
+            row.tap()
         }
-        _ = app.buttons["swipe.delete"].waitForNonExistence(timeout: 2)
+        _ = deleteButton().waitForNonExistence(timeout: 2)
+    }
+
+    private func deleteButton() -> XCUIElement {
+        let matches = app.buttons.matching(identifier: "swipe.delete")
+        let hittable = matches.allElementsBoundByIndex.first(where: { $0.exists && $0.isHittable })
+        return hittable ?? matches.firstMatch
     }
 
     private func confirmDelete() {

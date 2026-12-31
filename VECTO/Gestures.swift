@@ -67,7 +67,15 @@ struct CardSwipe<Content: View>: View {
             }
             content()
                 .offset(x: current)
+                .allowsHitTesting(abs(current) < 8)
                 .simultaneousGesture(swipe)
+                .overlay {
+                    if abs(opened) > 0 {
+                        Color.clear
+                            .contentShape(Rectangle())
+                            .onTapGesture { settle(0, haptic: false) }
+                    }
+                }
         }
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         .onChange(of: openState?.openRowID) { _, next in
@@ -107,7 +115,7 @@ struct CardSwipe<Content: View>: View {
                 }
                 let projected = opened + value.translation.width
                 let predicted = opened + value.predictedEndTranslation.width
-                if predicted < -max(trailingWidth * 1.35, 120), let destructive = trailing.first(where: \.destructive) {
+                if predicted < -max(trailingWidth * 2.1, 168), let destructive = trailing.first(where: \.destructive) {
                     VectoHaptic.confirm()
                     settle(0, haptic: false)
                     destructive.run()
@@ -166,7 +174,8 @@ struct CardSwipe<Content: View>: View {
                 }
                 .buttonStyle(PressableStyle())
                 .accessibilityLabel(action.title)
-                .accessibilityIdentifier(action.destructive || action.title == "Удалить" ? "swipe.delete" : "swipe.action.\(action.title)")
+                .accessibilityIdentifier((action.destructive || action.title == "Удалить") && current < -8 ? "swipe.delete" : "swipe.action.\(action.title)")
+                .accessibilityHidden((action.destructive || action.title == "Удалить") && current >= -8)
             }
         }
         .padding(.horizontal, 4)
