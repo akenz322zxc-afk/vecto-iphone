@@ -797,22 +797,18 @@ struct MainTabs: View {
     private var nativeTabs: some View {
         tabHost
         .modifier(NativeTabChrome())
-        .overlay(alignment: .bottomTrailing) {
-            TabAccessoryButtons(
-                offersActions: offersActions,
-                menuActive: menu,
-                create: {
-                    CrashReporter.shared.breadcrumb("sheet.actions")
-                    actions = true
-                },
-                more: {
-                    CrashReporter.shared.breadcrumb("menu.open")
-                    menu = true
-                }
-            )
-            .padding(.trailing, 16)
-            .padding(.bottom, 10)
-        }
+        .modifier(TabAccessoryHost(
+            offersActions: offersActions,
+            menuActive: menu,
+            create: {
+                CrashReporter.shared.breadcrumb("sheet.actions")
+                actions = true
+            },
+            more: {
+                CrashReporter.shared.breadcrumb("menu.open")
+                menu = true
+            }
+        ))
         .vectoDynamicTypeCap()
     }
 

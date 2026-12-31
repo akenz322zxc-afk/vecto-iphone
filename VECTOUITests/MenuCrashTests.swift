@@ -270,7 +270,7 @@ final class MenuCrashTests: XCTestCase {
         let menu = app.buttons["dock.menu"]
         XCTAssertTrue(menu.waitForExistence(timeout: 4), "\(page): menu button missing")
         let before = menu.frame
-        let list = app.tables.firstMatch.exists ? app.tables.firstMatch : app.scrollViews.firstMatch
+        let list = scrollSurface()
         XCTAssertTrue(list.waitForExistence(timeout: 4), "\(page): list missing")
         list.swipeUp()
         let duringUp = menu.frame
@@ -303,6 +303,12 @@ final class MenuCrashTests: XCTestCase {
             let bodySize = Int(bodyTail.prefix { $0.isNumber }) ?? .max
             XCTAssertLessThan(bodySize, 512, "MenuSheet.body MemoryLayout \(bodySize) exceeds 512 bytes. \(report)")
         }
+    }
+
+    private func scrollSurface() -> XCUIElement {
+        if app.tables.firstMatch.exists { return app.tables.firstMatch }
+        if app.collectionViews.firstMatch.exists { return app.collectionViews.firstMatch }
+        return app.scrollViews.firstMatch
     }
 
     private func attachScreenshot(_ name: String) {

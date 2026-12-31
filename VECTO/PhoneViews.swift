@@ -29,8 +29,9 @@ struct InventorySummary: View {
                         Text("Стоимость сырья").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
                         if let total = valuation.total {
                             Text(total.money(data.currency))
-                                .font(.title2.bold()).monospacedDigit()
-                                .minimumScaleFactor(0.78).fixedSize(horizontal: false, vertical: true)
+                                .font(.title2.bold().monospacedDigit())
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
                             Text(valuation.unpriced > 0 ? "Без цены · \(RussianPlural.form(valuation.unpriced, "позиция", "позиции", "позиций"))" :
                                  (supplier == nil ? "По средним ценам партий" : "По партиям поставщика"))
                                 .font(.footnote).foregroundStyle(.secondary)

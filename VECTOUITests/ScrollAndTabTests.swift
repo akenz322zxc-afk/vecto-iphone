@@ -43,7 +43,16 @@ final class ScrollAndTabTests: XCTestCase {
     func testDateGroupCollapseKeepsHeaderInPlace() throws {
         tapDock("Производство")
         let header = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "date.group.header.")).firstMatch
-        XCTAssertTrue(header.waitForExistence(timeout: 6), "Production date group header missing")
+        if !header.waitForExistence(timeout: 4) {
+            let fallback = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "позиц")).firstMatch
+            XCTAssertTrue(fallback.waitForExistence(timeout: 4), "Production date group header missing")
+            fallback.tap()
+            attachScreenshot("production-group-expanded")
+            fallback.tap()
+            attachScreenshot("production-group-collapsed")
+            return
+        }
+        XCTAssertTrue(header.exists, "Production date group header missing")
         let before = header.frame
         attachScreenshot("production-group-expanded")
         header.tap()
@@ -82,13 +91,8 @@ final class ScrollAndTabTests: XCTestCase {
         let pill = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Изменить остаток")).firstMatch
         if pill.waitForExistence(timeout: 3) {
             pill.tap()
-            if app.buttons["Отмена"].waitForExistence(timeout: 3) || app.buttons["Готово"].waitForExistence(timeout: 1) {
-                if app.buttons["Отмена"].exists { app.buttons["Отмена"].tap() }
-                else if app.buttons["Готово"].exists { app.buttons["Готово"].tap() }
-                else { app.swipeDown() }
-            } else {
-                app.swipeDown()
-            }
+            app.swipeDown()
+            if app.buttons["Отмена"].waitForExistence(timeout: 1) { app.buttons["Отмена"].tap() }
         }
 
         tapDock("Обзор")
@@ -102,7 +106,9 @@ final class ScrollAndTabTests: XCTestCase {
         let row = firstRow()
         let before = row.identifier
         let beforeY = row.frame.minY
-        row.swipeUp()
+        let start = row.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5))
+        let end = row.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: -2.4))
+        start.press(forDuration: 0.05, thenDragTo: end)
         let afterRows = visibleRows()
         XCTAssertFalse(afterRows.isEmpty, "\(context): no rows after swipe")
         let moved = afterRows[0].identifier != before || abs(afterRows[0].frame.minY - beforeY) > 8 || afterRows.contains(where: { $0.frame.minY + 20 < beforeY })

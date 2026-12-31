@@ -309,6 +309,8 @@ struct DateGroupHeader: View {
                     .minimumScaleFactor(0.85)
             }
         }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
         .accessibilityLabel("\(info.title), \(info.subtitle)")
         .accessibilityValue(expanded ? "Развёрнуто" : "Свёрнуто")
         .accessibilityIdentifier("date.group.header.\(info.id)")
