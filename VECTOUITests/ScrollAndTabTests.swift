@@ -8,7 +8,8 @@ final class ScrollAndTabTests: XCTestCase {
         app = XCUIApplication()
         app.launchArguments = ["-uiTestDemo"]
         app.launch()
-        XCTAssertTrue(app.buttons["dock.menu"].waitForExistence(timeout: 12), "Menu button did not appear")
+        XCTAssertTrue(app.navigationBars.buttons["dock.menu"].waitForExistence(timeout: 12), "Toolbar menu button did not appear")
+        XCTAssertLessThan(app.buttons["dock.menu"].frame.maxY, 180, "Menu button should sit in the top toolbar")
     }
 
     func testScrollStartsOnWarehouseTableRow() throws {
@@ -105,7 +106,7 @@ final class ScrollAndTabTests: XCTestCase {
         assertOverviewVisible(cycle: 99)
         tapDock("Склад")
         assertWarehouseVisible(cycle: 99)
-        XCTAssertTrue(app.buttons["dock.menu"].isHittable)
+        XCTAssertTrue(app.navigationBars.buttons["dock.menu"].isHittable)
     }
 
     private func assertScrollStartsOnRow(context: String) {
@@ -137,7 +138,7 @@ final class ScrollAndTabTests: XCTestCase {
     private func hittableRow() -> XCUIElement {
         let buttons = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "list.row."))
         XCTAssertTrue(buttons.firstMatch.waitForExistence(timeout: 6) || firstRow().exists, "No list row found")
-        let dockTop = app.buttons["dock.menu"].exists ? app.buttons["dock.menu"].frame.minY - 8 : 10_000
+        let dockTop = app.tabBars.firstMatch.exists ? app.tabBars.firstMatch.frame.minY - 8 : 10_000
         for index in 0..<buttons.count {
             let row = buttons.element(boundBy: index)
             if row.exists, row.isHittable, row.frame.maxY < dockTop, row.frame.minY > 160, row.frame.height > 36 {
@@ -151,23 +152,23 @@ final class ScrollAndTabTests: XCTestCase {
         let marker = app.staticTexts["Обзор склада"].firstMatch
         let alt = app.navigationBars["Обзор склада"]
         XCTAssertTrue(marker.waitForExistence(timeout: 5) || alt.waitForExistence(timeout: 2) || app.staticTexts["Стоимость склада"].waitForExistence(timeout: 2), "Overview blank on cycle \(cycle)")
-        XCTAssertTrue(app.buttons["dock.menu"].isHittable, "Tab bar unresponsive on Overview cycle \(cycle)")
+        XCTAssertTrue(app.navigationBars.buttons["dock.menu"].isHittable, "Toolbar menu missing on Overview cycle \(cycle)")
     }
 
     private func assertWarehouseVisible(cycle: Int) {
         XCTAssertTrue(app.staticTexts["list.count"].waitForExistence(timeout: 5) || app.navigationBars["Склад"].waitForExistence(timeout: 2), "Warehouse blank on cycle \(cycle)")
         XCTAssertTrue(firstRow().waitForExistence(timeout: 4), "Warehouse rows missing on cycle \(cycle)")
-        XCTAssertTrue(app.buttons["dock.menu"].isHittable)
+        XCTAssertTrue(app.navigationBars.buttons["dock.menu"].isHittable)
     }
 
     private func assertPurchasesVisible(cycle: Int) {
         XCTAssertTrue(app.navigationBars["Закупки"].waitForExistence(timeout: 5) || app.staticTexts["list.count"].waitForExistence(timeout: 2), "Purchases blank on cycle \(cycle)")
-        XCTAssertTrue(app.buttons["dock.menu"].isHittable)
+        XCTAssertTrue(app.navigationBars.buttons["dock.menu"].isHittable)
     }
 
     private func assertProductionVisible(cycle: Int) {
         XCTAssertTrue(app.navigationBars["Производство"].waitForExistence(timeout: 5) || app.staticTexts["list.count"].waitForExistence(timeout: 2), "Production blank on cycle \(cycle)")
-        XCTAssertTrue(app.buttons["dock.menu"].isHittable)
+        XCTAssertTrue(app.navigationBars.buttons["dock.menu"].isHittable)
     }
 
     private func attachScreenshot(_ name: String) {

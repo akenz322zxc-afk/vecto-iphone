@@ -32,7 +32,8 @@ struct VectoNativeRow<Trailing: View>: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.85)
+                        .minimumScaleFactor(0.65)
+                        .allowsTightening(true)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -212,7 +213,7 @@ extension View {
             .listSectionSpacing(.compact)
             .scrollContentBackground(.hidden)
             .background(Backdrop())
-            .contentMargins(.bottom, 88, for: .scrollContent)
+            .contentMargins(.bottom, 12, for: .scrollContent)
             .vectoScrollEdges()
             .vectoDynamicTypeCap()
     }
@@ -251,76 +252,6 @@ struct NativeSubtitle: ViewModifier {
         }
         #else
         content
-        #endif
-    }
-}
-
-struct TabAccessoryHost: ViewModifier {
-    var offersActions: Bool
-    var menuActive: Bool
-    var create: () -> Void
-    var more: () -> Void
-
-    func body(content: Content) -> some View {
-        // Overlay keeps the buttons above the tab bar, including the minimized
-        // bar, so tab taps and the buttons themselves stay hittable.
-        content.overlay(alignment: .bottom) {
-            TabAccessoryButtons(offersActions: offersActions, menuActive: menuActive, create: create, more: more)
-                .padding(.bottom, 90)
-        }
-    }
-}
-
-struct TabAccessoryButtons: View {
-    var offersActions: Bool
-    var menuActive: Bool
-    var create: () -> Void
-    var more: () -> Void
-
-    var body: some View {
-        HStack(spacing: 10) {
-            if offersActions {
-                Button(action: create) {
-                    Image(systemName: "plus")
-                        .font(.body.weight(.semibold))
-                        .frame(width: 44, height: 44)
-                        .contentShape(Circle())
-                }
-                .modifier(GlassCircleButton())
-                .accessibilityLabel("Быстрые действия")
-                .accessibilityIdentifier("dock.create")
-            }
-            Button(action: more) {
-                Image(systemName: menuActive ? "square.grid.3x3.fill" : "square.grid.3x3")
-                    .font(.body.weight(.semibold))
-                    .frame(width: 44, height: 44)
-                    .contentShape(Circle())
-            }
-            .modifier(GlassCircleButton())
-            .accessibilityLabel("Меню")
-            .accessibilityIdentifier("dock.menu")
-            .accessibilityAddTraits(menuActive ? .isSelected : [])
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .allowsHitTesting(true)
-    }
-}
-
-private struct GlassCircleButton: ViewModifier {
-    func body(content: Content) -> some View {
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            content.buttonStyle(.glass)
-        } else {
-            content
-                .buttonStyle(.plain)
-                .vectoGlass(Circle(), interactive: true)
-        }
-        #else
-        content
-            .buttonStyle(.plain)
-            .vectoGlass(Circle(), interactive: true)
         #endif
     }
 }

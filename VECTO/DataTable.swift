@@ -204,7 +204,8 @@ struct TableNameCell: View {
                         .font(.footnote.monospacedDigit())
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.85)
+                        .minimumScaleFactor(0.65)
+                        .allowsTightening(true)
                 }
             }
         }

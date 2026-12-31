@@ -115,6 +115,7 @@ final class Workspace: ObservableObject {
     @Published private(set) var locked = false
     @Published private(set) var restoring = SessionKey.read() != nil
     @Published var alert: String?
+    @Published var toast: String?
     @Published var loginError: String?
     @Published private(set) var stale = false
     @Published private(set) var live = false
@@ -1082,7 +1083,7 @@ final class Workspace: ObservableObject {
             busy = true
             try? await Task.sleep(for: .seconds(2.4))
             busy = false
-            alert = "Выпущено \(plan.amount.display) \(plan.task.unit)"
+            toast = "Выпущено \(plan.amount.display) \(plan.task.unit)"
             return true
         }
         guard !stale else {
@@ -1112,8 +1113,8 @@ final class Workspace: ObservableObject {
             confirmed = true
             try await load()
             guard stamp == generation else { return true }
-            alert = "Выпущено \(plan.amount.display) \(job.unit)" +
-                (plan.remaining > 0 ? "\nОсталось \(plan.remaining.display) \(job.unit) · \(WarehouseDate.label(plan.day))" : "")
+            toast = "Выпущено \(plan.amount.display) \(job.unit)" +
+                (plan.remaining > 0 ? " · осталось \(plan.remaining.display) \(job.unit)" : "")
             return true
         } catch {
             guard stamp == generation else { return confirmed }

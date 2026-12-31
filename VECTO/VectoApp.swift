@@ -62,6 +62,28 @@ struct VectoApp: App {
             .alert("VECTO", isPresented: Binding(get: { store.alert != nil && store.data != nil }, set: { if !$0 { store.alert = nil } })) {
                 Button("Понятно", role: .cancel) {}
             } message: { Text(store.alert ?? "") }
+            .overlay(alignment: .bottom) {
+                if let toast = store.toast, store.data != nil {
+                    Text(toast)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                        .vectoGlass(Capsule(), interactive: false)
+                        .padding(.bottom, 88)
+                        .accessibilityIdentifier("release.toast")
+                        .allowsHitTesting(false)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .animation(.snappy(duration: 0.22), value: store.toast)
+            .task(id: store.toast) {
+                guard store.toast != nil else { return }
+                VectoHaptic.success()
+                try? await Task.sleep(for: .seconds(2))
+                if !Task.isCancelled { store.toast = nil }
+            }
             .sheet(isPresented: Binding(
                 get: { crashes.launchReport != nil && !UITestLaunch.enabled },
                 set: { if !$0 { crashes.dismissLaunchReport() } }
@@ -810,18 +832,6 @@ struct MainTabs: View {
     private var nativeTabs: some View {
         tabHost
         .modifier(NativeTabChrome())
-        .modifier(TabAccessoryHost(
-            offersActions: offersActions,
-            menuActive: menu,
-            create: {
-                CrashReporter.shared.breadcrumb("sheet.actions")
-                actions = true
-            },
-            more: {
-                CrashReporter.shared.breadcrumb("menu.open")
-                menu = true
-            }
-        ))
         .vectoDynamicTypeCap()
     }
 
@@ -866,12 +876,6 @@ struct MainTabs: View {
     private func tabPage(_ tab: SectionTab) -> some View {
         NavigationStack {
             pageRoot(for: visibleSection(on: tab))
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            Color.clear
-                .frame(height: 68)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
         }
     }
 
@@ -946,6 +950,50 @@ struct MainTabs: View {
             pageScroll(for: section)
         }
         .background(Backdrop())
+        .modifier(RegisterPinnedBar(enabled: showsPinnedFilters(for: section)) {
+            pinnedRegisterChrome(for: section)
+        })
+    }
+
+    private func showsPinnedFilters(for section: SectionTab) -> Bool {
+        switch section {
+        case .materials, .products, .purchases, .production, .sales: return true
+        default: return false
+        }
+    }
+
+    @ViewBuilder private func pinnedRegisterChrome(for section: SectionTab) -> some View {
+        if section == .materials || section == .products {
+            VStack(alignment: .leading, spacing: 8) {
+                stockFilters
+                if showingTable {
+                    stockColumnHeader(product: section == .products)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+        } else if section == .purchases || section == .production || section == .sales {
+            SegmentedTrack(options: filterOptions, value: Binding(
+                get: { filter },
+                set: { filter = $0; filterPinned = true }
+            ))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+        }
+    }
+
+    private func stockColumnHeader(product: Bool) -> some View {
+        let currency = Decimal.displayCurrency(data.currency)
+        return HStack {
+            Text(product ? "ПРОДУКЦИЯ" : "МАТЕРИАЛ")
+            Spacer()
+            Text("ОСТАТОК").frame(width: VectoTableMetrics.stockQty, alignment: .trailing)
+            Text(currency.isEmpty ? "СУММА" : "СУММА, \(currency)")
+                .frame(width: VectoTableMetrics.stockSum, alignment: .trailing)
+        }
+        .font(.caption.weight(.semibold))
+        .foregroundStyle(.secondary)
+        .accessibilityIdentifier("warehouse.columns")
     }
 
     @ViewBuilder private var staleBanner: some View {
@@ -986,9 +1034,14 @@ struct MainTabs: View {
             if section != .recipes && section != .partners {
                 Section {
                     sectionPageHeader
+                        .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 2, trailing: 12))
+                        .listRowSeparator(.hidden)
                     registerControls
+                        .listRowInsets(EdgeInsets(top: 2, leading: 12, bottom: 8, trailing: 12))
+                        .listRowSeparator(.hidden)
                     if showsSectionActions(for: section) {
                         fullSectionAction(for: section)
+                            .listRowSeparator(.hidden)
                     }
                 }
             }
@@ -1006,6 +1059,7 @@ struct MainTabs: View {
                 ActionPill(title: actionTitle, icon: "plus", filled: true, action: action)
             }
         }
+        .frame(minHeight: 36)
     }
 
     @ToolbarContentBuilder private var pageToolbar: some ToolbarContent {
@@ -1014,7 +1068,32 @@ struct MainTabs: View {
                 Image("Mark").resizable().frame(width: 32, height: 32).clipShape(RoundedRectangle(cornerRadius: 9))
             }.accessibilityLabel("Обзор склада")
         }
-        ToolbarItem(placement: .topBarTrailing) {
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            if offersActions {
+                Button {
+                    CrashReporter.shared.breadcrumb("sheet.actions")
+                    actions = true
+                } label: {
+                    Image(systemName: "plus")
+                }
+                .accessibilityLabel("Быстрые действия")
+                .accessibilityIdentifier("dock.create")
+            }
+            Button {
+                CrashReporter.shared.breadcrumb("menu.open")
+                menu = true
+            } label: {
+                Image(systemName: menu ? "square.grid.3x3.fill" : "square.grid.3x3")
+            }
+            .accessibilityLabel("Меню")
+            .accessibilityIdentifier("dock.menu")
+        }
+        toolbarGroupSpacer
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            if store.busy {
+                ProgressView()
+                    .accessibilityLabel("Сохраняем")
+            }
             Button {
                 CrashReporter.shared.breadcrumb("sheet.notices")
                 noticeSize = .height(366)
@@ -1028,19 +1107,27 @@ struct MainTabs: View {
                     }
             }
             .accessibilityLabel("Уведомления")
-        }
-        ToolbarItem(placement: .topBarTrailing) {
             Button("Мой профиль", systemImage: "person.crop.circle") {
                 CrashReporter.shared.breadcrumb("sheet.profile")
                 profile = true
             }
         }
-        if store.busy {
+    }
+
+    @ToolbarContentBuilder private var toolbarGroupSpacer: some ToolbarContent {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            ToolbarSpacer(.fixed, placement: .topBarTrailing)
+        } else {
             ToolbarItem(placement: .topBarTrailing) {
-                ProgressView()
-                    .accessibilityLabel("Сохраняем")
+                Color.clear.frame(width: 0, height: 0).accessibilityHidden(true)
             }
         }
+        #else
+        ToolbarItem(placement: .topBarTrailing) {
+            Color.clear.frame(width: 0, height: 0).accessibilityHidden(true)
+        }
+        #endif
     }
 
     private var pageToolbarTrailing: some View {
@@ -1649,19 +1736,13 @@ struct MainTabs: View {
 
     private var registerControls: some View {
         GlassCluster(spacing: 8) {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
                     SearchCapsule(prompt: searchPrompt, text: $query)
                     ViewModeToggle(mode: $viewMode)
                 }
                 if inventory {
                     warehouseSummary
-                    stockFilters
-                } else if selected != .partners && selected != .recipes {
-                    SegmentedTrack(options: filterOptions, value: Binding(
-                        get: { filter },
-                        set: { filter = $0; filterPinned = true }
-                    ))
                 }
             }
         }
@@ -1910,7 +1991,11 @@ struct MainTabs: View {
                 Spacer()
                 if store.stale { Image(systemName: "wifi.slash") }
                 else { Text(WarehouseDate.clock(data.refreshed)).foregroundStyle(.secondary) }
-            }.font(.caption)
+            }
+            .font(.caption)
+            .listRowInsets(EdgeInsets(top: 2, leading: 20, bottom: 2, trailing: 20))
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
         }
     }
 
@@ -2239,7 +2324,7 @@ private struct CreateDocument: View {
                                 Text("За единицу").tag(false)
                                 Text("Общая сумма").tag(true)
                             }.pickerStyle(.segmented)
-                            AmountField(title: totalMode ? "Общая сумма, \(data.currency)" : "Цена за \(unit), \(data.currency)", value: $price)
+                            AmountField(title: totalMode ? "Общая сумма, \(Decimal.displayCurrency(data.currency))" : "Цена за \(unit), \(Decimal.displayCurrency(data.currency))", value: $price)
                             if let quote {
                                 Button { applyQuote() } label: {
                                     LabeledContent(quote.source, value: quote.price.unitPrice(data.currency, unit: unit))
@@ -2920,7 +3005,7 @@ struct TillView: View {
                             Button(shift == nil ? "Открыть смену" : "Закрыть смену", role: .destructive) {
                                 Task { await changeShift() }
                             }
-                        } message: { Text("\(cash) \(currency)") }
+                        } message: { Text("\(cash) \(Decimal.displayCurrency(currency))") }
                     }
                 }
             } else if status.isEmpty { ProgressView() }
@@ -3006,7 +3091,7 @@ struct TillView: View {
         }
         if !lines.isEmpty {
             Section("Оплата") {
-                AmountField(title: "Скидка, \(currency)", value: $discount)
+                AmountField(title: "Скидка, \(Decimal.displayCurrency(currency))", value: $discount)
                 Picker("Способ", selection: $method) {
                     Text("Наличные").tag("cash")
                     Text("Карта").tag("card")
@@ -3014,7 +3099,7 @@ struct TillView: View {
                     Text("Наличные и карта").tag("split")
                 }
                 if method == "split" {
-                    AmountField(title: "Наличные, \(currency)", value: $cashPart)
+                    AmountField(title: "Наличные, \(Decimal.displayCurrency(currency))", value: $cashPart)
                     if let card = receipt?.payments.last {
                         LabeledContent("Карта", value: "\(card.amount.money(currency))").monospacedDigit()
                     }

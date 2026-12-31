@@ -8,7 +8,7 @@ final class SwipeListTests: XCTestCase {
         app = XCUIApplication()
         app.launchArguments = ["-uiTestDemo"]
         app.launch()
-        XCTAssertTrue(app.buttons["dock.menu"].waitForExistence(timeout: 12), "Dock menu button did not appear")
+        XCTAssertTrue(app.navigationBars.buttons["dock.menu"].waitForExistence(timeout: 12), "Toolbar menu button did not appear")
     }
 
     func testWarehouseSwipeDeleteCancelAndRemoveOnce() throws {
@@ -105,7 +105,7 @@ final class SwipeListTests: XCTestCase {
             if list.exists { list.swipeUp() }
         }
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 6), "No swipeable list row found")
-        let dockTop = app.buttons["dock.menu"].frame.minY - 8
+        let dockTop = app.tabBars.firstMatch.exists ? app.tabBars.firstMatch.frame.minY - 8 : 10_000
         for index in 0..<rows.count {
             let row = rows.element(boundBy: index)
             let frame = row.frame

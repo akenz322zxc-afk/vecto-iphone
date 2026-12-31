@@ -225,7 +225,7 @@ struct StockEditor: View {
                         }.panel()
                         .onChange(of: priceParty) { _, _ in supplierAmount = supplierQuote?.price.fieldText ?? "" }
                         if priceParty != nil {
-                            field("Новая закупочная цена", supplierQuote?.price, "\(data.currency) / \(row.unit)", $supplierAmount)
+                            field("Новая закупочная цена", supplierQuote?.price, "\(Decimal.displayCurrency(data.currency)) / \(row.unit)", $supplierAmount)
                             Text("Для следующих закупок. Стоимость принятых партий сохранится.").font(.footnote).foregroundStyle(.secondary)
                         }
                     } else {
@@ -233,7 +233,7 @@ struct StockEditor: View {
                             field("Фактический остаток", row.quantity, row.unit, $quantity, focus: .quantity)
                             if oldPrice != nil {
                                 Divider()
-                                field(product ? "Цена" : "Базовая цена", oldPrice, "\(data.currency) / \(row.unit)", $amount, focus: .price)
+                                field(product ? "Цена" : "Базовая цена", oldPrice, "\(Decimal.displayCurrency(data.currency)) / \(row.unit)", $amount, focus: .price)
                             }
                         }.panel()
                         if !product {
@@ -476,7 +476,7 @@ private struct PurchaseLineFields: View {
                 Text("За единицу").tag(false)
                 Text("Общая сумма").tag(true)
             }.pickerStyle(.segmented)
-            AmountField(title: line.totalMode ? "Сумма, \(currency)" : "Цена, \(currency)", value: $line.amount)
+            AmountField(title: line.totalMode ? "Сумма, \(Decimal.displayCurrency(currency))" : "Цена, \(Decimal.displayCurrency(currency))", value: $line.amount)
             if let total = line.total, let price = line.unitPrice {
                 LabeledContent(line.totalMode ? "Цена за \(line.item.unit)" : "Сумма",
                                value: "\((line.totalMode ? price : total).money(currency))")
@@ -635,16 +635,6 @@ struct StockTable: View {
                         }()
                     )
             }
-        } header: {
-            HStack {
-                Text(product ? "ПРОДУКЦИЯ" : "МАТЕРИАЛ")
-                Spacer()
-                Text("ОСТАТОК").frame(width: VectoTableMetrics.stockQty, alignment: .trailing)
-                Text(data.currency.isEmpty ? "СУММА" : "СУММА, \(data.currency)")
-                    .frame(width: VectoTableMetrics.stockSum, alignment: .trailing)
-            }
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(.secondary)
         }
         .sheet(item: $weighing) { row in
             InlineStockEditor(current: row, items: items, product: product, data: data)

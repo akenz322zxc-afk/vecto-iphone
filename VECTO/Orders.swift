@@ -529,7 +529,7 @@ private struct OrderComposer: View {
             if let item {
                 LabeledContent("На складе", value: "\(item.quantity.display) \(item.unit)")
                 AmountField(title: "Количество, \(item.unit)", value: $quantity)
-                AmountField(title: "Цена, \(data.currency)", value: $price)
+                AmountField(title: "Цена, \(Decimal.displayCurrency(data.currency))", value: $price)
                 ActionPill(title: "Добавить позицию", icon: "plus", filled: true) {
                     if let line { lines.append(line); product = "" }
                 }.disabled(line == nil)

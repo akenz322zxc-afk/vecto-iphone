@@ -113,6 +113,38 @@ extension View {
     }
 }
 
+struct RegisterPinnedBar<Bar: View>: ViewModifier {
+    var enabled: Bool
+    @ViewBuilder var bar: () -> Bar
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if enabled {
+            content.vectoPinnedBar(bar: bar)
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    @ViewBuilder
+    func vectoPinnedBar<Bar: View>(@ViewBuilder bar: () -> Bar) -> some View {
+        let chrome = bar()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.bar)
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            safeAreaBar(edge: .top, spacing: 0) { chrome }
+        } else {
+            safeAreaInset(edge: .top, spacing: 0) { chrome }
+        }
+        #else
+        safeAreaInset(edge: .top, spacing: 0) { chrome }
+        #endif
+    }
+}
+
 private struct VectoScrollEdges: ViewModifier {
     func body(content: Content) -> some View {
         #if compiler(>=6.2)

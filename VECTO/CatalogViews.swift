@@ -537,7 +537,6 @@ struct PartnersBoard: View {
             Section {
                 SearchCapsule(prompt: "Найти контрагента", text: $query)
                 ViewModeToggle(mode: $viewMode)
-                SegmentedTrack(options: [("all", "Все"), ("buyer", "Покупатели"), ("supplier", "Поставщики")], value: $kindFilter)
                 SummaryToggle(expanded: $summaryOpen)
             }
             if let partnersError = data.partnersError {
@@ -557,6 +556,11 @@ struct PartnersBoard: View {
             }
         }
         .vectoInsetList()
+        .vectoPinnedBar {
+            SegmentedTrack(options: [("all", "Все"), ("buyer", "Покупатели"), ("supplier", "Поставщики")], value: $kindFilter)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+        }
         .navigationTitle("Контрагенты")
         .navigationBarTitleDisplayMode(.large)
         .confirmationDialog("Удалить контрагента?", isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }), titleVisibility: .visible) {

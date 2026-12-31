@@ -8,7 +8,10 @@ final class MenuCrashTests: XCTestCase {
         app = XCUIApplication()
         app.launchArguments = ["-uiTestDemo"]
         app.launch()
-        XCTAssertTrue(app.buttons["dock.menu"].waitForExistence(timeout: 12), "Dock menu button did not appear")
+        XCTAssertTrue(app.navigationBars.buttons["dock.menu"].waitForExistence(timeout: 12), "Toolbar menu button did not appear")
+        XCTAssertTrue(app.navigationBars.buttons["dock.create"].waitForExistence(timeout: 4), "Toolbar plus button did not appear")
+        XCTAssertLessThan(app.buttons["dock.menu"].frame.maxY, 180, "Menu button should sit in the top toolbar")
+        XCTAssertFalse(app.buttons["dock.menu"].frame.minY > 400, "Menu button must not float over the list")
         assertMenuSheetLayoutIsSmall()
     }
 

@@ -357,7 +357,6 @@ struct ReleaseSheet: View {
             defer { saving = false }
             let saved = await store.issue(plan)
             if saved {
-                VectoHaptic.success()
                 dismiss()
             } else if let alert = store.alert {
                 problem = alert

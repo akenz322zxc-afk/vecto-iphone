@@ -102,7 +102,7 @@ struct ShortagePurchaseSheet: View {
                 .foregroundStyle(VectoTheme.warning)
             HStack(alignment: .top, spacing: 10) {
                 GlassField(title: "Количество, \(line.wrappedValue.item.unit)", text: line.quantity, keyboard: .decimalPad)
-                GlassField(title: "Цена, \(data.currency)", text: line.price, keyboard: .decimalPad)
+                GlassField(title: "Цена, \(Decimal.displayCurrency(data.currency))", text: line.price, keyboard: .decimalPad)
             }
         }
         .padding(14)
