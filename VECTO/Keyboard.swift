@@ -130,10 +130,12 @@ struct RegisterPinnedBar<Bar: View>: ViewModifier {
 extension View {
     @ViewBuilder
     func vectoPinnedBar<Bar: View>(@ViewBuilder bar: () -> Bar) -> some View {
-        let chrome = bar()
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.bar)
-        safeAreaInset(edge: .top, spacing: 0) { chrome }
+        VStack(spacing: 0) {
+            bar()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(.bar)
+            self
+        }
     }
 }
 
