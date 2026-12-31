@@ -809,9 +809,6 @@ struct MainTabs: View {
                 menu = true
             }
         ))
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            Color.clear.frame(height: 52)
-        }
         .vectoDynamicTypeCap()
     }
 
