@@ -147,16 +147,21 @@ final class SwipeListTests: XCTestCase {
     }
 
     private func confirmDelete() {
-        XCTAssertTrue(app.staticTexts["Удалить запись?"].waitForExistence(timeout: 3) || app.buttons["Удалить"].waitForExistence(timeout: 2))
+        let dialog = app.buttons["dialog.delete"]
+        if dialog.waitForExistence(timeout: 4) {
+            dialog.tap()
+            return
+        }
+        XCTAssertTrue(app.staticTexts["Удалить запись?"].waitForExistence(timeout: 2), "Delete confirmation did not appear")
         let matches = app.buttons.matching(NSPredicate(format: "label == %@", "Удалить"))
         for index in 0..<matches.count {
             let button = matches.element(boundBy: index)
-            if button.identifier != "swipe.delete", button.isHittable {
+            if !button.identifier.hasPrefix("swipe."), button.isHittable {
                 button.tap()
                 return
             }
         }
-        matches.element(boundBy: max(matches.count - 1, 0)).tap()
+        XCTFail("Delete confirmation button missing")
     }
 
     private func expandFirstDateGroupIfNeeded() {

@@ -821,7 +821,9 @@ struct MainTabs: View {
                 Button("Удалить", role: .destructive) {
                     Task { await store.removeDocument(kind: item.kind, id: item.recordId, permission: item.permission) }
                 }
+                .accessibilityIdentifier("dialog.delete")
                 Button("Отмена", role: .cancel) {}
+                .accessibilityIdentifier("dialog.cancel")
             } message: { item in
                 Text("«\(item.title)» будет удалена.")
             }

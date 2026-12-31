@@ -65,7 +65,9 @@ struct CardSwipe<Content: View>: View {
                 Spacer(minLength: 0)
                 actionStack(trailing, alignment: .trailing)
             }
+            .zIndex(1)
             content()
+            .zIndex(0)
                 .offset(x: current)
                 .allowsHitTesting(abs(current) < 8)
                 .simultaneousGesture(swipe)
