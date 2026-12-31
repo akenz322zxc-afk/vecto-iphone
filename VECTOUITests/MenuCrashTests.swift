@@ -81,7 +81,15 @@ final class MenuCrashTests: XCTestCase {
             }
             if app.scrollViews.firstMatch.exists { app.scrollViews.firstMatch.swipeUp() }
             attachScreenshot("09-release-partial")
-            app.buttons["Отмена"].tap()
+            if app.buttons["release.save"].waitForExistence(timeout: 2) {
+                app.buttons["release.save"].tap()
+                _ = app.staticTexts["Выпускаем"].waitForExistence(timeout: 1)
+                    || app.activityIndicators.firstMatch.waitForExistence(timeout: 2)
+                attachScreenshot("09b-release-saving")
+                _ = app.buttons["dock.menu"].waitForExistence(timeout: 6)
+            } else {
+                app.buttons["Отмена"].tap()
+            }
         }
 
         tapDock("Обзор")
@@ -146,6 +154,17 @@ final class MenuCrashTests: XCTestCase {
         }
         tapDock("Производство")
         attachScreenshot("tour-05-production")
+        if app.staticTexts["В работе"].waitForExistence(timeout: 3) {
+            app.staticTexts["В работе"].firstMatch.tap()
+            if app.buttons["release.save"].waitForExistence(timeout: 3) {
+                app.buttons["release.save"].tap()
+                _ = app.activityIndicators.firstMatch.waitForExistence(timeout: 2)
+                attachScreenshot("tour-05c-release-saving")
+                _ = app.buttons["dock.menu"].waitForExistence(timeout: 6)
+            } else if app.buttons["Отмена"].exists {
+                app.buttons["Отмена"].tap()
+            }
+        }
         let group = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "date.group.header.")).firstMatch
         if group.waitForExistence(timeout: 3) {
             group.tap()

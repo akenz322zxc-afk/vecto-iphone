@@ -1077,6 +1077,9 @@ final class Workspace: ObservableObject {
     func issue(_ plan: ReleasePlan) async {
         CrashReporter.shared.breadcrumb("save.issue")
         if uiTesting {
+            busy = true
+            try? await Task.sleep(for: .seconds(2.4))
+            busy = false
             alert = "Выпущено \(plan.amount.display) \(plan.task.unit)"
             return
         }

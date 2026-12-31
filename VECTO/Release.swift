@@ -119,7 +119,17 @@ struct ReleaseSheet: View {
             .navigationTitle("Выпуск")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Отмена") { dismiss() }
+                        .disabled(saving)
+                }
+                if saving {
+                    ToolbarItem(placement: .confirmationAction) {
+                        ProgressView()
+                            .accessibilityLabel("Выпускаем")
+                            .accessibilityIdentifier("release.saving")
+                    }
+                }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 saveBar
@@ -242,19 +252,22 @@ struct ReleaseSheet: View {
             Button {
                 Task { await save() }
             } label: {
-                HStack(spacing: 8) {
-                    if saving { ProgressView().tint(.white) }
-                    Text(saving ? "Выпускаем…" : "Выпустить \(amountValid ? amount.display : "") \(task.unit)")
-                        .font(.headline.semibold)
+                Group {
+                    if saving {
+                        ProgressView()
+                            .tint(.white)
+                    } else {
+                        Text("Выпустить \(amountValid ? amount.display : "") \(task.unit)")
+                            .font(.headline)
+                    }
                 }
-                .foregroundStyle(.white)
                 .frame(maxWidth: .infinity)
-                .frame(height: 48)
-                .background(canSave ? VectoTheme.ink : VectoTheme.disabledFill, in: Capsule())
+                .frame(height: 44)
             }
-            .buttonStyle(PressableStyle())
-            .disabled(!canSave)
+            .vectoAction()
+            .disabled(!canSave && !saving)
             .accessibilityIdentifier("release.save")
+            .accessibilityLabel(saving ? "Выпускаем" : "Выпустить")
         }
         .padding(.horizontal, 14)
         .padding(.top, 12)

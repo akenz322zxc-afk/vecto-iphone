@@ -1018,6 +1018,12 @@ struct MainTabs: View {
                 profile = true
             }
         }
+        if store.busy {
+            ToolbarItem(placement: .topBarTrailing) {
+                ProgressView()
+                    .accessibilityLabel("Сохраняем")
+            }
+        }
     }
 
     private var pageToolbarTrailing: some View {
