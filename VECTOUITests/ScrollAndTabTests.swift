@@ -91,10 +91,16 @@ final class ScrollAndTabTests: XCTestCase {
         let pill = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Изменить остаток")).firstMatch
         if pill.waitForExistence(timeout: 3) {
             pill.tap()
-            app.swipeDown()
-            if app.buttons["Отмена"].waitForExistence(timeout: 1) { app.buttons["Отмена"].tap() }
+            if app.buttons["Закрыть"].waitForExistence(timeout: 2) {
+                app.buttons["Закрыть"].tap()
+            } else {
+                app.swipeDown()
+            }
         }
 
+        if app.buttons["Закрыть"].waitForExistence(timeout: 1) {
+            app.buttons["Закрыть"].tap()
+        }
         tapDock("Обзор")
         assertOverviewVisible(cycle: 99)
         tapDock("Склад")
@@ -155,9 +161,20 @@ final class ScrollAndTabTests: XCTestCase {
     }
 
     private func firstRow() -> XCUIElement {
+        expandFirstDateGroupIfNeeded()
         let rows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "list.row."))
+        if !rows.firstMatch.waitForExistence(timeout: 3) {
+            revealListRows()
+        }
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 6), "No list row found")
         return rows.firstMatch
+    }
+
+    private func revealListRows() {
+        let list = app.collectionViews.firstMatch.exists ? app.collectionViews.firstMatch : (app.tables.firstMatch.exists ? app.tables.firstMatch : app.scrollViews.firstMatch)
+        if list.exists {
+            list.swipeUp()
+        }
     }
 
     private func visibleRows() -> [XCUIElement] {
@@ -169,7 +186,8 @@ final class ScrollAndTabTests: XCTestCase {
         let mapped = title == "Производство" ? "Выпуск" : title
         let tab = app.tabBars.buttons[mapped]
         if tab.waitForExistence(timeout: 4) {
-            tab.tap()
+            if tab.isHittable { tab.tap() }
+            else { tab.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
             return
         }
         XCTAssertTrue(app.tabBars.buttons[title].waitForExistence(timeout: 3), "Missing tab \(title)")
@@ -178,14 +196,22 @@ final class ScrollAndTabTests: XCTestCase {
 
     private func openMenu() {
         XCTAssertTrue(app.buttons["dock.menu"].waitForExistence(timeout: 6))
-        app.buttons["dock.menu"].tap()
-        XCTAssertTrue(app.navigationBars["Меню"].waitForExistence(timeout: 6))
+        let menu = app.buttons["dock.menu"]
+        if menu.isHittable { menu.tap() }
+        else { menu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+        XCTAssertTrue(app.navigationBars["Меню"].waitForExistence(timeout: 6) || app.buttons["Готово"].waitForExistence(timeout: 2))
     }
 
     private func tapMenuRow(_ title: String) {
         let row = app.buttons["menu.row.\(title)"]
-        if row.waitForExistence(timeout: 3) { row.tap() }
-        else { app.staticTexts[title].firstMatch.tap() }
+        if !row.waitForExistence(timeout: 2) {
+            let list = app.collectionViews.firstMatch.exists ? app.collectionViews.firstMatch : app.tables.firstMatch
+            for _ in 0..<5 where !row.exists {
+                if list.exists { list.swipeUp() }
+            }
+        }
+        XCTAssertTrue(row.waitForExistence(timeout: 3), "Menu row \(title) missing")
+        row.tap()
     }
 
     private func switchToCardsIfNeeded() {
@@ -202,6 +228,11 @@ final class ScrollAndTabTests: XCTestCase {
 
     private func expandFirstDateGroupIfNeeded() {
         if app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "list.row.")).firstMatch.waitForExistence(timeout: 2) {
+            return
+        }
+        let header = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "date.group.header.")).firstMatch
+        if header.waitForExistence(timeout: 2) {
+            header.tap()
             return
         }
         let group = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "позиц")).firstMatch

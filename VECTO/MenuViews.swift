@@ -5,6 +5,7 @@ struct MenuPresenter: View {
     @Binding var presented: Bool
     var safeCover: Bool
     var onOpenTab: (SectionTab) -> Void
+    @State private var detent: PresentationDetent = .large
 
     var body: some View {
         Color.clear
@@ -13,8 +14,9 @@ struct MenuPresenter: View {
             .accessibilityHidden(true)
             .sheet(isPresented: sheetPresented) {
                 MenuSheet(presented: $presented, onOpenTab: onOpenTab)
-                    .presentationDetents([.medium, .large])
+                    .presentationDetents([.medium, .large], selection: $detent)
                     .vectoSheetChrome()
+                    .onAppear { detent = .large }
             }
             .fullScreenCover(isPresented: coverPresented) {
                 MenuSheet(presented: $presented, onOpenTab: onOpenTab)
@@ -427,7 +429,7 @@ struct MenuJumpRow: View {
         Button(action: action) {
             MenuRowLabel(title: title, subtitle: subtitle, icon: icon, badge: badge)
         }
-        .buttonStyle(PressableStyle())
+        .buttonStyle(.plain)
         .accessibilityIdentifier("menu.row.\(title)")
     }
 }
@@ -443,7 +445,7 @@ struct MenuLinkRow: View {
         NavigationLink(destination: destination()) {
             MenuRowLabel(title: title, subtitle: subtitle, icon: icon, badge: badge)
         }
-        .buttonStyle(PressableStyle())
+        .buttonStyle(.plain)
         .accessibilityIdentifier("menu.row.\(title)")
     }
 }

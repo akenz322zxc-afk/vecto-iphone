@@ -30,11 +30,7 @@ final class MenuCrashTests: XCTestCase {
         for cycle in 1...3 {
             openMenu()
             attachScreenshot("02-menu-open-\(cycle)")
-            let menu = app.scrollViews.firstMatch
-            if menu.exists {
-                menu.swipeUp()
-                menu.swipeDown()
-            }
+            scrollMenuList()
             tapMenuRow("Склад")
             XCTAssertTrue(app.buttons["dock.menu"].waitForExistence(timeout: 6))
             openMenu()
@@ -104,11 +100,7 @@ final class MenuCrashTests: XCTestCase {
         XCTAssertTrue(app.buttons["dock.menu"].waitForExistence(timeout: 12), "Sparse workspace did not reach the dock")
         openMenu()
         attachScreenshot("sparse-menu")
-        let menu = app.scrollViews.firstMatch
-        if menu.exists {
-            menu.swipeUp()
-            menu.swipeDown()
-        }
+        scrollMenuList()
         tapMenuRow("Склад")
         XCTAssertTrue(app.buttons["dock.menu"].waitForExistence(timeout: 6), "Sparse warehouse crashed")
         openMenu()
@@ -140,7 +132,11 @@ final class MenuCrashTests: XCTestCase {
         attachScreenshot("tour-03-warehouse-cards")
         tapDock("Закупки")
         attachScreenshot("tour-04-purchases")
+        let header = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "date.group.header.")).firstMatch
         let purchaseRow = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "list.row.")).firstMatch
+        if !purchaseRow.waitForExistence(timeout: 2), header.waitForExistence(timeout: 2) {
+            header.tap()
+        }
         if purchaseRow.waitForExistence(timeout: 3) {
             let start = purchaseRow.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.5))
             let end = purchaseRow.coordinate(withNormalizedOffset: CGVector(dx: 0.52, dy: 0.5))
@@ -198,11 +194,16 @@ final class MenuCrashTests: XCTestCase {
     }
 
     private func openMenu() {
+        if app.navigationBars["Меню"].exists { return }
         let menu = app.buttons["dock.menu"]
         XCTAssertTrue(menu.waitForExistence(timeout: 6))
-        menu.tap()
-        XCTAssertTrue(app.navigationBars["Меню"].waitForExistence(timeout: 6), "Menu sheet did not open")
-        XCTAssertTrue(app.staticTexts["Операции"].waitForExistence(timeout: 4) || app.buttons["Готово"].exists)
+        if menu.isHittable {
+            menu.tap()
+        } else {
+            menu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
+        XCTAssertTrue(app.navigationBars["Меню"].waitForExistence(timeout: 6) || app.buttons["Готово"].waitForExistence(timeout: 2), "Menu sheet did not open")
+        XCTAssertTrue(app.buttons["Готово"].exists || app.staticTexts["Операции"].waitForExistence(timeout: 2))
     }
 
     private func closeMenu() {
@@ -213,6 +214,14 @@ final class MenuCrashTests: XCTestCase {
         }
         XCTAssertTrue(app.buttons["dock.menu"].waitForExistence(timeout: 6), "App crashed or Menu did not close")
         XCTAssertFalse(app.navigationBars["Меню"].exists)
+    }
+
+    private func scrollMenuList() {
+        let list = app.collectionViews.firstMatch.exists ? app.collectionViews.firstMatch : app.tables.firstMatch
+        if list.exists {
+            list.swipeUp()
+            list.swipeDown()
+        }
     }
 
     private func popToDock() {
@@ -236,7 +245,8 @@ final class MenuCrashTests: XCTestCase {
         }
         let tab = app.tabBars.buttons[mapped]
         if tab.waitForExistence(timeout: 4) {
-            tab.tap()
+            if tab.isHittable { tab.tap() }
+            else { tab.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
             return
         }
         let fallback = app.tabBars.buttons[title]
@@ -246,12 +256,17 @@ final class MenuCrashTests: XCTestCase {
 
     private func tapMenuRow(_ title: String) {
         let row = app.buttons["menu.row.\(title)"]
-        if row.waitForExistence(timeout: 3) {
+        if !row.waitForExistence(timeout: 2) {
+            let list = app.collectionViews.firstMatch.exists ? app.collectionViews.firstMatch : app.tables.firstMatch
+            for _ in 0..<5 where !row.exists {
+                if list.exists { list.swipeUp() }
+            }
+        }
+        XCTAssertTrue(row.waitForExistence(timeout: 3), "Menu row \(title) missing")
+        if row.isHittable {
             row.tap()
-        } else if app.buttons[title].firstMatch.waitForExistence(timeout: 2) {
-            app.buttons[title].firstMatch.tap()
-        } else if app.staticTexts[title].waitForExistence(timeout: 2) {
-            app.staticTexts[title].firstMatch.tap()
+        } else {
+            row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         }
         _ = app.buttons["dock.menu"].waitForExistence(timeout: 6)
     }

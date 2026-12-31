@@ -278,7 +278,6 @@ struct DateGroupSection<Content: View>: View {
         } header: {
             DateGroupHeader(info: info, expanded: expanded)
         }
-        .accessibilityIdentifier("date.group.\(info.id)")
     }
 }
 
