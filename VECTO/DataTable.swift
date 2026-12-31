@@ -141,17 +141,20 @@ struct VectoTable<Item: Identifiable, RowContent: View>: View {
                 onSelect?(item)
             } label: {
                 row(item, index)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 13)
-                    .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                    .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
                     .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
             .buttonStyle(TableRowPressStyle())
-            .padding(.horizontal, 6)
+            .padding(.horizontal, 4)
             .padding(.vertical, 2)
+            .accessibilityIdentifier("list.row.\(String(describing: item.id))")
             .cardSwipe(
+                rowID: String(describing: item.id),
                 leading: leadingSwipe?(item) ?? [],
-                trailing: trailingSwipe?(item) ?? []
+                trailing: trailingSwipe?(item) ?? [],
+                cornerRadius: 12
             )
             if index < items.count - 1 {
                 ListHairline()
@@ -176,7 +179,16 @@ private struct TableRowPressStyle: ButtonStyle {
 private struct TableChrome: ViewModifier {
     let enabled: Bool
     func body(content: Content) -> some View {
-        if enabled { content.panel(0) }
+        if enabled {
+            content
+                .background(Color.white, in: RoundedRectangle(cornerRadius: VectoListMetrics.cardRadius, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: VectoListMetrics.cardRadius, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: VectoListMetrics.cardRadius, style: .continuous)
+                        .strokeBorder(Color.black.opacity(0.06), lineWidth: 0.5)
+                        .allowsHitTesting(false)
+                )
+        }
         else { content }
     }
 }
@@ -274,63 +286,21 @@ struct DateGroupSection<Content: View>: View {
     @ViewBuilder var content: () -> Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            header
+        VStack(alignment: .leading, spacing: VectoListMetrics.cardGap) {
+            VectoGroupHeader(
+                title: info.title,
+                subtitle: info.subtitle,
+                total: info.total,
+                pending: info.pending,
+                expanded: expanded,
+                collapsedCard: !expanded,
+                toggle: toggle
+            )
             if expanded {
-                ListHairline(inset: 0)
                 content()
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
-        .panel(0)
-    }
-
-    private var header: some View {
-        Button {
-            toggle()
-        } label: {
-            HStack(alignment: .center, spacing: 10) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(info.title)
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(VectoTheme.ink)
-                    HStack(spacing: 6) {
-                        Text(info.subtitle)
-                            .font(.system(size: 13, weight: .medium).monospacedDigit())
-                            .foregroundStyle(VectoTheme.muteInk)
-                        Text(info.statusTitle)
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(info.pending ? VectoTheme.warning : VectoTheme.ok)
-                            .padding(.horizontal, 8)
-                            .frame(height: 22)
-                            .background((info.pending ? VectoTheme.warning : VectoTheme.ok).opacity(0.12), in: Capsule())
-                            .accessibilityLabel(info.pending ? "Есть открытые позиции" : "Все позиции завершены")
-                    }
-                }
-                Spacer(minLength: 8)
-                if let total = info.total, !total.isEmpty {
-                    Text(total)
-                        .font(.system(size: 15, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(VectoTheme.ink)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                        .multilineTextAlignment(.trailing)
-                        .frame(minWidth: 72, alignment: .trailing)
-                }
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(VectoTheme.muteInk)
-                    .rotationEffect(.degrees(expanded ? 0 : -90))
-                    .animation(.snappy(duration: 0.22), value: expanded)
-            }
-            .padding(.horizontal, 14)
-            .frame(minHeight: 58)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PressableStyle())
-        .sensoryFeedback(.selection, trigger: expanded)
-        .accessibilityLabel("\(info.title), \(info.subtitle)")
-        .accessibilityValue(expanded ? "Развёрнуто" : "Свёрнуто")
     }
 }
 

@@ -131,6 +131,14 @@ final class MenuCrashTests: XCTestCase {
         attachScreenshot("tour-03-warehouse-cards")
         tapDock("Закупки")
         attachScreenshot("tour-04-purchases")
+        let purchaseRow = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "list.row.")).firstMatch
+        if purchaseRow.waitForExistence(timeout: 3) {
+            let start = purchaseRow.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5))
+            let end = purchaseRow.coordinate(withNormalizedOffset: CGVector(dx: 0.18, dy: 0.5))
+            start.press(forDuration: 0.05, thenDragTo: end)
+            attachScreenshot("tour-04b-purchases-swipe-delete")
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.18)).tap()
+        }
         tapDock("Производство")
         attachScreenshot("tour-05-production")
         openMenu()

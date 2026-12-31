@@ -86,7 +86,7 @@ private struct MenuScrollBody: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 22) {
                 MenuHeader()
                 MenuQuickActions(onOpenTab: openTab)
                 MenuOperationsSection(onOpenTab: openTab)
@@ -100,7 +100,7 @@ private struct MenuScrollBody: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollDismissesKeyboard(.interactively)
-        .background(Color(.systemBackground))
+        .background(Backdrop())
     }
 
     private func openTab(_ tab: SectionTab) {
@@ -227,13 +227,14 @@ struct MenuSectionCard<Content: View>: View {
     @ViewBuilder var content: () -> Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             Text(title)
                 .font(.system(size: 12.5, weight: .semibold))
                 .textCase(.uppercase)
                 .tracking(0.7)
                 .foregroundStyle(VectoTheme.mute)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 4)
             VStack(spacing: 0) { content() }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .modifier(MenuCardChrome())
@@ -245,9 +246,9 @@ struct MenuSectionCard<Content: View>: View {
 private struct MenuCardChrome: ViewModifier {
     func body(content: Content) -> some View {
         content
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .background(Color.white, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
                     .strokeBorder(Color.black.opacity(0.06), lineWidth: 0.5)
                     .allowsHitTesting(false)
             )
@@ -421,15 +422,11 @@ struct MenuRowLabel: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: icon)
-                .font(.system(size: 17.5, weight: .medium))
-                .foregroundStyle(VectoTheme.ink)
-                .frame(width: 37, height: 37)
-                .background(VectoTheme.stone, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            VectoIconTile(symbol: icon, tint: menuTint(title))
             VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.system(size: 16, weight: .medium)).foregroundStyle(VectoTheme.ink)
+                Text(title).font(.system(size: 17, weight: .semibold)).foregroundStyle(VectoTheme.ink)
                 Text(subtitle)
-                    .font(.system(size: 13))
+                    .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(VectoTheme.mute)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -442,19 +439,34 @@ struct MenuRowLabel: View {
                     .foregroundStyle(VectoTheme.ink)
                     .padding(.horizontal, 8)
                     .frame(height: 24)
-                    .background(VectoTheme.stone, in: Capsule())
+                    .background(VectoTheme.canvasSoft, in: Capsule())
             }
             Image(systemName: "chevron.right")
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(VectoTheme.mute)
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
         .overlay(alignment: .bottom) {
-            Rectangle().fill(VectoTheme.line).frame(height: 0.5).padding(.leading, 61)
+            Rectangle().fill(Color.black.opacity(0.06)).frame(height: 0.5).padding(.leading, 66)
         }
         .contentShape(Rectangle())
+    }
+}
+
+private func menuTint(_ title: String) -> Color {
+    switch title {
+    case "Касса", "История кассы": return VectoTheme.ok
+    case "Заказы", "Продажи": return VectoTheme.info
+    case "Закупки": return VectoTheme.warning
+    case "Производство": return Color(red: 0.55, green: 0.36, blue: 0.18)
+    case "Склад", "Продукция": return VectoTheme.ink
+    case "Рецепты": return Color(red: 0.45, green: 0.28, blue: 0.62)
+    case "Контрагенты": return Color(red: 0.18, green: 0.42, blue: 0.55)
+    case "Чат", "Задачи", "Календарь", "Сотрудники": return VectoTheme.info
+    case "Отчёты": return VectoTheme.ok
+    default: return VectoTheme.ink
     }
 }
 

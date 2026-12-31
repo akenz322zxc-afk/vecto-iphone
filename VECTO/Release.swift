@@ -4,6 +4,7 @@ struct ProductionCard: View {
     let task: Production
     let canRelease: Bool
     let release: () -> Void
+    var remove: (() -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -42,7 +43,18 @@ struct ProductionCard: View {
                     ActionPill(title: "Выпустить", icon: "checkmark", filled: true, action: release)
                 }
             }
-        }.panel()
+        }
+        .vectoItemCard()
+        .cardSwipe(rowID: "production-\(task.id)", trailing: {
+            var actions: [CardSwipeAction] = []
+            if task.status == "pending" && canRelease {
+                actions.append(CardSwipeAction("Выпустить", icon: "checkmark", run: release))
+            }
+            if let remove {
+                actions.append(CardSwipeAction("Удалить", icon: "trash", destructive: true, run: remove))
+            }
+            return actions
+        }())
     }
 }
 
@@ -51,6 +63,7 @@ struct ProductionTable: View {
     let canRelease: Bool
     var embedded = false
     let release: (Production) -> Void
+    var remove: ((Production) -> Void)? = nil
 
     var body: some View {
         VectoTable(
@@ -64,9 +77,14 @@ struct ProductionTable: View {
                 if row.status == "pending" && canRelease { release(row) }
             },
             trailingSwipe: { row in
-                row.status == "pending" && canRelease
-                    ? [CardSwipeAction("Выпустить", icon: "checkmark", run: { release(row) })]
-                    : []
+                var actions: [CardSwipeAction] = []
+                if row.status == "pending" && canRelease {
+                    actions.append(CardSwipeAction("Выпустить", icon: "checkmark", run: { release(row) }))
+                }
+                if let remove {
+                    actions.append(CardSwipeAction("Удалить", icon: "trash", destructive: true, run: { remove(row) }))
+                }
+                return actions
             }
         ) { row, _ in
             productionRow(row)

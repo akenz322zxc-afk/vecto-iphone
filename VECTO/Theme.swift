@@ -921,11 +921,7 @@ struct StatTile: View {
 struct LoadingGlass: View {
     var text = "Загружаем…"
     var body: some View {
-        HStack(spacing: 10) {
-            ProgressView()
-            Text(text).font(.subheadline).foregroundStyle(VectoTheme.mute)
-        }
-        .frame(maxWidth: .infinity, minHeight: 72)
-        .glassCard()
+        VectoListSkeleton(rows: 5)
+            .accessibilityLabel(text)
     }
 }
