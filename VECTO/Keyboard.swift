@@ -133,15 +133,7 @@ extension View {
         let chrome = bar()
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(.bar)
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            safeAreaBar(edge: .top, spacing: 0) { chrome }
-        } else {
-            safeAreaInset(edge: .top, spacing: 0) { chrome }
-        }
-        #else
         safeAreaInset(edge: .top, spacing: 0) { chrome }
-        #endif
     }
 }
 

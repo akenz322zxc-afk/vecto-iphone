@@ -315,9 +315,20 @@ final class MenuCrashTests: XCTestCase {
         XCTAssertTrue(app.buttons["dock.menu"].waitForExistence(timeout: 4), "Dock did not return after leaving a pushed page")
     }
 
+    private func expandMinimizedTabBar() {
+        let overview = app.tabBars.buttons["Обзор"]
+        if overview.exists && overview.isHittable { return }
+        let minimized = app.tabBars.buttons.firstMatch
+        guard minimized.exists else { return }
+        if minimized.isHittable { minimized.tap() }
+        else { minimized.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+        _ = overview.waitForExistence(timeout: 2)
+    }
+
     private func tapDock(_ title: String) {
         let mapped = title == "Производство" ? "Выпуск" : title
         dismissCoveringSheet()
+        expandMinimizedTabBar()
         let identified = app.buttons["dock.tab.\(title)"]
         if identified.waitForExistence(timeout: 1) {
             identified.tap()
@@ -325,6 +336,7 @@ final class MenuCrashTests: XCTestCase {
         }
         if !app.tabBars.buttons[mapped].exists || !app.tabBars.buttons[mapped].isHittable {
             restoreChrome()
+            expandMinimizedTabBar()
         }
         let tab = app.tabBars.buttons[mapped]
         if tab.waitForExistence(timeout: 4) {
