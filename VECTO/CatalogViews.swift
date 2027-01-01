@@ -21,9 +21,13 @@ struct RecipesBoard: View {
         }
         List {
             Section {
-                SearchCapsule(prompt: "Найти рецепт или сырьё", text: $query)
-                ViewModeToggle(mode: $viewMode)
-                SummaryToggle(expanded: $summaryOpen)
+                ListControlRow(
+                    prompt: "Найти рецепт или сырьё",
+                    query: $query,
+                    viewMode: $viewMode,
+                    overflow: recipeOverflow
+                )
+                .vectoClearListRow()
                 if summaryOpen { recipeKpis(rows) }
             }
             if data.recipes == nil {
@@ -32,11 +36,17 @@ struct RecipesBoard: View {
                 EmptyGlass(icon: "book", title: query.isEmpty ? "Рецептов нет" : "Ничего не найдено",
                            text: "Добавьте первый рецепт: выход и состав сырья.",
                            actionTitle: data.access.allows("recipes") ? "Новый рецепт" : nil) { creating = true }
-            } else if (VectoViewMode(rawValue: viewMode) ?? .cards) == .table {
-                recipeTable(items)
             } else {
-                ForEach(items) { recipe in
-                    recipeListRow(recipe)
+                Section {
+                    if (VectoViewMode(rawValue: viewMode) ?? .cards) == .table {
+                        recipeTable(items)
+                    } else {
+                        ForEach(items) { recipe in
+                            recipeListRow(recipe)
+                        }
+                    }
+                } header: {
+                    ListCountHeader(count: items.count)
                 }
             }
         }
@@ -61,6 +71,23 @@ struct RecipesBoard: View {
                 editing = recipe
             }.vectoSheetChrome()
         }
+    }
+
+    private var recipeOverflow: [ListOverflowAction] {
+        var items: [ListOverflowAction] = []
+        if data.access.allows("recipes") {
+            items.append(ListOverflowAction(id: "new-recipe", title: "Новый рецепт", icon: "plus") {
+                creating = true
+            })
+        }
+        items.append(ListOverflowAction(
+            id: "recipe-summary",
+            title: summaryOpen ? "Свернуть сводку" : "Показать сводку",
+            icon: summaryOpen ? "chevron.up" : "chevron.down"
+        ) {
+            summaryOpen.toggle()
+        })
+        return items
     }
 
     private func recipeTable(_ items: [Recipe]) -> some View {
@@ -517,7 +544,6 @@ struct PartnersBoard: View {
     @EnvironmentObject private var store: Workspace
     @State private var query = ""
     @State private var creating = false
-    @State private var summaryOpen = false
     @State private var kindFilter = "all"
     @State private var editingPartner: Partner?
     @State private var pendingDelete: Partner?
@@ -535,9 +561,13 @@ struct PartnersBoard: View {
         }
         List {
             Section {
-                SearchCapsule(prompt: "Найти контрагента", text: $query)
-                ViewModeToggle(mode: $viewMode)
-                SummaryToggle(expanded: $summaryOpen)
+                ListControlRow(
+                    prompt: "Найти контрагента",
+                    query: $query,
+                    viewMode: $viewMode,
+                    overflow: partnerOverflow
+                )
+                .vectoClearListRow()
             }
             if let partnersError = data.partnersError {
                 Text(partnersError)
@@ -546,12 +576,19 @@ struct PartnersBoard: View {
             if data.partners == nil && data.partnersError == nil {
                 Text("Не удалось загрузить контрагентов. Потяните вниз для обновления.")
             } else if items.isEmpty && data.partners != nil {
-                EmptyGlass(icon: "person.2", title: "Контрагентов нет", text: "Добавьте поставщика или покупателя.")
-            } else if (VectoViewMode(rawValue: viewMode) ?? .cards) == .table {
-                partnerTable(items)
+                EmptyGlass(icon: "person.2", title: "Контрагентов нет", text: "Добавьте поставщика или покупателя.",
+                           actionTitle: data.access.allows("counterparties") ? "Добавить" : nil) { creating = true }
             } else {
-                ForEach(items) { partner in
-                    partnerListRow(partner)
+                Section {
+                    if (VectoViewMode(rawValue: viewMode) ?? .cards) == .table {
+                        partnerTable(items)
+                    } else {
+                        ForEach(items) { partner in
+                            partnerListRow(partner)
+                        }
+                    }
+                } header: {
+                    ListCountHeader(count: items.count)
                 }
             }
         }
@@ -575,6 +612,15 @@ struct PartnersBoard: View {
         }
         .sheet(isPresented: $creating) { PartnerSheet().vectoSheetChrome() }
         .sheet(item: $editingPartner) { partner in PartnerSheet(partner: partner).vectoSheetChrome() }
+    }
+
+    private var partnerOverflow: [ListOverflowAction] {
+        guard data.access.allows("counterparties") else { return [] }
+        return [
+            ListOverflowAction(id: "new-partner", title: "Добавить", icon: "plus") {
+                creating = true
+            }
+        ]
     }
 
     private func partnerKpi(_ title: String, _ value: String) -> some View {

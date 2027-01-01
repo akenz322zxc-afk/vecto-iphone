@@ -14,6 +14,7 @@ final class SwipeListTests: XCTestCase {
     func testWarehouseSwipeDeleteCancelAndRemoveOnce() throws {
         tapDock("Склад")
         XCTAssertTrue(app.staticTexts["list.count"].waitForExistence(timeout: 6) || app.staticTexts["Найдено"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["list.overflow"].waitForExistence(timeout: 4), "Warehouse overflow missing")
         let before = listCount()
         XCTAssertGreaterThan(before, 1)
 
@@ -37,6 +38,7 @@ final class SwipeListTests: XCTestCase {
     func testPurchasesSwipeDeleteCancelAndRemoveOnce() throws {
         tapDock("Закупки")
         XCTAssertTrue(app.staticTexts["list.count"].waitForExistence(timeout: 6) || app.staticTexts["Найдено"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["list.overflow"].waitForExistence(timeout: 4), "Purchases overflow missing")
         expandFirstDateGroupIfNeeded()
         let before = listCount()
         XCTAssertGreaterThan(before, 1)

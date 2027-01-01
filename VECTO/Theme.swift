@@ -398,7 +398,7 @@ struct ActionPill: View {
             }
             .foregroundStyle(labelColor)
             .padding(.horizontal, 14)
-            .frame(height: 34)
+            .frame(height: 36)
             .background {
                 if filled || !enabled {
                     Capsule().fill(fillColor)
@@ -413,7 +413,7 @@ struct ActionPill: View {
         }
         .modifier(ActionPillPress(filled: filled || !enabled))
         .modifier(ActionPillChrome(filled: filled, enabled: enabled))
-        .frame(minHeight: 44)
+        .frame(minHeight: 36)
         .fixedSize(horizontal: true, vertical: false)
     }
 
@@ -690,7 +690,7 @@ struct SummaryToggle: View {
                     .font(.caption.weight(.semibold))
             }
             .foregroundStyle(VectoTheme.ink)
-            .frame(minHeight: 44)
+            .frame(minHeight: 32)
         }.buttonStyle(PressableStyle())
         .sensoryFeedback(.selection, trigger: expanded)
     }

@@ -273,8 +273,171 @@ struct VectoListSkeleton: View {
     }
 }
 
+struct ListOverflowAction: Identifiable {
+    let id: String
+    let title: String
+    var icon: String = "ellipsis"
+    var disabled = false
+    let run: () -> Void
+}
+
+struct ListControlRow: View {
+    let prompt: String
+    @Binding var query: String
+    @Binding var viewMode: String
+    var overflow: [ListOverflowAction] = []
+
+    var body: some View {
+        HStack(spacing: 8) {
+            SearchCapsule(prompt: prompt, text: $query)
+            ViewModeToggle(mode: $viewMode)
+            if !overflow.isEmpty {
+                ListOverflowMenu(actions: overflow)
+            }
+        }
+        .accessibilityIdentifier("list.controls")
+    }
+}
+
+struct ListOverflowMenu: View {
+    let actions: [ListOverflowAction]
+
+    var body: some View {
+        Menu {
+            ForEach(actions) { action in
+                Button {
+                    action.run()
+                } label: {
+                    Label(action.title, systemImage: action.icon)
+                }
+                .disabled(action.disabled)
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(VectoTheme.ink)
+                .frame(width: 40, height: 40)
+                .contentShape(Circle())
+        }
+        .vectoGlass(Circle(), interactive: true)
+        .accessibilityLabel("Ещё действия")
+        .accessibilityIdentifier("list.overflow")
+    }
+}
+
+struct ListCountHeader: View {
+    let count: Int
+    var time: String? = nil
+    var stale = false
+    var actionTitle: String? = nil
+    var actionIcon: String? = nil
+    var actionFilled = false
+    var actionDisabled = false
+    var action: (() -> Void)? = nil
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 8) {
+            HStack(spacing: 4) {
+                Text("Найдено")
+                Text(String(count))
+                    .monospacedDigit()
+                    .fontWeight(.semibold)
+                    .accessibilityIdentifier("list.count")
+                if stale {
+                    Image(systemName: "wifi.slash")
+                } else if let time, !time.isEmpty {
+                    Text("·")
+                    Text(time)
+                        .monospacedDigit()
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            Spacer(minLength: 8)
+            if let actionTitle, let action {
+                ActionPill(title: actionTitle, icon: actionIcon, filled: actionFilled, action: action)
+                    .disabled(actionDisabled)
+                    .accessibilityIdentifier("list.bulk")
+            }
+        }
+        .textCase(nil)
+    }
+}
+
+struct CompactStatStrip: View {
+    let leading: String
+    var mid: String? = nil
+    var trailing: String? = nil
+    var trailingWarn = false
+    var trailingAction: (() -> Void)? = nil
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(leading)
+                .font(.subheadline.weight(.semibold).monospacedDigit())
+                .foregroundStyle(VectoTheme.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            Spacer(minLength: 8)
+            if let mid, !mid.isEmpty {
+                Text(mid)
+                    .font(.caption.weight(.medium).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            if let trailing, !trailing.isEmpty {
+                if let trailingAction {
+                    Button(action: trailingAction) {
+                        Text(trailing)
+                            .font(.caption.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(trailingWarn ? VectoTheme.warning : Color.secondary)
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    Text(trailing)
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(trailingWarn ? VectoTheme.warning : Color.secondary)
+                }
+            }
+        }
+        .padding(.horizontal, 12)
+        .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+        .vectoGlass(Capsule(), interactive: trailingAction != nil)
+        .accessibilityIdentifier("list.stats")
+    }
+}
+
+struct CompactSummaryToggle: View {
+    @Binding var expanded: Bool
+
+    var body: some View {
+        Button {
+            withAnimation(.snappy(duration: 0.22)) { expanded.toggle() }
+        } label: {
+            HStack(spacing: 6) {
+                Text(expanded ? "Свернуть сводку" : "Показать сводку")
+                    .font(.footnote.weight(.semibold))
+                Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                    .font(.caption2.weight(.semibold))
+            }
+            .foregroundStyle(VectoTheme.ink)
+            .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .sensoryFeedback(.selection, trigger: expanded)
+        .accessibilityIdentifier("overview.summary.toggle")
+    }
+}
+
 extension View {
     func vectoItemCard(padding: CGFloat = VectoListMetrics.innerPadding) -> some View {
         modifier(VectoListCardChrome(padding: padding))
+    }
+
+    func vectoClearListRow() -> some View {
+        listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
     }
 }

@@ -1,5 +1,11 @@
 import SwiftUI
 
+enum DateGroupBulkCommand: Equatable {
+    case idle
+    case expand
+    case collapse
+}
+
 enum VectoViewMode: String {
     case table
     case cards
@@ -127,7 +133,8 @@ struct VectoTable<Item: Identifiable, RowContent: View>: View {
                     .frame(width: column.width, alignment: column.alignment)
             }
         }
-        .padding(.horizontal, 14)
+        .padding(.leading, 14)
+        .padding(.trailing, 18)
         .padding(.vertical, 10)
         .overlay(alignment: .bottom) {
             ListHairline(inset: 0)
@@ -247,27 +254,6 @@ struct DateGroupInfo: Identifiable, Hashable {
     }
 }
 
-struct DateExpandToggle: View {
-    let expandedAll: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button {
-            VectoHaptic.tap()
-            action()
-        } label: {
-            Text(expandedAll ? "Свернуть все" : "Развернуть все")
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(VectoTheme.ink)
-                .padding(.horizontal, 12)
-                .frame(height: 36)
-        }
-        .buttonStyle(.plain)
-        .vectoGlass(Capsule(), interactive: true)
-        .frame(minHeight: 44)
-    }
-}
-
 struct DateGroupSection<Content: View>: View {
     let info: DateGroupInfo
     @Binding var expanded: Bool
@@ -322,6 +308,8 @@ struct DateGroupedBoard<Item: Identifiable, Rows: View>: View {
     let date: (Item) -> String
     let pending: (Item) -> Bool
     let total: ([Item]) -> String?
+    var bulkCommand: DateGroupBulkCommand = .idle
+    var onBulkConsumed: (() -> Void)? = nil
     @ViewBuilder var rows: ([Item]) -> Rows
 
     @State private var expanded: Set<String> = []
@@ -336,15 +324,6 @@ struct DateGroupedBoard<Item: Identifiable, Rows: View>: View {
         let keys = grouped.map(\.key)
         let pendingKeys = Set(grouped.filter { $0.items.contains(where: pending) }.map(\.key))
         Group {
-            Section {
-                DateExpandToggle(expandedAll: !keys.isEmpty && keys.allSatisfy { expanded.contains($0) }) {
-                    if keys.allSatisfy({ expanded.contains($0) }) {
-                        expanded = []
-                    } else {
-                        expanded = Set(keys)
-                    }
-                }
-            }
             ForEach(grouped, id: \.key) { group in
                 DateGroupSection(
                     info: DateGroupInfo(
@@ -365,6 +344,21 @@ struct DateGroupedBoard<Item: Identifiable, Rows: View>: View {
         .onChange(of: keys) { _, next in
             if !primed { prime(keys: next, pending: pendingKeys) }
         }
+        .onChange(of: bulkCommand) { _, command in
+            apply(command, keys: keys)
+        }
+    }
+
+    private func apply(_ command: DateGroupBulkCommand, keys: [String]) {
+        switch command {
+        case .idle:
+            return
+        case .expand:
+            expanded = Set(keys)
+        case .collapse:
+            expanded = []
+        }
+        onBulkConsumed?()
     }
 
     private func expandedBinding(for key: String) -> Binding<Bool> {
