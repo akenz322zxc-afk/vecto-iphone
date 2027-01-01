@@ -1,11 +1,12 @@
 name: VECTO UI tests
 on:
-  push:
   pull_request:
+  push:
+    branches: [main]
 permissions:
   contents: read
 concurrency:
-  group: vecto-ui-tests-${{ github.ref }}
+  group: ui-tests-${{ github.ref }}
   cancel-in-progress: true
 env:
   DERIVED_DATA: /tmp/vecto-derived
@@ -117,6 +118,7 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
         shard:
           - name: scroll
