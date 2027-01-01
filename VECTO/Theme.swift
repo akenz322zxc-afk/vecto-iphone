@@ -35,7 +35,9 @@ enum VectoTheme {
     static let controlRadius: CGFloat = 14
     static let hairline: CGFloat = 0.5
     static let hairlineColor = Color.black.opacity(0.06)
-    static let dockClearance: CGFloat = 128
+    static let dockClearance: CGFloat = 96
+    static let dockExpandedHeight: CGFloat = 62
+    static let dockCompactHeight: CGFloat = 44
     static let ringTrack = Color(red: 0.922, green: 0.914, blue: 0.902)
     static let pageInset: CGFloat = 16
     static let space4: CGFloat = 4

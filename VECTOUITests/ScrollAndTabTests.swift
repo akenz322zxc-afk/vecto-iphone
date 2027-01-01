@@ -8,8 +8,9 @@ final class ScrollAndTabTests: XCTestCase {
         app = XCUIApplication()
         app.launchArguments = ["-uiTestDemo"]
         app.launch()
-        XCTAssertTrue(app.navigationBars.buttons["dock.menu"].waitForExistence(timeout: 12), "Toolbar menu button did not appear")
-        XCTAssertLessThan(app.buttons["dock.menu"].frame.maxY, 180, "Menu button should sit in the top toolbar")
+        XCTAssertTrue(app.buttons["dock.menu"].waitForExistence(timeout: 12), "Dock menu button did not appear")
+        XCTAssertGreaterThan(app.buttons["dock.menu"].frame.minY, 400, "Menu button should sit in the bottom dock")
+        XCTAssertFalse(app.navigationBars.buttons["dock.menu"].exists, "Menu button must not sit in the top toolbar")
     }
 
     func testScrollStartsOnWarehouseTableRow() throws {
@@ -70,7 +71,8 @@ final class ScrollAndTabTests: XCTestCase {
         XCTAssertTrue(app.textFields.firstMatch.waitForExistence(timeout: 5) || app.searchFields.firstMatch.waitForExistence(timeout: 2), "Warehouse search missing")
         XCTAssertTrue(app.buttons["view.mode.table"].waitForExistence(timeout: 4) || app.buttons["Таблица"].waitForExistence(timeout: 2))
         XCTAssertTrue(overflowControl().waitForExistence(timeout: 4), "Warehouse overflow missing")
-        XCTAssertTrue(app.buttons["dock.create"].exists, "Toolbar plus must stay available")
+        XCTAssertTrue(app.buttons["dock.create"].exists, "Dock plus must stay available")
+        XCTAssertGreaterThan(app.buttons["dock.create"].frame.minY, 400, "Plus must sit in the bottom dock")
         overflowControl().tap()
         XCTAssertTrue(app.buttons["Массово"].waitForExistence(timeout: 3), "Массово should stay in the overflow menu")
         dismissOverflow()
@@ -135,7 +137,67 @@ final class ScrollAndTabTests: XCTestCase {
         assertOverviewVisible(cycle: 99)
         tapDock("Склад")
         assertWarehouseVisible(cycle: 99)
-        XCTAssertTrue(app.navigationBars.buttons["dock.menu"].isHittable)
+        XCTAssertTrue(app.buttons["dock.menu"].isHittable)
+    }
+
+    func testDockShrinksOnScrollAndTabsStayTappable() throws {
+        tapDock("Склад")
+        switchToTableIfNeeded()
+        let list = scrollSurface()
+        XCTAssertTrue(list.waitForExistence(timeout: 4), "Warehouse list missing")
+        attachScreenshot("dock-expanded-warehouse")
+        XCTAssertGreaterThan(app.buttons["dock.menu"].frame.height, 50, "Expanded dock should keep the tall capsule")
+        app.buttons["dock.create"].tap()
+        XCTAssertTrue(app.navigationBars["Быстрые действия"].waitForExistence(timeout: 5), "Plus sheet did not open while the dock was expanded")
+        app.swipeDown()
+        XCTAssertTrue(app.buttons["dock.create"].waitForExistence(timeout: 4))
+        app.buttons["dock.menu"].tap()
+        XCTAssertTrue(app.navigationBars["Меню"].waitForExistence(timeout: 6), "Menu sheet did not open while the dock was expanded")
+        if app.buttons["Готово"].exists { app.buttons["Готово"].tap() }
+        XCTAssertTrue(app.buttons["dock.menu"].waitForExistence(timeout: 4))
+        list.swipeUp()
+        list.swipeUp()
+        attachScreenshot("dock-compact-warehouse")
+        XCTAssertTrue(app.otherElements["dock.compact"].waitForExistence(timeout: 3) || app.buttons["dock.menu"].frame.height < 54, "Dock should shrink on scroll down")
+        for title in ["Обзор", "Склад", "Закупки", "Производство"] {
+            let tab = app.buttons["dock.tab.\(title)"]
+            XCTAssertTrue(tab.waitForExistence(timeout: 3), "Compact dock missing tab \(title)")
+            XCTAssertTrue(tab.isHittable, "Compact dock tab \(title) must stay tappable")
+        }
+        XCTAssertTrue(app.buttons["dock.create"].isHittable, "Plus must stay tappable while shrunk")
+        XCTAssertTrue(app.buttons["dock.menu"].isHittable, "Menu must stay tappable while shrunk")
+        app.buttons["dock.create"].tap()
+        XCTAssertTrue(app.navigationBars["Быстрые действия"].waitForExistence(timeout: 5), "Plus sheet did not open while the dock was shrunk")
+        app.swipeDown()
+        XCTAssertTrue(app.buttons["dock.create"].waitForExistence(timeout: 4))
+        app.buttons["dock.menu"].tap()
+        XCTAssertTrue(app.navigationBars["Меню"].waitForExistence(timeout: 6), "Menu sheet did not open while the dock was shrunk")
+        if app.buttons["Готово"].exists { app.buttons["Готово"].tap() }
+        XCTAssertTrue(app.buttons["dock.tab.Закупки"].waitForExistence(timeout: 4))
+        app.buttons["dock.tab.Закупки"].tap()
+        XCTAssertTrue(app.navigationBars["Закупки"].waitForExistence(timeout: 5), "Tab tap in the shrunk dock did not open Purchases")
+        XCTAssertTrue(app.staticTexts["list.count"].waitForExistence(timeout: 4) || app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "date.group.header.")).firstMatch.waitForExistence(timeout: 3), "Purchases content blank after compact tab tap")
+    }
+
+    func testLastWarehouseRowScrollsAboveDock() throws {
+        tapDock("Склад")
+        switchToTableIfNeeded()
+        let list = scrollSurface()
+        XCTAssertTrue(list.waitForExistence(timeout: 4))
+        for _ in 0..<8 { list.swipeUp() }
+        let rows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "list.row."))
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 4), "No warehouse rows after scrolling to the end")
+        let dockTop = app.buttons["dock.menu"].frame.minY
+        var lastVisible: XCUIElement?
+        for index in 0..<rows.count {
+            let row = rows.element(boundBy: index)
+            if row.exists, row.frame.height > 20, row.frame.minY > 80 {
+                lastVisible = row
+            }
+        }
+        let row = try XCTUnwrap(lastVisible, "Last warehouse row missing")
+        XCTAssertLessThan(row.frame.maxY, dockTop - 2, "Last warehouse row is covered by the dock")
+        attachScreenshot("warehouse-last-row-above-dock")
     }
 
     private func assertScrollStartsOnRow(context: String) {
@@ -174,7 +236,7 @@ final class ScrollAndTabTests: XCTestCase {
     }
 
     private func visibleHittableRow(in query: XCUIElementQuery) -> XCUIElement? {
-        let dockTop = app.tabBars.firstMatch.exists ? app.tabBars.firstMatch.frame.minY - 8 : 10_000
+        let dockTop = app.buttons["dock.menu"].exists ? app.buttons["dock.menu"].frame.minY - 8 : 10_000
         for index in 0..<query.count {
             let row = query.element(boundBy: index)
             let frame = row.frame
@@ -197,23 +259,23 @@ final class ScrollAndTabTests: XCTestCase {
         let marker = app.staticTexts["Обзор склада"].firstMatch
         let alt = app.navigationBars["Обзор склада"]
         XCTAssertTrue(marker.waitForExistence(timeout: 5) || alt.waitForExistence(timeout: 2) || app.staticTexts["Стоимость склада"].waitForExistence(timeout: 2), "Overview blank on cycle \(cycle)")
-        XCTAssertTrue(app.navigationBars.buttons["dock.menu"].isHittable, "Toolbar menu missing on Overview cycle \(cycle)")
+        XCTAssertTrue(app.buttons["dock.menu"].isHittable, "Dock menu missing on Overview cycle \(cycle)")
     }
 
     private func assertWarehouseVisible(cycle: Int) {
         XCTAssertTrue(app.staticTexts["list.count"].waitForExistence(timeout: 5) || app.navigationBars["Склад"].waitForExistence(timeout: 2), "Warehouse blank on cycle \(cycle)")
         XCTAssertTrue(firstRow().waitForExistence(timeout: 4), "Warehouse rows missing on cycle \(cycle)")
-        XCTAssertTrue(app.navigationBars.buttons["dock.menu"].isHittable)
+        XCTAssertTrue(app.buttons["dock.menu"].isHittable)
     }
 
     private func assertPurchasesVisible(cycle: Int) {
         XCTAssertTrue(app.navigationBars["Закупки"].waitForExistence(timeout: 5) || app.staticTexts["list.count"].waitForExistence(timeout: 2), "Purchases blank on cycle \(cycle)")
-        XCTAssertTrue(app.navigationBars.buttons["dock.menu"].isHittable)
+        XCTAssertTrue(app.buttons["dock.menu"].isHittable)
     }
 
     private func assertProductionVisible(cycle: Int) {
         XCTAssertTrue(app.navigationBars["Производство"].waitForExistence(timeout: 5) || app.staticTexts["list.count"].waitForExistence(timeout: 2), "Production blank on cycle \(cycle)")
-        XCTAssertTrue(app.navigationBars.buttons["dock.menu"].isHittable)
+        XCTAssertTrue(app.buttons["dock.menu"].isHittable)
     }
 
     private func overflowControl() -> XCUIElement {
@@ -254,15 +316,16 @@ final class ScrollAndTabTests: XCTestCase {
     }
 
     private func tapDock(_ title: String) {
-        let mapped = title == "Производство" ? "Выпуск" : title
-        let tab = app.tabBars.buttons[mapped]
-        if tab.waitForExistence(timeout: 4) {
-            if tab.isHittable { tab.tap() }
-            else { tab.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
-            return
-        }
-        XCTAssertTrue(app.tabBars.buttons[title].waitForExistence(timeout: 3), "Missing tab \(title)")
-        app.tabBars.buttons[title].tap()
+        let tab = app.buttons["dock.tab.\(title)"]
+        XCTAssertTrue(tab.waitForExistence(timeout: 4), "Missing tab \(title)")
+        if tab.isHittable { tab.tap() }
+        else { tab.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+    }
+
+    private func scrollSurface() -> XCUIElement {
+        if app.tables.firstMatch.exists { return app.tables.firstMatch }
+        if app.collectionViews.firstMatch.exists { return app.collectionViews.firstMatch }
+        return app.scrollViews.firstMatch
     }
 
     private func openMenu() {

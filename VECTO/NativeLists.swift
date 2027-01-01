@@ -216,6 +216,7 @@ extension View {
             .contentMargins(.bottom, 12, for: .scrollContent)
             .contentMargins(.trailing, 2, for: .scrollContent)
             .vectoScrollEdges()
+            .vectoTrackDockScroll()
             .vectoDynamicTypeCap()
     }
 

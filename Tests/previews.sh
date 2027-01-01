@@ -181,9 +181,9 @@ if old_main not in s:
     raise SystemExit("preview patch missed MainTabs call")
 s = s.replace(old_main, new_main, 1)
 
-old_inset = "        nativeTabs"
+old_inset = "        retainedTabs"
 new_inset = '''
-        nativeTabs
+        retainedTabs
         .task {
             guard ProcessInfo.processInfo.arguments.last == "Обзор" else { return }
             try? await Task.sleep(for: .seconds(1))

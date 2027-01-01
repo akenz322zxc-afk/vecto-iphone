@@ -8,10 +8,11 @@ final class MenuCrashTests: XCTestCase {
         app = XCUIApplication()
         app.launchArguments = ["-uiTestDemo"]
         app.launch()
-        XCTAssertTrue(app.navigationBars.buttons["dock.menu"].waitForExistence(timeout: 12), "Toolbar menu button did not appear")
-        XCTAssertTrue(app.navigationBars.buttons["dock.create"].waitForExistence(timeout: 4), "Toolbar plus button did not appear")
-        XCTAssertLessThan(app.buttons["dock.menu"].frame.maxY, 180, "Menu button should sit in the top toolbar")
-        XCTAssertFalse(app.buttons["dock.menu"].frame.minY > 400, "Menu button must not float over the list")
+        XCTAssertTrue(app.buttons["dock.menu"].waitForExistence(timeout: 12), "Dock menu button did not appear")
+        XCTAssertTrue(app.buttons["dock.create"].waitForExistence(timeout: 4), "Dock plus button did not appear")
+        XCTAssertGreaterThan(app.buttons["dock.menu"].frame.minY, 400, "Menu button should sit in the bottom dock")
+        XCTAssertFalse(app.navigationBars.buttons["dock.menu"].exists, "Menu button must not sit in the top toolbar")
+        XCTAssertFalse(app.navigationBars.buttons["dock.create"].exists, "Plus button must not sit in the top toolbar")
         assertMenuSheetLayoutIsSmall()
     }
 
@@ -131,10 +132,18 @@ final class MenuCrashTests: XCTestCase {
         let warehouseList = scrollSurface()
         if warehouseList.exists {
             warehouseList.swipeUp()
+            warehouseList.swipeUp()
             attachScreenshot("tour-02b-warehouse-scrolled-status")
             XCTAssertTrue(app.staticTexts["warehouse.columns"].waitForExistence(timeout: 3) || app.otherElements["warehouse.columns"].waitForExistence(timeout: 1), "Warehouse column header should stay visible while scrolling")
+            assertAllDockTabsVisible(context: "Warehouse scrolled")
+            XCTAssertTrue(app.buttons["dock.create"].isHittable, "Plus must stay tappable while the dock is shrunk")
+            XCTAssertTrue(app.buttons["dock.menu"].isHittable, "Menu must stay tappable while the dock is shrunk")
+            warehouseList.swipeDown()
             warehouseList.swipeDown()
         }
+        openCreateSheet()
+        attachScreenshot("tour-02c-plus-sheet")
+        dismissCreateSheet()
         switchToCardsIfNeeded()
         attachScreenshot("tour-03-warehouse-cards")
         tapDock("Закупки")
@@ -254,7 +263,7 @@ final class MenuCrashTests: XCTestCase {
             }
         }
         dismissNotice(timeout: hadSheet ? 3 : 0)
-        _ = app.tabBars.firstMatch.waitForExistence(timeout: 6)
+        _ = app.buttons["dock.menu"].waitForExistence(timeout: 6)
     }
 
     private func restoreChrome() {
@@ -287,7 +296,7 @@ final class MenuCrashTests: XCTestCase {
     private func dismissCoveringSheet() {
         let bulk = app.navigationBars["Закупка списком"]
         let release = app.navigationBars["Выпуск"]
-        guard bulk.exists || (app.buttons["Отмена"].exists && !app.tabBars.firstMatch.isHittable && !release.exists) else { return }
+        guard bulk.exists || (app.buttons["Отмена"].exists && !app.buttons["dock.menu"].isHittable && !release.exists) else { return }
         if app.buttons["Отмена"].exists {
             app.buttons["Отмена"].tap()
             _ = bulk.waitForNonExistence(timeout: 3)
@@ -324,38 +333,39 @@ final class MenuCrashTests: XCTestCase {
         XCTAssertTrue(app.buttons["dock.menu"].waitForExistence(timeout: 4), "Dock did not return after leaving a pushed page")
     }
 
-    private func expandMinimizedTabBar() {
-        let overview = app.tabBars.buttons["Обзор"]
-        if overview.exists && overview.isHittable { return }
-        let minimized = app.tabBars.buttons.firstMatch
-        guard minimized.exists else { return }
-        if minimized.isHittable { minimized.tap() }
-        else { minimized.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
-        _ = overview.waitForExistence(timeout: 2)
+    private func tapDock(_ title: String) {
+        dismissCoveringSheet()
+        let identified = app.buttons["dock.tab.\(title)"]
+        XCTAssertTrue(identified.waitForExistence(timeout: 4), "Missing dock tab \(title)")
+        if identified.isHittable { identified.tap() }
+        else { identified.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
     }
 
-    private func tapDock(_ title: String) {
-        let mapped = title == "Производство" ? "Выпуск" : title
-        dismissCoveringSheet()
-        expandMinimizedTabBar()
-        let identified = app.buttons["dock.tab.\(title)"]
-        if identified.waitForExistence(timeout: 1) {
-            identified.tap()
-            return
+    private func assertAllDockTabsVisible(context: String) {
+        for title in ["Обзор", "Склад", "Закупки", "Производство"] {
+            let tab = app.buttons["dock.tab.\(title)"]
+            XCTAssertTrue(tab.waitForExistence(timeout: 3), "\(context): missing tab \(title)")
+            XCTAssertTrue(tab.isHittable, "\(context): tab \(title) is not tappable")
         }
-        if !app.tabBars.buttons[mapped].exists || !app.tabBars.buttons[mapped].isHittable {
-            restoreChrome()
-            expandMinimizedTabBar()
+    }
+
+    private func openCreateSheet() {
+        let plus = app.buttons["dock.create"]
+        XCTAssertTrue(plus.waitForExistence(timeout: 4), "Plus button missing")
+        if plus.isHittable { plus.tap() }
+        else { plus.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+        XCTAssertTrue(app.navigationBars["Быстрые действия"].waitForExistence(timeout: 5), "Plus action sheet did not open")
+    }
+
+    private func dismissCreateSheet() {
+        if app.buttons["Закрыть"].waitForExistence(timeout: 2) {
+            app.buttons["Закрыть"].tap()
+        } else if app.buttons["Готово"].exists {
+            app.buttons["Готово"].tap()
+        } else {
+            app.swipeDown()
         }
-        let tab = app.tabBars.buttons[mapped]
-        if tab.waitForExistence(timeout: 4) {
-            if tab.isHittable { tab.tap() }
-            else { tab.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
-            return
-        }
-        let fallback = app.tabBars.buttons[title]
-        XCTAssertTrue(fallback.waitForExistence(timeout: 4), "Missing dock tab \(title)")
-        fallback.tap()
+        _ = app.buttons["dock.create"].waitForExistence(timeout: 4)
     }
 
     private func tapMenuRow(_ title: String) {

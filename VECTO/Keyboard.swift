@@ -127,6 +127,76 @@ struct RegisterPinnedBar<Bar: View>: ViewModifier {
     }
 }
 
+private struct VectoDockCompactKey: EnvironmentKey {
+    static let defaultValue: Binding<Bool>? = nil
+}
+
+extension EnvironmentValues {
+    var vectoDockCompact: Binding<Bool>? {
+        get { self[VectoDockCompactKey.self] }
+        set { self[VectoDockCompactKey.self] = newValue }
+    }
+}
+
+private struct VectoTrackDockScroll: ViewModifier {
+    @Environment(\.vectoDockCompact) private var compact
+    @State private var lastY: CGFloat = 0
+    @State private var travel: CGFloat = 0
+    private let hysteresis: CGFloat = 20
+
+    func body(content: Content) -> some View {
+        if compact != nil {
+            tracked(content)
+        } else {
+            content
+        }
+    }
+
+    @ViewBuilder
+    private func tracked(_ content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content
+                .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                    geometry.contentOffset.y
+                } action: { _, y in
+                    handle(y)
+                }
+                .onScrollPhaseChange { _, phase in
+                    if phase == .idle, lastY <= 6 {
+                        travel = 0
+                        compact?.wrappedValue = false
+                    }
+                }
+        } else {
+            content
+        }
+    }
+
+    private func handle(_ y: CGFloat) {
+        guard let compact else { return }
+        let dy = y - lastY
+        lastY = y
+        if y <= 6 {
+            travel = 0
+            if compact.wrappedValue { compact.wrappedValue = false }
+            return
+        }
+        guard abs(dy) >= 0.35 else { return }
+        if travel == 0 || (travel > 0 && dy > 0) || (travel < 0 && dy < 0) {
+            travel += dy
+        } else {
+            travel = dy
+        }
+        if travel >= hysteresis, !compact.wrappedValue {
+            compact.wrappedValue = true
+            travel = 0
+        } else if travel <= -hysteresis, compact.wrappedValue {
+            compact.wrappedValue = false
+            travel = 0
+        }
+    }
+}
+
 extension View {
     @ViewBuilder
     func vectoTrackListScroll(_ scrolled: Binding<Bool>) -> some View {
@@ -143,13 +213,18 @@ extension View {
         }
     }
 
+    func vectoTrackDockScroll() -> some View {
+        modifier(VectoTrackDockScroll())
+    }
+
     @ViewBuilder
     func vectoPinnedBar<Bar: View>(@ViewBuilder bar: () -> Bar) -> some View {
         VStack(spacing: 0) {
             bar()
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.ultraThinMaterial)
+                .background(Color(.systemGroupedBackground))
             self
+                .clipped()
         }
     }
 }
