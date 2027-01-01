@@ -114,7 +114,7 @@ jobs:
                       ident = unwrap(payload.get("id"))
                   label = str(filename) if filename else ""
                   numbered = len(label) > 3 and label[0].isdigit() and label[1].isdigit() and label[2] == "-"
-                  image = label.lower().endswith((".png", ".jpg", ".jpeg")) or label.startswith(("tour-", "sparse-", "swipe-")) or numbered
+                  image = label.lower().endswith((".png", ".jpg", ".jpeg")) or label.startswith(("tour-", "sparse-", "swipe-", "dock-")) or numbered
                   if ident and image:
                       dest_name = label if label.lower().endswith((".png", ".jpg", ".jpeg")) else label + ".png"
                       dest = out / dest_name

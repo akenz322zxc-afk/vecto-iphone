@@ -177,6 +177,101 @@ final class ScrollAndTabTests: XCTestCase {
         app.buttons["dock.tab.Закупки"].tap()
         XCTAssertTrue(app.navigationBars["Закупки"].waitForExistence(timeout: 5), "Tab tap in the shrunk dock did not open Purchases")
         XCTAssertTrue(app.staticTexts["list.count"].waitForExistence(timeout: 4) || app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "date.group.header.")).firstMatch.waitForExistence(timeout: 3), "Purchases content blank after compact tab tap")
+        assertDockExpanded(context: "after compact tab switch")
+    }
+
+    func testRapidScrollKeepsDockConsistentOnMainTabs() throws {
+        for tab in ["Склад", "Закупки", "Производство"] {
+            tapDock(tab)
+            if tab == "Склад" { switchToTableIfNeeded() }
+            if tab != "Склад" { expandFirstDateGroupIfNeeded() }
+            let list = scrollSurface()
+            XCTAssertTrue(list.waitForExistence(timeout: 4), "\(tab): list missing")
+            for _ in 0..<3 { list.swipeDown() }
+            assertDockExpanded(context: "\(tab) at top")
+            assertDockControlsHittable(context: "\(tab) at top")
+            attachScreenshot("dock-\(tab)-top-full")
+
+            for _ in 0..<5 {
+                list.swipeUp(velocity: .fast)
+                list.swipeDown(velocity: .fast)
+            }
+            list.swipeUp(velocity: .fast)
+            list.swipeUp(velocity: .fast)
+            assertDockShrunk(context: "\(tab) after down-scroll")
+            assertDockControlsHittable(context: "\(tab) shrunk")
+            attachScreenshot("dock-\(tab)-shrunk")
+
+            app.buttons["dock.create"].tap()
+            XCTAssertTrue(app.navigationBars["Быстрые действия"].waitForExistence(timeout: 5), "\(tab): plus did not open while shrunk")
+            app.swipeDown()
+            XCTAssertTrue(app.buttons["dock.create"].waitForExistence(timeout: 4))
+            app.buttons["dock.menu"].tap()
+            XCTAssertTrue(app.navigationBars["Меню"].waitForExistence(timeout: 6), "\(tab): menu did not open while shrunk")
+            if app.buttons["Готово"].exists { app.buttons["Готово"].tap() }
+            XCTAssertTrue(app.buttons["dock.menu"].waitForExistence(timeout: 4))
+
+            list.swipeUp(velocity: .fast)
+            assertDockShrunk(context: "\(tab) shrunk before tab switch")
+            let destination = tab == "Склад" ? "Закупки" : tab == "Закупки" ? "Производство" : "Обзор"
+            app.buttons["dock.tab.\(destination)"].tap()
+            assertDestinationVisible(destination)
+            assertDockExpanded(context: "\(tab) -> \(destination) reset")
+        }
+    }
+
+    func testDoubleTabSwitchDuringDockAnimationKeepsContent() throws {
+        tapDock("Склад")
+        switchToTableIfNeeded()
+        let list = scrollSurface()
+        list.swipeUp()
+        list.swipeUp()
+        assertDockShrunk(context: "warehouse before double switch")
+        app.buttons["dock.tab.Закупки"].tap()
+        app.buttons["dock.tab.Производство"].tap()
+        assertDestinationVisible("Производство")
+        XCTAssertTrue(app.buttons["dock.menu"].isHittable)
+        app.buttons["dock.tab.Обзор"].tap()
+        assertDestinationVisible("Обзор")
+        app.buttons["dock.tab.Склад"].tap()
+        assertDestinationVisible("Склад")
+        attachScreenshot("dock-double-switch-warehouse")
+    }
+
+    func testPullToRefreshDoesNotFlipDock() throws {
+        tapDock("Склад")
+        switchToTableIfNeeded()
+        let list = scrollSurface()
+        for _ in 0..<3 { list.swipeDown() }
+        assertDockExpanded(context: "before pull")
+        let start = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+        let end = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72))
+        start.press(forDuration: 0.05, thenDragTo: end)
+        assertDockExpanded(context: "after pull-to-refresh overscroll")
+        assertDockControlsHittable(context: "after pull-to-refresh")
+        attachScreenshot("dock-after-pull-refresh")
+    }
+
+    func testDockShrinkFrameSequence() throws {
+        continueAfterFailure = true
+        tapDock("Склад")
+        switchToTableIfNeeded()
+        let list = scrollSurface()
+        XCTAssertTrue(list.waitForExistence(timeout: 4))
+        for _ in 0..<2 { list.swipeDown() }
+        attachScreenshot("dock-frame-00-full")
+        assertDockExpanded(context: "frame sequence start")
+        let start = list.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.70))
+        let end = list.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.22))
+        start.press(forDuration: 0.01, thenDragTo: end)
+        for index in 1...6 {
+            attachScreenshot(String(format: "dock-frame-%02d-shrink", index))
+        }
+        attachScreenshot("dock-frame-07-shrunk")
+        assertDockControlsHittable(context: "frame sequence shrunk")
+        for _ in 0..<3 { list.swipeDown() }
+        attachScreenshot("dock-frame-08-full-again")
+        assertDockExpanded(context: "frame sequence restored")
     }
 
     func testLastWarehouseRowScrollsAboveDock() throws {
@@ -320,6 +415,46 @@ final class ScrollAndTabTests: XCTestCase {
         XCTAssertTrue(tab.waitForExistence(timeout: 4), "Missing tab \(title)")
         if tab.isHittable { tab.tap() }
         else { tab.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+    }
+
+    private func assertDockExpanded(context: String) {
+        let menu = app.buttons["dock.menu"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 3), "\(context): dock menu missing")
+        let expanded = app.otherElements["dock.expanded"].waitForExistence(timeout: 1) || menu.frame.height >= 50
+        XCTAssertTrue(expanded, "\(context): dock should be full size, menu height \(menu.frame.height)")
+    }
+
+    private func assertDockShrunk(context: String) {
+        let menu = app.buttons["dock.menu"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 3), "\(context): dock menu missing")
+        let shrunk = app.otherElements["dock.compact"].waitForExistence(timeout: 2) || menu.frame.height < 54
+        XCTAssertTrue(shrunk, "\(context): dock should be shrunk, menu height \(menu.frame.height)")
+    }
+
+    private func assertDockControlsHittable(context: String) {
+        for title in ["Обзор", "Склад", "Закупки", "Производство"] {
+            let tab = app.buttons["dock.tab.\(title)"]
+            XCTAssertTrue(tab.waitForExistence(timeout: 3), "\(context): missing tab \(title)")
+            XCTAssertTrue(tab.isHittable, "\(context): tab \(title) is not hittable")
+        }
+        XCTAssertTrue(app.buttons["dock.create"].isHittable, "\(context): plus is not hittable")
+        XCTAssertTrue(app.buttons["dock.menu"].isHittable, "\(context): menu is not hittable")
+    }
+
+    private func assertDestinationVisible(_ title: String) {
+        switch title {
+        case "Обзор":
+            XCTAssertTrue(app.staticTexts["Обзор склада"].waitForExistence(timeout: 5) || app.navigationBars["Обзор склада"].waitForExistence(timeout: 2) || app.staticTexts["Стоимость склада"].waitForExistence(timeout: 2), "Overview blank after tab switch")
+        case "Склад":
+            XCTAssertTrue(app.navigationBars["Склад"].waitForExistence(timeout: 5) || app.staticTexts["list.count"].waitForExistence(timeout: 2), "Warehouse blank after tab switch")
+            XCTAssertTrue(firstRow().waitForExistence(timeout: 4), "Warehouse rows missing after tab switch")
+        case "Закупки":
+            XCTAssertTrue(app.navigationBars["Закупки"].waitForExistence(timeout: 5) || app.staticTexts["list.count"].waitForExistence(timeout: 2), "Purchases blank after tab switch")
+        case "Производство":
+            XCTAssertTrue(app.navigationBars["Производство"].waitForExistence(timeout: 5) || app.staticTexts["list.count"].waitForExistence(timeout: 2), "Production blank after tab switch")
+        default:
+            XCTFail("Unknown destination \(title)")
+        }
     }
 
     private func scrollSurface() -> XCUIElement {

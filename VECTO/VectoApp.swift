@@ -408,7 +408,7 @@ private struct WarehouseDock: View {
     let jobs: Int
     let offersActions: Bool
     let menuActive: Bool
-    let compact: Bool
+    @ObservedObject var chrome: DockChromeState
     let choose: (SectionTab) -> Void
     let create: () -> Void
     let more: () -> Void
@@ -416,9 +416,9 @@ private struct WarehouseDock: View {
     @Environment(\.dynamicTypeSize) private var type
     @GestureState private var touch: CGFloat?
     @Namespace private var glassNS
-    @State private var measuredSpan: CGFloat = 0
     @State private var bounceTick: [String: Int] = [:]
 
+    private var compact: Bool { chrome.compact }
     private var dockHeight: CGFloat { compact ? VectoTheme.dockCompactHeight : VectoTheme.dockExpandedHeight }
     private var iconSide: CGFloat { compact ? 18 : 22 }
     private var actionHit: CGFloat { compact ? 36 : 46 }
@@ -427,10 +427,6 @@ private struct WarehouseDock: View {
     private var tabSlide: Animation { .spring(response: 0.28, dampingFraction: 0.84, blendDuration: 0.1) }
     private var pillFade: Animation { .easeOut(duration: 0.18) }
     private var shrinkSpring: Animation { .interactiveSpring(response: 0.30, dampingFraction: 0.86, blendDuration: 0.12) }
-    private var slotWidth: CGFloat {
-        let span = measuredSpan.isFinite ? max(measuredSpan, 0) : 0
-        return span / CGFloat(max(tabs.count, 1))
-    }
 
     var body: some View {
         controls
@@ -453,7 +449,7 @@ private struct WarehouseDock: View {
         GlassCluster(spacing: rowSpacing) {
             HStack(alignment: .center, spacing: rowSpacing) {
                 GeometryReader { frame in
-                    let span = measuredSpan > 0 ? measuredSpan : (frame.size.width.isFinite ? max(frame.size.width, 0) : 0)
+                    let span = frame.size.width.isFinite ? max(frame.size.width, 0) : 0
                     let width = span / CGFloat(max(tabs.count, 1))
                     let dragX: CGFloat? = {
                         guard let touch, !menuActive, width > 0 else { return nil }
@@ -469,6 +465,7 @@ private struct WarehouseDock: View {
                             .opacity(menuActive ? 0 : 1)
                             .allowsHitTesting(false)
                             .animation(reduced || touch != nil ? nil : tabSlide, value: selectedIndex)
+                            .animation(nil, value: compact)
                             .animation(reduced ? nil : pillFade, value: menuActive)
                             .accessibilityIdentifier("dock.pill")
                         HStack(spacing: 0) {
@@ -489,8 +486,6 @@ private struct WarehouseDock: View {
                             let target = min(tabs.count - 1, max(0, Int(event.location.x / width)))
                             if tabs.indices.contains(target), tabs[target] != selected { choose(tabs[target]) }
                         })
-                    .onAppear { remember(frame.size.width) }
-                    .onChange(of: frame.size.width) { _, next in remember(next) }
                 }
                 .frame(height: dockHeight)
                 .padding(.horizontal, 4)
@@ -500,11 +495,6 @@ private struct WarehouseDock: View {
             }
         }
         .frame(height: dockHeight)
-    }
-
-    private func remember(_ width: CGFloat) {
-        guard width.isFinite, width > 0 else { return }
-        if abs(width - measuredSpan) > 0.5 { measuredSpan = width }
     }
 
     private var selectionPill: some View {
@@ -664,7 +654,7 @@ struct MainTabs: View {
     @State private var dateGroupBulk = DateGroupBulkCommand.idle
     @State private var dateGroupsExpandedAll = false
     @State private var showOrders = false
-    @State private var dockCompact = false
+    @StateObject private var dockChrome = DockChromeState()
 
     private var tabs: [SectionTab] {
         var result: [SectionTab] = [.overview]
@@ -684,7 +674,7 @@ struct MainTabs: View {
         if menu { CrashReporter.shared.breadcrumb("menu.close") }
         menu = false
         query = ""
-        dockCompact = false
+        dockChrome.setCompact(false)
         selected = tabs.contains(tab) ? tab : .overview
         if primary.contains(selected) { lastPrimary = selected }
         if tab == .materials || tab == .products {
@@ -739,7 +729,7 @@ struct MainTabs: View {
                 jobs: data.pending.count,
                 offersActions: offersActions,
                 menuActive: menu || !primary.contains(selected),
-                compact: dockCompact,
+                chrome: dockChrome,
                 choose: { open($0) },
                 create: {
                     CrashReporter.shared.breadcrumb("sheet.actions")
@@ -857,7 +847,7 @@ struct MainTabs: View {
 
     private var retainedTabs: some View {
         tabHost
-        .environment(\.vectoDockCompact, $dockCompact)
+        .environment(\.vectoDockChrome, dockChrome)
         .vectoDynamicTypeCap()
     }
 

@@ -127,25 +127,42 @@ struct RegisterPinnedBar<Bar: View>: ViewModifier {
     }
 }
 
-private struct VectoDockCompactKey: EnvironmentKey {
-    static let defaultValue: Binding<Bool>? = nil
-}
+@MainActor
+final class DockChromeState: ObservableObject {
+    @Published private(set) var compact = false
 
-extension EnvironmentValues {
-    var vectoDockCompact: Binding<Bool>? {
-        get { self[VectoDockCompactKey.self] }
-        set { self[VectoDockCompactKey.self] = newValue }
+    func setCompact(_ value: Bool) {
+        guard compact != value else { return }
+        compact = value
     }
 }
 
+private struct VectoDockChromeKey: EnvironmentKey {
+    static let defaultValue: DockChromeState? = nil
+}
+
+extension EnvironmentValues {
+    var vectoDockChrome: DockChromeState? {
+        get { self[VectoDockChromeKey.self] }
+        set { self[VectoDockChromeKey.self] = newValue }
+    }
+}
+
+private struct DockScrollMetrics: Equatable {
+    var y: CGFloat
+    var maxY: CGFloat
+}
+
 private struct VectoTrackDockScroll: ViewModifier {
-    @Environment(\.vectoDockCompact) private var compact
-    @State private var lastY: CGFloat = 0
+    @Environment(\.vectoDockChrome) private var chrome
+    @State private var lastClamped: CGFloat = 0
     @State private var travel: CGFloat = 0
+    @State private var phase: ScrollPhase = .idle
+    @State private var settleUntil = Date.distantPast
     private let hysteresis: CGFloat = 20
 
     func body(content: Content) -> some View {
-        if compact != nil {
+        if chrome != nil {
             tracked(content)
         } else {
             content
@@ -156,15 +173,17 @@ private struct VectoTrackDockScroll: ViewModifier {
     private func tracked(_ content: Content) -> some View {
         if #available(iOS 18.0, *) {
             content
-                .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                    geometry.contentOffset.y
-                } action: { _, y in
-                    handle(y)
+                .onScrollGeometryChange(for: DockScrollMetrics.self) { geometry in
+                    let maxY = max(0, geometry.contentSize.height - geometry.containerSize.height)
+                    return DockScrollMetrics(y: geometry.contentOffset.y, maxY: maxY)
+                } action: { _, metrics in
+                    handle(metrics)
                 }
-                .onScrollPhaseChange { _, phase in
-                    if phase == .idle, lastY <= 6 {
+                .onScrollPhaseChange { _, next in
+                    phase = next
+                    if next == .idle, lastClamped <= 6 {
                         travel = 0
-                        compact?.wrappedValue = false
+                        chrome?.setCompact(false)
                     }
                 }
         } else {
@@ -172,27 +191,40 @@ private struct VectoTrackDockScroll: ViewModifier {
         }
     }
 
-    private func handle(_ y: CGFloat) {
-        guard let compact else { return }
-        let dy = y - lastY
-        lastY = y
-        if y <= 6 {
+    private func handle(_ metrics: DockScrollMetrics) {
+        guard let chrome else { return }
+        let y = metrics.y
+        let overscrollingTop = y < -1
+        let overscrollingBottom = metrics.maxY > 40 && y > metrics.maxY + 1
+        let clamped = min(max(y, 0), max(metrics.maxY, 0))
+        let dy = clamped - lastClamped
+        lastClamped = clamped
+
+        if y <= 6 || overscrollingTop {
             travel = 0
-            if compact.wrappedValue { compact.wrappedValue = false }
+            chrome.setCompact(false)
             return
         }
+        if overscrollingBottom { return }
+
+        let userDriven = phase == .interacting || phase == .tracking || phase == .decelerating
+        if !userDriven { return }
+        if Date() < settleUntil, phase != .interacting, phase != .tracking { return }
         guard abs(dy) >= 0.35 else { return }
+
         if travel == 0 || (travel > 0 && dy > 0) || (travel < 0 && dy < 0) {
             travel += dy
         } else {
             travel = dy
         }
-        if travel >= hysteresis, !compact.wrappedValue {
-            compact.wrappedValue = true
+        if travel >= hysteresis, !chrome.compact {
+            chrome.setCompact(true)
             travel = 0
-        } else if travel <= -hysteresis, compact.wrappedValue {
-            compact.wrappedValue = false
+            settleUntil = Date().addingTimeInterval(0.32)
+        } else if travel <= -hysteresis, chrome.compact {
+            chrome.setCompact(false)
             travel = 0
+            settleUntil = Date().addingTimeInterval(0.32)
         }
     }
 }
