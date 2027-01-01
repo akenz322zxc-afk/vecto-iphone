@@ -617,6 +617,8 @@ struct StockTable: View {
                 stockRow(row)
             }
             .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
             .accessibilityIdentifier("list.row.\(row.id)")
             .vectoSwipe(
                     leading: canEdit(row) ? [CardSwipeAction("Остаток", icon: "pencil", run: {

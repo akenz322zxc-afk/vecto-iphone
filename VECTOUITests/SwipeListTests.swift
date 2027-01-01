@@ -108,11 +108,14 @@ final class SwipeListTests: XCTestCase {
         }
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 6), "No swipeable list row found")
         let dockTop = app.tabBars.firstMatch.exists ? app.tabBars.firstMatch.frame.minY - 8 : 10_000
-        for index in 0..<rows.count {
-            let row = rows.element(boundBy: index)
-            let frame = row.frame
-            if row.isHittable, frame.minY > 160, frame.maxY < dockTop, frame.height > 40 {
-                return row
+        let buttons = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "list.row."))
+        for query in [buttons, rows] {
+            for index in 0..<query.count {
+                let row = query.element(boundBy: index)
+                let frame = row.frame
+                if row.exists, row.isHittable, !frame.isEmpty, frame.minY > 120, frame.maxY < dockTop, frame.height > 36 {
+                    return row
+                }
             }
         }
         return rows.firstMatch
