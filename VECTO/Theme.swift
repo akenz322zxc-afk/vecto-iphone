@@ -655,8 +655,11 @@ struct SearchCapsule: View {
         .frame(maxWidth: .infinity)
         .frame(height: 40)
         .vectoGlass(Capsule(), interactive: true)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("search.capsule")
+        .background {
+            Capsule()
+                .fill(Color.clear)
+                .accessibilityIdentifier("search.capsule")
+        }
     }
 }
 

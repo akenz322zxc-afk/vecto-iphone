@@ -444,7 +444,7 @@ extension View {
     }
 
     func vectoClearListRow() -> some View {
-        listRowInsets(EdgeInsets(top: 4, leading: VectoTheme.pageInset, bottom: 4, trailing: VectoTheme.pageInset))
+        listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
     }

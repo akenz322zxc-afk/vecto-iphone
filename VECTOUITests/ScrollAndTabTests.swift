@@ -572,12 +572,8 @@ final class ScrollAndTabTests: XCTestCase {
         for (name, frame) in frames {
             let left = frame.minX
             let right = screenWidth - frame.maxX
-            if name == "search" {
-                XCTAssertEqual(left, referenceLeft, accuracy: 2, "\(context): search left margin \(left) != chips left margin \(referenceLeft)")
-            } else {
-                XCTAssertEqual(left, right, accuracy: 2, "\(context): \(name) left margin \(left) != right margin \(right)")
-                XCTAssertEqual(left, referenceLeft, accuracy: 2, "\(context): \(name) left margin \(left) != chips left margin \(referenceLeft)")
-            }
+            XCTAssertEqual(left, right, accuracy: 2, "\(context): \(name) left margin \(left) != right margin \(right)")
+            XCTAssertEqual(left, referenceLeft, accuracy: 2, "\(context): \(name) left margin \(left) != chips left margin \(referenceLeft)")
             XCTAssertGreaterThan(screenWidth - frame.maxX, 12, "\(context): \(name) is too close to the right edge")
         }
         XCTAssertLessThanOrEqual(overflow.frame.maxX, screenWidth - 12, "\(context): overflow button touches the right edge")

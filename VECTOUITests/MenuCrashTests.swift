@@ -54,8 +54,8 @@ final class MenuCrashTests: XCTestCase {
         switchToTableIfNeeded()
         attachScreenshot("04-warehouse-table")
         for _ in 0..<6 {
-            if app.buttons["view.mode.cards"].exists { app.buttons["view.mode.cards"].tap() }
-            if app.buttons["view.mode.table"].exists { app.buttons["view.mode.table"].tap() }
+            if app.buttons["view.mode.cards"].firstMatch.exists { app.buttons["view.mode.cards"].firstMatch.tap() }
+            if app.buttons["view.mode.table"].firstMatch.exists { app.buttons["view.mode.table"].firstMatch.tap() }
         }
         attachScreenshot("04b-warehouse-toggle")
         assertDockPillStableWhileScrolling(page: "Warehouse")
@@ -405,13 +405,15 @@ final class MenuCrashTests: XCTestCase {
     }
 
     private func switchToCardsIfNeeded() {
-        let cards = app.buttons["Карточки"]
+        let cards = app.buttons["view.mode.cards"].firstMatch
         if cards.waitForExistence(timeout: 3) { cards.tap() }
+        else if app.buttons["Карточки"].firstMatch.waitForExistence(timeout: 1) { app.buttons["Карточки"].firstMatch.tap() }
     }
 
     private func switchToTableIfNeeded() {
-        let table = app.buttons["Таблица"]
+        let table = app.buttons["view.mode.table"].firstMatch
         if table.waitForExistence(timeout: 3) { table.tap() }
+        else if app.buttons["Таблица"].firstMatch.waitForExistence(timeout: 1) { app.buttons["Таблица"].firstMatch.tap() }
     }
 
     private func assertDockPillStableWhileScrolling(page: String) {

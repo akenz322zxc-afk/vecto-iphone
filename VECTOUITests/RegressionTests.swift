@@ -66,6 +66,7 @@ final class RegressionTests: XCTestCase {
         let after = listCount()
         XCTAssertGreaterThan(before, after, "Warehouse search did not reduce the result count")
         attachScreenshot("regress-search-warehouse")
+        dismissKeyboard()
 
         tapDock("Закупки")
         if app.buttons["filter.chip.Все"].waitForExistence(timeout: 3) { app.buttons["filter.chip.Все"].tap() }
