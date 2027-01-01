@@ -13,7 +13,6 @@ final class MenuCrashTests: XCTestCase {
         XCTAssertGreaterThan(app.buttons["dock.menu"].frame.minY, 400, "Menu button should sit in the bottom dock")
         XCTAssertFalse(app.navigationBars.buttons["dock.menu"].exists, "Menu button must not sit in the top toolbar")
         XCTAssertFalse(app.navigationBars.buttons["dock.create"].exists, "Plus button must not sit in the top toolbar")
-        assertMenuSheetLayoutIsSmall()
     }
 
     func testMenuSheetMemoryLayoutStaysSmall() throws {

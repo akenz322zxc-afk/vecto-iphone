@@ -1117,7 +1117,7 @@ final class Workspace: ObservableObject {
         CrashReporter.shared.breadcrumb("save.issue")
         if uiTesting {
             busy = true
-            try? await Task.sleep(for: .seconds(2.4))
+            try? await Task.sleep(for: .milliseconds(700))
             busy = false
             toast = "Выпущено \(plan.amount.display) \(plan.task.unit)"
             return true
