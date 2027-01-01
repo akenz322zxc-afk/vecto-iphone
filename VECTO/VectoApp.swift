@@ -956,18 +956,23 @@ struct MainTabs: View {
     }
 
     @ViewBuilder private func pinnedRegisterChrome(for section: SectionTab) -> some View {
-        if section == .materials || section == .products {
-            stockFilters
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-        } else if section == .purchases || section == .production || section == .sales {
-            SegmentedTrack(options: filterOptions, value: Binding(
-                get: { filter },
-                set: { filter = $0; filterPinned = true }
-            ))
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
+        VStack(alignment: .leading, spacing: 8) {
+            if section == .materials || section == .products {
+                stockFilters
+                registerControls
+                if showingTable {
+                    stockColumnHeader(product: section == .products)
+                }
+            } else if section == .purchases || section == .production || section == .sales {
+                SegmentedTrack(options: filterOptions, value: Binding(
+                    get: { filter },
+                    set: { filter = $0; filterPinned = true }
+                ))
+                ListControlRow(prompt: searchPrompt, query: $query, viewMode: $viewMode, overflow: listOverflowActions)
+            }
         }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
     }
 
     private func stockColumnHeader(product: Bool) -> some View {
@@ -1021,12 +1026,6 @@ struct MainTabs: View {
         if section == .overview {
             overview
         } else {
-            if section != .recipes && section != .partners {
-                Section {
-                    registerControls
-                        .vectoClearListRow()
-                }
-            }
             register(for: section)
         }
     }
@@ -1891,10 +1890,8 @@ struct MainTabs: View {
                             }
                         }
                     } header: {
-                        warehouseListHeader(count: items.count, product: section == .products)
-                            .padding(.vertical, 4)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(.bar)
+                        listSectionHeader(count: items.count, section: section)
+                            .padding(.vertical, 2)
                     }
                 }
             } else {
@@ -1977,18 +1974,6 @@ struct MainTabs: View {
         } else {
             listSectionHeader(count: count, section: selected)
         }
-    }
-
-    private func warehouseListHeader(count: Int, product: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            listSectionHeader(count: count, section: product ? .products : .materials)
-            if showingTable {
-                stockColumnHeader(product: product)
-            }
-        }
-        .textCase(nil)
-        .padding(.trailing, 4)
-        .padding(.vertical, 2)
     }
 
     private func listSectionHeader(count: Int, section: SectionTab) -> some View {

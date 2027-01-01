@@ -301,17 +301,11 @@ struct ListControlRow: View {
 
 struct ListOverflowMenu: View {
     let actions: [ListOverflowAction]
+    @State private var open = false
 
     var body: some View {
-        Menu {
-            ForEach(actions) { action in
-                Button {
-                    action.run()
-                } label: {
-                    Label(action.title, systemImage: action.icon)
-                }
-                .disabled(action.disabled)
-            }
+        Button {
+            open = true
         } label: {
             Image(systemName: "ellipsis")
                 .font(.body.weight(.semibold))
@@ -321,10 +315,15 @@ struct ListOverflowMenu: View {
         }
         .buttonStyle(.plain)
         .vectoGlass(Circle(), interactive: true)
-        .accessibilityElement(children: .ignore)
-        .accessibilityAddTraits(.isButton)
         .accessibilityLabel("Ещё действия")
         .accessibilityIdentifier("list.overflow")
+        .confirmationDialog("Действия списка", isPresented: $open, titleVisibility: .visible) {
+            ForEach(actions) { action in
+                Button(action.title) { action.run() }
+                    .disabled(action.disabled)
+            }
+            Button("Отмена", role: .cancel) {}
+        }
     }
 }
 

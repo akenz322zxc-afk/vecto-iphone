@@ -613,11 +613,12 @@ struct StockTable: View {
 
     var body: some View {
         ForEach(items) { row in
-            stockRow(row)
-                .contentShape(Rectangle())
-                .onTapGesture { open(row) }
-                .accessibilityIdentifier("list.row.\(row.id)")
-                .vectoSwipe(
+            Button { open(row) } label: {
+                stockRow(row)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("list.row.\(row.id)")
+            .vectoSwipe(
                     leading: canEdit(row) ? [CardSwipeAction("Остаток", icon: "pencil", run: {
                         VectoHaptic.tap()
                         weighing = row

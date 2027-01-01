@@ -20,15 +20,10 @@ struct RecipesBoard: View {
             query.isEmpty || $0.name.localizedStandardContains(query) || $0.ingredients.contains { $0.material.localizedStandardContains(query) }
         }
         List {
-            Section {
-                ListControlRow(
-                    prompt: "Найти рецепт",
-                    query: $query,
-                    viewMode: $viewMode,
-                    overflow: recipeOverflow
-                )
-                .vectoClearListRow()
-                if summaryOpen { recipeKpis(rows) }
+            if summaryOpen {
+                Section {
+                    recipeKpis(rows)
+                }
             }
             if data.recipes == nil {
                 Text("Не удалось загрузить рецепты. Потяните вниз для обновления.")
@@ -51,6 +46,16 @@ struct RecipesBoard: View {
             }
         }
         .vectoInsetList()
+        .vectoPinnedBar {
+            ListControlRow(
+                prompt: "Найти рецепт",
+                query: $query,
+                viewMode: $viewMode,
+                overflow: recipeOverflow
+            )
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+        }
         .navigationTitle("Рецепты")
         .navigationBarTitleDisplayMode(.large)
         .sheet(isPresented: $creating) { RecipeSheet(recipe: nil, stock: data.stock, products: data.products ?? []).vectoSheetChrome() }
@@ -560,15 +565,6 @@ struct PartnersBoard: View {
             return matchesQuery && matchesKind
         }
         List {
-            Section {
-                ListControlRow(
-                    prompt: "Найти контрагента",
-                    query: $query,
-                    viewMode: $viewMode,
-                    overflow: partnerOverflow
-                )
-                .vectoClearListRow()
-            }
             if let partnersError = data.partnersError {
                 Text(partnersError)
                 Button("Повторить") { Task { await store.refresh() } }
@@ -594,9 +590,17 @@ struct PartnersBoard: View {
         }
         .vectoInsetList()
         .vectoPinnedBar {
-            SegmentedTrack(options: [("all", "Все"), ("buyer", "Покупатели"), ("supplier", "Поставщики")], value: $kindFilter)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
+            VStack(alignment: .leading, spacing: 8) {
+                SegmentedTrack(options: [("all", "Все"), ("buyer", "Покупатели"), ("supplier", "Поставщики")], value: $kindFilter)
+                ListControlRow(
+                    prompt: "Найти контрагента",
+                    query: $query,
+                    viewMode: $viewMode,
+                    overflow: partnerOverflow
+                )
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
         }
         .navigationTitle("Контрагенты")
         .navigationBarTitleDisplayMode(.large)
