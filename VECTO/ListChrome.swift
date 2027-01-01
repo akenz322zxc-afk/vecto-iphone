@@ -411,7 +411,11 @@ struct CompactStatStrip: View {
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
         .vectoGlass(Capsule(), interactive: trailingAction != nil)
-        .accessibilityIdentifier("list.stats")
+        .background {
+            Capsule()
+                .fill(Color.clear)
+                .accessibilityIdentifier("list.stats")
+        }
     }
 }
 

@@ -237,16 +237,8 @@ final class MenuCrashTests: XCTestCase {
         restoreChrome()
         let menu = app.buttons["dock.menu"]
         XCTAssertTrue(menu.waitForExistence(timeout: 6))
-        if menu.isHittable {
-            menu.tap()
-        } else {
-            menu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        }
-        if !app.navigationBars["Меню"].waitForExistence(timeout: 3) {
-            restoreChrome()
-            if menu.isHittable { menu.tap() }
-            else { menu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
-        }
+        XCTAssertTrue(menu.isHittable, "Dock Menu button is not tappable")
+        menu.tap()
         XCTAssertTrue(app.navigationBars["Меню"].waitForExistence(timeout: 6), "Menu sheet did not open")
         XCTAssertTrue(app.navigationBars["Меню"].buttons["Готово"].exists || app.staticTexts["Операции"].waitForExistence(timeout: 2))
     }

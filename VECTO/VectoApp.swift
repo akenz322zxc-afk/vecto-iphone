@@ -704,6 +704,26 @@ struct MainTabs: View {
         filter = defaultFilter(for: selected)
     }
 
+    private var menuSheetPresented: Binding<Bool> {
+        Binding(
+            get: { menu && !CrashReporter.shared.useSafeMenuPresentation },
+            set: { next in
+                if !next, menu { CrashReporter.shared.breadcrumb("menu.close") }
+                menu = next
+            }
+        )
+    }
+
+    private var menuCoverPresented: Binding<Bool> {
+        Binding(
+            get: { menu && CrashReporter.shared.useSafeMenuPresentation },
+            set: { next in
+                if !next, menu { CrashReporter.shared.breadcrumb("menu.close") }
+                menu = next
+            }
+        )
+    }
+
     private var primary: [SectionTab] {
         tabs.filter { [.overview, .materials, .purchases, .production].contains($0) }
     }
@@ -736,13 +756,13 @@ struct MainTabs: View {
             )
             .frame(maxWidth: .infinity)
         }
-        .background(alignment: .bottom) {
-            MenuPresenter(
-                presented: $menu,
-                safeCover: CrashReporter.shared.useSafeMenuPresentation,
-                onOpenTab: { open($0) }
-            )
-            .allowsHitTesting(false)
+        .sheet(isPresented: menuSheetPresented) {
+            MenuSheet(presented: $menu, onOpenTab: { open($0) })
+                .presentationDetents([.large])
+                .vectoSheetChrome()
+        }
+        .fullScreenCover(isPresented: menuCoverPresented) {
+            MenuSheet(presented: $menu, onOpenTab: { open($0) })
         }
         .sheet(isPresented: $actions, onDismiss: dismissActionSheet) { shortcuts }
         .sheet(item: $creation) { kind in

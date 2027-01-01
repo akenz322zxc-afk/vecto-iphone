@@ -189,8 +189,14 @@ final class RegressionTests: XCTestCase {
     }
 
     private func closePushedScreen() {
-        if app.navigationBars.buttons.element(boundBy: 0).exists {
-            app.navigationBars.buttons.element(boundBy: 0).tap()
+        let back = app.navigationBars.buttons["Меню"]
+        if back.waitForExistence(timeout: 3) {
+            back.tap()
+            return
+        }
+        let front = app.navigationBars.allElementsBoundByIndex.last
+        if let front, front.buttons.element(boundBy: 0).exists {
+            front.buttons.element(boundBy: 0).tap()
         } else {
             app.swipeRight()
         }

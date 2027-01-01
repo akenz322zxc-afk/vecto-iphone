@@ -113,13 +113,11 @@ jobs:
           path: ${{ runner.temp }}/uitest-artifacts/screenshots
 
   regression:
-    needs: [build, smoke]
-    if: always() && needs.build.result == 'success'
+    needs: build
     runs-on: macos-latest
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      max-parallel: 1
       matrix:
         shard:
           - name: scroll
