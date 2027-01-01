@@ -290,11 +290,15 @@ struct ListControlRow: View {
     var body: some View {
         HStack(spacing: 8) {
             SearchCapsule(prompt: prompt, text: $query)
+                .frame(maxWidth: .infinity)
             ViewModeToggle(mode: $viewMode)
+                .fixedSize()
             if !overflow.isEmpty {
                 ListOverflowMenu(actions: overflow)
+                    .fixedSize()
             }
         }
+        .frame(maxWidth: .infinity)
         .accessibilityIdentifier("list.controls")
     }
 }
@@ -439,7 +443,7 @@ extension View {
     }
 
     func vectoClearListRow() -> some View {
-        listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+        listRowInsets(EdgeInsets(top: 4, leading: VectoTheme.pageInset, bottom: 4, trailing: VectoTheme.pageInset))
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
     }

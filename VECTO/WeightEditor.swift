@@ -28,9 +28,10 @@ struct WeightPill: View {
             .overlay(Capsule().strokeBorder(VectoTheme.pillLine, lineWidth: 1))
             .contentShape(Capsule())
         }
-        .buttonStyle(PressableStyle())
+        .buttonStyle(.plain)
         .disabled(!editable)
         .accessibilityLabel(editable ? "Изменить остаток \(quantity.display) \(unit)" : "Остаток \(quantity.display) \(unit)")
+        .accessibilityIdentifier("stock.pill")
     }
 }
 

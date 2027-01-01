@@ -707,6 +707,11 @@ final class Workspace: ObservableObject {
         let flight = "stock:\(product ? "p" : "m"):\(payload.name)"
         guard claim(flight) else { throw StockError.unavailable }
         defer { release(flight) }
+        if uiTesting {
+            guard data?.access.allows(product ? "products" : "materials") == true else { throw StockError.unavailable }
+            _ = applyOptimisticStock(payload, product: product)
+            return
+        }
         guard !stale, let api = sessionAPI, let data,
               data.access.allows(product ? "products" : "materials") else { throw StockError.unavailable }
         let stamp = generation

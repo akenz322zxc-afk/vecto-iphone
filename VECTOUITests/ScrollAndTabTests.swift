@@ -66,6 +66,44 @@ final class ScrollAndTabTests: XCTestCase {
         XCTAssertTrue(firstRow().waitForExistence(timeout: 4), "Rows did not return after expanding the date group")
     }
 
+    func testQuickStockEditorStaysOpenAndSavesInTableAndCards() throws {
+        tapDock("Склад")
+        for mode in ["table", "cards"] {
+            if mode == "table" { switchToTableIfNeeded() }
+            else { switchToCardsIfNeeded() }
+            let pill = hittableStockPill()
+            let before = pill.label
+            pill.tap()
+            let close = app.buttons["Закрыть"]
+            XCTAssertTrue(close.waitForExistence(timeout: 4), "\(mode): quick stock editor did not open")
+            XCTAssertTrue(app.buttons["Сохранить"].waitForExistence(timeout: 2) || app.staticTexts["Сохранить"].waitForExistence(timeout: 1), "\(mode): save control missing")
+            RunLoop.current.run(until: Date().addingTimeInterval(2))
+            XCTAssertTrue(close.exists, "\(mode): quick stock editor dismissed within 2 seconds")
+            XCTAssertTrue(app.navigationBars["Склад"].exists || app.staticTexts["list.count"].exists, "\(mode): left Warehouse while the editor was open")
+            let field = app.textFields.firstMatch
+            XCTAssertTrue(field.waitForExistence(timeout: 3), "\(mode): quantity field missing")
+            field.tap()
+            field.typeText("9")
+            app.buttons["Сохранить"].tap()
+            XCTAssertTrue(close.waitForNonExistence(timeout: 5), "\(mode): editor did not close after save")
+            XCTAssertTrue(app.buttons["dock.tab.Склад"].waitForExistence(timeout: 4), "\(mode): Warehouse tab disappeared after save")
+            XCTAssertTrue(app.navigationBars["Склад"].exists || app.staticTexts["list.count"].exists, "\(mode): did not stay on Warehouse after save")
+            let updated = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "9")).firstMatch
+            XCTAssertTrue(updated.waitForExistence(timeout: 4) || before != pill.label, "\(mode): saved quantity did not update")
+            attachScreenshot("stock-editor-\(mode)-saved")
+        }
+    }
+
+    func testPurchasesDateGroupsToggleInTableAndCards() throws {
+        tapDock("Закупки")
+        assertDateGroupsToggle(context: "Purchases")
+    }
+
+    func testProductionDateGroupsToggleInTableAndCards() throws {
+        tapDock("Производство")
+        assertDateGroupsToggle(context: "Production")
+    }
+
     func testCompactListChromeKeepsActionsReachable() throws {
         tapDock("Склад")
         XCTAssertTrue(app.textFields.firstMatch.waitForExistence(timeout: 5) || app.searchFields.firstMatch.waitForExistence(timeout: 2), "Warehouse search missing")
@@ -274,6 +312,23 @@ final class ScrollAndTabTests: XCTestCase {
         assertDockExpanded(context: "frame sequence restored")
     }
 
+    func testListChromeMarginsAreEqual() throws {
+        tapDock("Склад")
+        switchToTableIfNeeded()
+        assertEqualChromeMargins(context: "Warehouse")
+        attachScreenshot("margin-warehouse")
+
+        tapDock("Закупки")
+        expandFirstDateGroupIfNeeded()
+        assertEqualChromeMargins(context: "Purchases")
+        attachScreenshot("margin-purchases")
+
+        tapDock("Производство")
+        expandFirstDateGroupIfNeeded()
+        assertEqualChromeMargins(context: "Production")
+        attachScreenshot("margin-production")
+    }
+
     func testSelectedFilterChipKeepsItsPill() throws {
         tapDock("Склад")
         assertSelectedChipLooksCorrect(context: "Warehouse after launch")
@@ -439,6 +494,86 @@ final class ScrollAndTabTests: XCTestCase {
     private func visibleRows() -> [XCUIElement] {
         let rows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "list.row."))
         return (0..<rows.count).map { rows.element(boundBy: $0) }.filter { $0.exists }
+    }
+
+    private func hittableStockPill() -> XCUIElement {
+        let pills = app.buttons.matching(identifier: "stock.pill")
+        XCTAssertTrue(pills.firstMatch.waitForExistence(timeout: 5), "Stock edit pill missing")
+        for index in 0..<pills.count {
+            let pill = pills.element(boundBy: index)
+            if pill.exists, pill.isHittable, pill.frame.minY > 140, pill.frame.maxY < app.buttons["dock.menu"].frame.minY - 8 {
+                return pill
+            }
+        }
+        return pills.firstMatch
+    }
+
+    private func assertDateGroupsToggle(context: String) {
+        if app.buttons["filter.chip.Все"].waitForExistence(timeout: 4) {
+            app.buttons["filter.chip.Все"].tap()
+        }
+        for mode in ["table", "cards"] {
+            if mode == "table" { switchToTableIfNeeded() }
+            else { switchToCardsIfNeeded() }
+            let header = collapsedDateGroup()
+            XCTAssertTrue(header.waitForExistence(timeout: 5), "\(context) \(mode): collapsed date group missing")
+            XCTAssertEqual(header.value as? String, "Свёрнуто", "\(context) \(mode): expected a collapsed date group")
+            let headerID = header.identifier
+            header.tap()
+            let opened = app.descendants(matching: .any).matching(identifier: headerID).firstMatch
+            XCTAssertTrue(opened.waitForExistence(timeout: 3), "\(context) \(mode): date group header disappeared after tap")
+            XCTAssertEqual(opened.value as? String, "Развёрнуто", "\(context) \(mode): tapping a collapsed date group did not open it")
+            let rows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "list.row."))
+            XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 4), "\(context) \(mode): opening a date group did not show item rows")
+            opened.tap()
+            let closed = app.descendants(matching: .any).matching(identifier: headerID).firstMatch
+            XCTAssertTrue(closed.waitForExistence(timeout: 3))
+            XCTAssertEqual(closed.value as? String, "Свёрнуто", "\(context) \(mode): tapping the open date group did not collapse it")
+        }
+    }
+
+    private func collapsedDateGroup() -> XCUIElement {
+        let headers = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "date.group.header."))
+        XCTAssertTrue(headers.firstMatch.waitForExistence(timeout: 5), "No date group header found")
+        for index in 0..<headers.count {
+            let header = headers.element(boundBy: index)
+            if (header.value as? String) == "Свёрнуто" { return header }
+        }
+        return headers.firstMatch
+    }
+
+    private func assertEqualChromeMargins(context: String) {
+        let screenWidth = app.windows.firstMatch.frame.width
+        XCTAssertGreaterThan(screenWidth, 300, "\(context): window width missing")
+        let controls = app.descendants(matching: .any).matching(identifier: "list.controls").firstMatch
+        XCTAssertTrue(controls.waitForExistence(timeout: 5), "\(context): control row missing")
+        let chips = app.descendants(matching: .any).matching(identifier: "filter.track").firstMatch
+        XCTAssertTrue(chips.waitForExistence(timeout: 4), "\(context): filter chips missing")
+        var frames: [(String, CGRect)] = [
+            ("controls", controls.frame),
+            ("chips", chips.frame)
+        ]
+        let stats = app.descendants(matching: .any).matching(identifier: "list.stats").firstMatch
+        if stats.waitForExistence(timeout: 2) {
+            frames.append(("summary", stats.frame))
+        }
+        let card = firstRow()
+        XCTAssertTrue(card.waitForExistence(timeout: 4), "\(context): list card missing")
+        frames.append(("card", card.frame))
+
+        let referenceLeft = frames[0].1.minX
+        for (name, frame) in frames {
+            let left = frame.minX
+            let right = screenWidth - frame.maxX
+            XCTAssertEqual(left, right, accuracy: 1, "\(context): \(name) left margin \(left) != right margin \(right)")
+            XCTAssertEqual(left, referenceLeft, accuracy: 1, "\(context): \(name) left margin \(left) != controls left margin \(referenceLeft)")
+            XCTAssertGreaterThan(right, 12, "\(context): \(name) is too close to the right edge")
+        }
+        let overflow = app.buttons["list.overflow"]
+        if overflow.exists {
+            XCTAssertLessThanOrEqual(overflow.frame.maxX, screenWidth - 12, "\(context): overflow button touches the right edge")
+            XCTAssertEqual(screenWidth - overflow.frame.maxX, controls.frame.minX, accuracy: 1, "\(context): overflow right margin does not match the control row left margin")
+        }
     }
 
     private func assertSelectedChipLooksCorrect(context: String) {

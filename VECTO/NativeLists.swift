@@ -214,14 +214,13 @@ extension View {
             .scrollContentBackground(.hidden)
             .background(Backdrop())
             .contentMargins(.bottom, 12, for: .scrollContent)
-            .contentMargins(.trailing, 2, for: .scrollContent)
             .vectoScrollEdges()
             .vectoTrackDockScroll()
             .vectoDynamicTypeCap()
     }
 
     func vectoListRowChrome() -> some View {
-        listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+        listRowInsets(EdgeInsets(top: 6, leading: VectoTheme.pageInset, bottom: 6, trailing: VectoTheme.pageInset))
             .listRowSeparatorTint(Color(.separator))
             .alignmentGuide(.listRowSeparatorLeading) { dimensions in
                 dimensions[.leading]

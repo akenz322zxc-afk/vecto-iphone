@@ -150,7 +150,15 @@ final class MenuCrashTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Закупки"].waitForExistence(timeout: 5), "Purchases tab did not open")
         XCTAssertTrue(overflowControl().waitForExistence(timeout: 4), "Purchases overflow menu missing")
         XCTAssertFalse(app.buttons["Добавить"].exists, "Purchases should not repeat the toolbar Add button")
+        if app.buttons["filter.chip.Все"].waitForExistence(timeout: 3) { app.buttons["filter.chip.Все"].tap() }
+        switchToTableIfNeeded()
         attachScreenshot("tour-04-purchases")
+        attachScreenshot("group-purchases-all-collapsed")
+        let collapsedPurchase = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "date.group.header.")).allElementsBoundByIndex.first(where: { ($0.value as? String) == "Свёрнуто" })
+        if let collapsedPurchase {
+            collapsedPurchase.tap()
+            attachScreenshot("group-purchases-expanded")
+        }
         let header = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "date.group.header.")).firstMatch
         let purchaseRow = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "list.row.")).firstMatch
         if !purchaseRow.waitForExistence(timeout: 2), header.waitForExistence(timeout: 2) {
@@ -168,6 +176,10 @@ final class MenuCrashTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Производство"].waitForExistence(timeout: 5), "Production tab did not open")
         XCTAssertTrue(overflowControl().waitForExistence(timeout: 4), "Production overflow menu missing")
         XCTAssertFalse(app.buttons["Добавить"].exists, "Production should not repeat the toolbar Add button")
+        if app.buttons["filter.chip.Все"].waitForExistence(timeout: 3) { app.buttons["filter.chip.Все"].tap() }
+        attachScreenshot("group-production-all")
+        if app.buttons["filter.chip.В работе"].waitForExistence(timeout: 2) { app.buttons["filter.chip.В работе"].tap() }
+        attachScreenshot("group-production-open")
         attachScreenshot("tour-05-production")
         if openFirstProductionTask() {
             if app.buttons["release.save"].waitForExistence(timeout: 3) {

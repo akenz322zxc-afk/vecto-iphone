@@ -969,7 +969,7 @@ struct MainTabs: View {
                 ))
             }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, VectoTheme.pageInset)
         .padding(.vertical, 6)
     }
 
@@ -1843,6 +1843,7 @@ struct MainTabs: View {
                             StockTable(items: items, data: data, product: section == .products,
                                        canEdit: { row in !store.stale && !store.busy && row.revision?.isEmpty == false },
                                        open: { editing = $0 },
+                                       weigh: { weighingRow = $0 },
                                        remove: store.uiTesting ? { row in
                                            removing = RemovableDocument(
                                             kind: section == .products ? "product" : "material",
@@ -1889,6 +1890,7 @@ struct MainTabs: View {
                         let sum = rows.compactMap(\.amount).reduce(Decimal.zero, +)
                         return sum.money(data.currency)
                     },
+                    pendingTitle: "В пути",
                     bulkCommand: dateGroupBulk,
                     onBulkConsumed: { dateGroupBulk = .idle }
                 ) { rows in
@@ -1921,6 +1923,7 @@ struct MainTabs: View {
                         let sum = rows.reduce(Decimal.zero) { $0 + ($1.planQuantity ?? $1.quantity) }
                         return "\(sum.display) \(unit)"
                     },
+                    pendingTitle: "В работе",
                     bulkCommand: dateGroupBulk,
                     onBulkConsumed: { dateGroupBulk = .idle }
                 ) { rows in
@@ -1974,25 +1977,32 @@ struct MainTabs: View {
         let low = row.needsStock(product ? nil : threshold)
         let price = product ? row.price : (row.basePrice ?? row.price)
         let sum = price.map { row.quantity * $0 }
-        return Button {
-            editing = row
-        } label: {
-            VectoNativeRow(
-                title: row.name,
-                subtitle: price.map { $0.unitPrice(data.currency, unit: row.unit) } ?? "Без цены",
-                status: row.quantity <= 0 ? VectoTheme.danger : (low ? VectoTheme.warning : VectoTheme.ok),
-                chevron: false
-            ) {
-                HStack(spacing: 8) {
-                    WeightPill(quantity: row.quantity, unit: row.unit, editable: !store.stale && !store.busy && row.revision?.isEmpty == false, compact: true) {
-                        weighingRow = row
-                    }
-                    VectoTrailingValue(text: (sum == nil || sum == 0) ? "—" : (sum?.moneyDisplay(currency: data.currency) ?? "—"))
-                        .frame(minWidth: 64, alignment: .trailing)
+        return HStack(spacing: 8) {
+            Button {
+                editing = row
+            } label: {
+                VectoNativeRow(
+                    title: row.name,
+                    subtitle: price.map { $0.unitPrice(data.currency, unit: row.unit) } ?? "Без цены",
+                    status: row.quantity <= 0 ? VectoTheme.danger : (low ? VectoTheme.warning : VectoTheme.ok),
+                    chevron: false
+                ) {
+                    EmptyView()
                 }
             }
+            .buttonStyle(.plain)
+            WeightPill(quantity: row.quantity, unit: row.unit, editable: !store.stale && !store.busy && row.revision?.isEmpty == false, compact: true) {
+                weighingRow = row
+            }
+            Button {
+                editing = row
+            } label: {
+                VectoTrailingValue(text: (sum == nil || sum == 0) ? "—" : (sum?.moneyDisplay(currency: data.currency) ?? "—"))
+                    .frame(minWidth: 64, alignment: .trailing)
+            }
+            .buttonStyle(.plain)
         }
-        .buttonStyle(.plain)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("list.row.\(row.id)")
         .vectoSwipe(
             leading: (!store.stale && !store.busy && row.revision?.isEmpty == false) ? [CardSwipeAction("Остаток", icon: "pencil", run: { weighingRow = row })] : [],
@@ -2095,6 +2105,7 @@ struct MainTabs: View {
                         let sum = rows.compactMap { row in row.price.map { $0 * row.quantity } }.reduce(Decimal.zero, +)
                         return sum.money(data.currency)
                     },
+                    pendingTitle: "К отгрузке",
                     bulkCommand: dateGroupBulk,
                     onBulkConsumed: { dateGroupBulk = .idle }
                 ) { rows in

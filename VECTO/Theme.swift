@@ -652,6 +652,7 @@ struct SearchCapsule: View {
             }
         }
         .padding(.horizontal, 14)
+        .frame(maxWidth: .infinity)
         .frame(height: 40)
         .vectoGlass(Capsule(), interactive: true)
     }
