@@ -157,7 +157,8 @@ private struct VectoTrackDockScroll: ViewModifier {
     @Environment(\.vectoDockChrome) private var chrome
     @State private var lastClamped: CGFloat = 0
     @State private var travel: CGFloat = 0
-    @State private var phase: ScrollPhase = .idle
+    @State private var userDriven = false
+    @State private var dragging = false
     @State private var settleUntil = Date.distantPast
     private let hysteresis: CGFloat = 20
 
@@ -180,7 +181,8 @@ private struct VectoTrackDockScroll: ViewModifier {
                     handle(metrics)
                 }
                 .onScrollPhaseChange { _, next in
-                    phase = next
+                    userDriven = next == .interacting || next == .tracking || next == .decelerating
+                    dragging = next == .interacting || next == .tracking
                     if next == .idle, lastClamped <= 6 {
                         travel = 0
                         chrome?.setCompact(false)
@@ -207,9 +209,8 @@ private struct VectoTrackDockScroll: ViewModifier {
         }
         if overscrollingBottom { return }
 
-        let userDriven = phase == .interacting || phase == .tracking || phase == .decelerating
         if !userDriven { return }
-        if Date() < settleUntil, phase != .interacting, phase != .tracking { return }
+        if Date() < settleUntil, !dragging { return }
         guard abs(dy) >= 0.35 else { return }
 
         if travel == 0 || (travel > 0 && dy > 0) || (travel < 0 && dy < 0) {
