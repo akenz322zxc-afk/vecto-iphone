@@ -1226,6 +1226,11 @@ struct MainTabs: View {
             }.scrollDismissesKeyboard(.interactively)
             .navigationTitle("Быстрые действия")
                 .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Закрыть") { actions = false }
+                    }
+                }
                 .scrollDismissesKeyboard(.interactively)
                 .enableInteractivePop()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

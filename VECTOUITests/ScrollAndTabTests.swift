@@ -190,7 +190,7 @@ final class ScrollAndTabTests: XCTestCase {
         XCTAssertGreaterThan(app.buttons["dock.menu"].frame.height, 50, "Expanded dock should keep the tall capsule")
         app.buttons["dock.create"].tap()
         XCTAssertTrue(app.navigationBars["Быстрые действия"].waitForExistence(timeout: 5), "Plus sheet did not open while the dock was expanded")
-        app.swipeDown()
+        closeCreateSheet()
         XCTAssertTrue(app.buttons["dock.create"].waitForExistence(timeout: 4))
         app.buttons["dock.menu"].tap()
         XCTAssertTrue(app.navigationBars["Меню"].waitForExistence(timeout: 6), "Menu sheet did not open while the dock was expanded")
@@ -209,7 +209,7 @@ final class ScrollAndTabTests: XCTestCase {
         XCTAssertTrue(app.buttons["dock.menu"].isHittable, "Menu must stay tappable while shrunk")
         app.buttons["dock.create"].tap()
         XCTAssertTrue(app.navigationBars["Быстрые действия"].waitForExistence(timeout: 5), "Plus sheet did not open while the dock was shrunk")
-        app.swipeDown()
+        closeCreateSheet()
         XCTAssertTrue(app.buttons["dock.create"].waitForExistence(timeout: 4))
         app.buttons["dock.menu"].tap()
         XCTAssertTrue(app.navigationBars["Меню"].waitForExistence(timeout: 6), "Menu sheet did not open while the dock was shrunk")
@@ -245,7 +245,7 @@ final class ScrollAndTabTests: XCTestCase {
 
             app.buttons["dock.create"].tap()
             XCTAssertTrue(app.navigationBars["Быстрые действия"].waitForExistence(timeout: 5), "\(tab): plus did not open while shrunk")
-            app.swipeDown()
+            closeCreateSheet()
             XCTAssertTrue(app.buttons["dock.create"].waitForExistence(timeout: 4))
             app.buttons["dock.menu"].tap()
             XCTAssertTrue(app.navigationBars["Меню"].waitForExistence(timeout: 6), "\(tab): menu did not open while shrunk")
@@ -676,6 +676,16 @@ final class ScrollAndTabTests: XCTestCase {
     private func closeMenuIfOpen() {
         let done = app.navigationBars["Меню"].buttons["Готово"]
         if done.exists { done.tap() }
+    }
+
+    private func closeCreateSheet() {
+        let sheet = app.navigationBars["Быстрые действия"]
+        if app.buttons["Закрыть"].waitForExistence(timeout: 2) {
+            app.buttons["Закрыть"].tap()
+        } else {
+            app.swipeDown()
+        }
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 4), "Plus sheet did not close")
     }
 
     private func tapMenuRow(_ title: String) {

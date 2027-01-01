@@ -370,13 +370,20 @@ final class MenuCrashTests: XCTestCase {
     }
 
     private func dismissCreateSheet() {
+        let sheet = app.navigationBars["Быстрые действия"]
         if app.buttons["Закрыть"].waitForExistence(timeout: 2) {
             app.buttons["Закрыть"].tap()
-        } else if app.navigationBars["Быстрые действия"].buttons["Готово"].exists {
-            app.navigationBars["Быстрые действия"].buttons["Готово"].tap()
+        } else if sheet.buttons["Готово"].exists {
+            sheet.buttons["Готово"].tap()
         } else {
             app.swipeDown()
         }
+        if sheet.exists {
+            let start = sheet.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95))
+            start.press(forDuration: 0.05, thenDragTo: end)
+        }
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 4), "Plus sheet did not close")
         _ = app.buttons["dock.create"].waitForExistence(timeout: 4)
     }
 
