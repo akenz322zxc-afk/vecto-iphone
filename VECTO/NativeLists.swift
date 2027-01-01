@@ -214,6 +214,7 @@ extension View {
             .scrollContentBackground(.hidden)
             .background(Backdrop())
             .contentMargins(.bottom, 12, for: .scrollContent)
+            .contentMargins(.trailing, 2, for: .scrollContent)
             .vectoScrollEdges()
             .vectoDynamicTypeCap()
     }

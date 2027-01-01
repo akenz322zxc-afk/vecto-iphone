@@ -14,6 +14,7 @@ final class SwipeListTests: XCTestCase {
     func testWarehouseSwipeDeleteCancelAndRemoveOnce() throws {
         tapDock("Склад")
         XCTAssertTrue(app.staticTexts["list.count"].waitForExistence(timeout: 6) || app.staticTexts["Найдено"].waitForExistence(timeout: 4))
+        XCTAssertTrue(overflowControl().waitForExistence(timeout: 4), "Warehouse overflow missing")
         let before = listCount()
         XCTAssertGreaterThan(before, 1)
 
@@ -37,6 +38,7 @@ final class SwipeListTests: XCTestCase {
     func testPurchasesSwipeDeleteCancelAndRemoveOnce() throws {
         tapDock("Закупки")
         XCTAssertTrue(app.staticTexts["list.count"].waitForExistence(timeout: 6) || app.staticTexts["Найдено"].waitForExistence(timeout: 4))
+        XCTAssertTrue(overflowControl().waitForExistence(timeout: 4), "Purchases overflow missing")
         expandFirstDateGroupIfNeeded()
         let before = listCount()
         XCTAssertGreaterThan(before, 1)
@@ -106,11 +108,14 @@ final class SwipeListTests: XCTestCase {
         }
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 6), "No swipeable list row found")
         let dockTop = app.tabBars.firstMatch.exists ? app.tabBars.firstMatch.frame.minY - 8 : 10_000
-        for index in 0..<rows.count {
-            let row = rows.element(boundBy: index)
-            let frame = row.frame
-            if row.isHittable, frame.minY > 160, frame.maxY < dockTop, frame.height > 40 {
-                return row
+        let buttons = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "list.row."))
+        for query in [buttons, rows] {
+            for index in 0..<query.count {
+                let row = query.element(boundBy: index)
+                let frame = row.frame
+                if row.exists, row.isHittable, !frame.isEmpty, frame.minY > 120, frame.maxY < dockTop, frame.height > 36 {
+                    return row
+                }
             }
         }
         return rows.firstMatch
@@ -191,6 +196,12 @@ final class SwipeListTests: XCTestCase {
         }
         let group = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "позиц")).firstMatch
         if group.waitForExistence(timeout: 2) { group.tap() }
+    }
+
+    private func overflowControl() -> XCUIElement {
+        let identified = app.descendants(matching: .any).matching(identifier: "list.overflow").firstMatch
+        if identified.waitForExistence(timeout: 2) { return identified }
+        return app.buttons["Ещё действия"]
     }
 
     private func attachScreenshot(_ name: String) {

@@ -65,6 +65,35 @@ final class ScrollAndTabTests: XCTestCase {
         XCTAssertTrue(firstRow().waitForExistence(timeout: 4), "Rows did not return after expanding the date group")
     }
 
+    func testCompactListChromeKeepsActionsReachable() throws {
+        tapDock("Склад")
+        XCTAssertTrue(app.textFields.firstMatch.waitForExistence(timeout: 5) || app.searchFields.firstMatch.waitForExistence(timeout: 2), "Warehouse search missing")
+        XCTAssertTrue(app.buttons["view.mode.table"].waitForExistence(timeout: 4) || app.buttons["Таблица"].waitForExistence(timeout: 2))
+        XCTAssertTrue(overflowControl().waitForExistence(timeout: 4), "Warehouse overflow missing")
+        XCTAssertTrue(app.buttons["dock.create"].exists, "Toolbar plus must stay available")
+        overflowControl().tap()
+        XCTAssertTrue(app.buttons["Массово"].waitForExistence(timeout: 3), "Массово should stay in the overflow menu")
+        dismissOverflow()
+
+        tapDock("Закупки")
+        XCTAssertTrue(overflowControl().waitForExistence(timeout: 4), "Purchases overflow missing")
+        if app.buttons["list.bulk"].waitForExistence(timeout: 2) {
+            XCTAssertTrue(app.buttons["Принять все"].exists || app.buttons["list.bulk"].exists)
+        }
+        overflowControl().tap()
+        XCTAssertTrue(app.buttons["Массово"].waitForExistence(timeout: 3) || app.buttons["Принять все"].waitForExistence(timeout: 2), "Purchases bulk actions missing from overflow")
+        XCTAssertTrue(app.buttons["Свернуть все"].exists || app.buttons["Развернуть все"].exists, "Collapse all should stay reachable")
+        dismissOverflow()
+
+        tapDock("Производство")
+        XCTAssertTrue(overflowControl().waitForExistence(timeout: 4), "Production overflow missing")
+        overflowControl().tap()
+        XCTAssertTrue(app.buttons["Массово"].waitForExistence(timeout: 3) || app.buttons["Выпустить готовые"].waitForExistence(timeout: 2), "Production bulk actions missing from overflow")
+        XCTAssertTrue(app.buttons["Свернуть все"].exists || app.buttons["Развернуть все"].exists, "Collapse all should stay reachable")
+        dismissOverflow()
+        attachScreenshot("compact-chrome-production")
+    }
+
     func testTabCycleKeepsContentAndChrome() throws {
         for cycle in 1...4 {
             tapDock("Обзор")
@@ -138,14 +167,30 @@ final class ScrollAndTabTests: XCTestCase {
     private func hittableRow() -> XCUIElement {
         let buttons = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "list.row."))
         XCTAssertTrue(buttons.firstMatch.waitForExistence(timeout: 6) || firstRow().exists, "No list row found")
+        if let row = visibleHittableRow(in: buttons) { return row }
+        let rows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "list.row."))
+        if let row = visibleHittableRow(in: rows) { return row }
+        return firstRow()
+    }
+
+    private func visibleHittableRow(in query: XCUIElementQuery) -> XCUIElement? {
         let dockTop = app.tabBars.firstMatch.exists ? app.tabBars.firstMatch.frame.minY - 8 : 10_000
-        for index in 0..<buttons.count {
-            let row = buttons.element(boundBy: index)
-            if row.exists, row.isHittable, row.frame.maxY < dockTop, row.frame.minY > 160, row.frame.height > 36 {
+        for index in 0..<query.count {
+            let row = query.element(boundBy: index)
+            let frame = row.frame
+            if row.exists, row.isHittable, !frame.isEmpty, frame.maxY < dockTop, frame.minY > 120, frame.height > 36 {
                 return row
             }
         }
-        return firstRow()
+        return nil
+    }
+
+    private func dismissOverflow() {
+        if app.buttons["Отмена"].waitForExistence(timeout: 1) {
+            app.buttons["Отмена"].tap()
+        } else {
+            app.tap()
+        }
     }
 
     private func assertOverviewVisible(cycle: Int) {
@@ -171,6 +216,12 @@ final class ScrollAndTabTests: XCTestCase {
         XCTAssertTrue(app.navigationBars.buttons["dock.menu"].isHittable)
     }
 
+    private func overflowControl() -> XCUIElement {
+        let identified = app.descendants(matching: .any).matching(identifier: "list.overflow").firstMatch
+        if identified.waitForExistence(timeout: 2) { return identified }
+        return app.buttons["Ещё действия"]
+    }
+
     private func attachScreenshot(_ name: String) {
         let shot = XCUIScreen.main.screenshot()
         let attachment = XCTAttachment(screenshot: shot)
@@ -186,6 +237,7 @@ final class ScrollAndTabTests: XCTestCase {
             revealListRows()
         }
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 6), "No list row found")
+        if let visible = visibleHittableRow(in: rows) { return visible }
         return rows.firstMatch
     }
 

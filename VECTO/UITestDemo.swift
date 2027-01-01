@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 
 enum UITestLaunch {
     static var enabled: Bool {
@@ -8,6 +9,27 @@ enum UITestLaunch {
 
     static var sparse: Bool {
         ProcessInfo.processInfo.arguments.contains("-uiTestSparse")
+    }
+
+    static var preview: Bool {
+        ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("preview-") })
+    }
+
+    static var previewScreen: String {
+        ProcessInfo.processInfo.arguments.last ?? ""
+    }
+
+    static var previewTab: SectionTab {
+        let mapped = [
+            "Правка": "Склад",
+            "Карточка": "Склад",
+            "Приёмка": "Закупки",
+            "Выпуск": "Производство",
+            "Частично": "Производство",
+            "Аналитика": "Обзор",
+            "Компактный": "Обзор"
+        ][previewScreen] ?? previewScreen
+        return SectionTab(rawValue: mapped) ?? .overview
     }
 }
 

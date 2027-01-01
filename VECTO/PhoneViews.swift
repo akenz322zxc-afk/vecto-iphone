@@ -612,29 +612,31 @@ struct StockTable: View {
     @State private var weighing: Material?
 
     var body: some View {
-        Section {
-            ForEach(items) { row in
+        ForEach(items) { row in
+            Button { open(row) } label: {
                 stockRow(row)
-                    .contentShape(Rectangle())
-                    .onTapGesture { open(row) }
-                    .accessibilityIdentifier("list.row.\(row.id)")
-                    .vectoSwipe(
-                        leading: canEdit(row) ? [CardSwipeAction("Остаток", icon: "pencil", run: {
-                            VectoHaptic.tap()
-                            weighing = row
-                        })] : [],
-                        trailing: {
-                            var actions: [CardSwipeAction] = []
-                            if canEdit(row) {
-                                actions.append(CardSwipeAction("Правка", icon: "slider.horizontal.3", run: { open(row) }))
-                            }
-                            if let remove {
-                                actions.append(CardSwipeAction("Удалить", icon: "trash", destructive: true, run: { remove(row) }))
-                            }
-                            return actions
-                        }()
-                    )
             }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityIdentifier("list.row.\(row.id)")
+            .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 12))
+            .vectoSwipe(
+                    leading: canEdit(row) ? [CardSwipeAction("Остаток", icon: "pencil", run: {
+                        VectoHaptic.tap()
+                        weighing = row
+                    })] : [],
+                    trailing: {
+                        var actions: [CardSwipeAction] = []
+                        if canEdit(row) {
+                            actions.append(CardSwipeAction("Правка", icon: "slider.horizontal.3", run: { open(row) }))
+                        }
+                        if let remove {
+                            actions.append(CardSwipeAction("Удалить", icon: "trash", destructive: true, run: { remove(row) }))
+                        }
+                        return actions
+                    }()
+                )
         }
         .sheet(item: $weighing) { row in
             InlineStockEditor(current: row, items: items, product: product, data: data)
@@ -664,5 +666,6 @@ struct StockTable: View {
                 width: VectoTableMetrics.stockSum
             )
         }
+        .padding(.trailing, 4)
     }
 }

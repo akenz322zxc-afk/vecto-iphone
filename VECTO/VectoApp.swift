@@ -30,7 +30,7 @@ struct VectoApp: App {
             ZStack {
                 Backdrop()
                 Group {
-                    if store.data != nil {
+                    if store.data != nil || UITestLaunch.preview {
                         MainTabs()
                             .task { if !store.uiTesting { await store.follow() } }
                             .task { if !store.uiTesting { await store.monitorConnectivity() } }
@@ -95,6 +95,8 @@ struct VectoApp: App {
             .task {
                 if UITestLaunch.enabled {
                     store.installUITestDemo()
+                } else if UITestLaunch.preview {
+                    store.installPreviewSample()
                 } else {
                     await store.prepareLaunch()
                     autoUnlock()
@@ -604,7 +606,7 @@ struct MainTabs: View {
     private var data: Workspace.Snapshot {
         store.data ?? Workspace.Snapshot(access: Access(sections: []), stock: [], purchases: [], production: [], products: nil, partners: nil, settings: nil, recipes: nil, sales: nil)
     }
-    @State private var selected = SectionTab.overview
+    @State private var selected = UITestLaunch.preview ? UITestLaunch.previewTab : SectionTab.overview
     @State private var queuedCreation: NewRecord?
     @State private var creation: NewRecord?
     @State private var profile = false
@@ -629,6 +631,7 @@ struct MainTabs: View {
     @State private var menu = false
     @State private var filter = Filter.all
     @State private var filterPinned = false
+    @State private var listScrolled = false
     @State private var query = ""
     @State private var job: Production?
     @State private var order: Purchase?
@@ -639,6 +642,9 @@ struct MainTabs: View {
     @State private var weighingRow: Material?
     @State private var stockEditTick = 0
     @State private var deleteTick = 0
+    @State private var dateGroupBulk = DateGroupBulkCommand.idle
+    @State private var dateGroupsExpandedAll = false
+    @State private var showOrders = false
 
     private var tabs: [SectionTab] {
         var result: [SectionTab] = [.overview]
@@ -762,55 +768,40 @@ struct MainTabs: View {
         }
     }
 
-    private func showsSectionActions(for section: SectionTab) -> Bool {
+    private func primaryBulkTitle(for section: SectionTab) -> String? {
         switch section {
         case .purchases:
-            return data.access.allows("purchases") && !data.waiting.isEmpty
+            return data.access.allows("purchases") && !data.waiting.isEmpty ? "Принять все" : nil
         case .production:
-            return data.access.allows("materials") && !data.pending.isEmpty
+            return data.access.allows("materials") && !data.pending.isEmpty ? "Выпустить готовые" : nil
         case .sales:
-            return true
+            return data.access.allows("sales") && data.products != nil && data.sales?.contains(where: { !$0.shipped }) == true ? "Отгрузить все" : nil
         default:
-            return false
+            return nil
         }
     }
 
-    @ViewBuilder private func fullSectionAction(for section: SectionTab) -> some View {
-        GlassCluster(spacing: 8) {
-            HStack(spacing: 8) {
-                if section == .purchases, data.access.allows("purchases"), !data.waiting.isEmpty {
-                    ActionPill(title: "Принять все", icon: "checkmark", filled: true) {
-                        Task { await store.receiveAll(data.waiting) }
-                    }
-                    .disabled(store.busy || store.stale)
-                }
-                if section == .production, data.access.allows("materials"), !data.pending.isEmpty {
-                    ActionPill(title: "Выпустить готовые", icon: "flask") {
-                        Task { await releaseReadyJobs() }
-                    }
-                    .disabled(store.busy || store.stale)
-                }
-                if section == .sales {
-                    NavigationLink { CustomerOrders(data: data) } label: {
-                        Label("Заказы", systemImage: "doc.text")
-                            .font(.subheadline.weight(.medium))
-                            .padding(.horizontal, 15)
-                            .frame(height: 40)
-                    }
-                    .buttonStyle(PressableStyle())
-                    .foregroundStyle(VectoTheme.ink)
-                    .vectoGlass(Capsule(), interactive: true)
-                    .frame(minHeight: 44)
-                    if data.access.allows("sales"), let products = data.products,
-                       data.sales?.contains(where: { !$0.shipped }) == true {
-                        ActionPill(title: "Отгрузить все", icon: "truck.box", filled: true) {
-                            Task { await store.shipAll(data.sales ?? [], products: products) }
-                        }
-                        .disabled(store.busy || store.stale)
-                    }
-                }
-                Spacer(minLength: 0)
+    private func primaryBulkIcon(for section: SectionTab) -> String? {
+        switch section {
+        case .purchases: return "checkmark"
+        case .production: return "flask"
+        case .sales: return "truck.box"
+        default: return nil
+        }
+    }
+
+    private func runPrimaryBulk(for section: SectionTab) {
+        switch section {
+        case .purchases:
+            Task { await store.receiveAll(data.waiting) }
+        case .production:
+            Task { await releaseReadyJobs() }
+        case .sales:
+            if let products = data.products {
+                Task { await store.shipAll(data.sales ?? [], products: products) }
             }
+        default:
+            break
         }
     }
 
@@ -899,6 +890,9 @@ struct MainTabs: View {
             .toolbarBackground(.automatic, for: .navigationBar)
             .enableInteractivePop()
             .toolbar { pageToolbar }
+            .navigationDestination(isPresented: $showOrders) {
+                CustomerOrders(data: data)
+            }
             .onAppear { settlePreviewRoute() }
     }
 
@@ -963,23 +957,21 @@ struct MainTabs: View {
     }
 
     @ViewBuilder private func pinnedRegisterChrome(for section: SectionTab) -> some View {
-        if section == .materials || section == .products {
-            VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
+            if section == .materials || section == .products {
                 stockFilters
-                if showingTable {
+                if showingTable && listScrolled {
                     stockColumnHeader(product: section == .products)
                 }
+            } else if section == .purchases || section == .production || section == .sales {
+                SegmentedTrack(options: filterOptions, value: Binding(
+                    get: { filter },
+                    set: { filter = $0; filterPinned = true }
+                ))
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-        } else if section == .purchases || section == .production || section == .sales {
-            SegmentedTrack(options: filterOptions, value: Binding(
-                get: { filter },
-                set: { filter = $0; filterPinned = true }
-            ))
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
         }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
     }
 
     private func stockColumnHeader(product: Bool) -> some View {
@@ -993,6 +985,8 @@ struct MainTabs: View {
         }
         .font(.caption.weight(.semibold))
         .foregroundStyle(.secondary)
+        .padding(.trailing, 4)
+        .accessibilityElement(children: .combine)
         .accessibilityIdentifier("warehouse.columns")
     }
 
@@ -1015,11 +1009,13 @@ struct MainTabs: View {
                 }
                 .vectoInsetList()
                 .vectoKeyboardChrome()
+                .vectoTrackListScroll($listScrolled)
             }
         }
         .refreshable { await store.refresh() }
         .onAppear { refreshSmartFilter() }
         .onChange(of: selected) { _, _ in
+            listScrolled = false
             refreshSmartFilter()
         }
         .onChange(of: data.waiting.count) { _, _ in refreshSmartFilter() }
@@ -1031,35 +1027,51 @@ struct MainTabs: View {
         if section == .overview {
             overview
         } else {
-            if section != .recipes && section != .partners {
-                Section {
-                    sectionPageHeader
-                        .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 2, trailing: 12))
-                        .listRowSeparator(.hidden)
-                    registerControls
-                        .listRowInsets(EdgeInsets(top: 2, leading: 12, bottom: 8, trailing: 12))
-                        .listRowSeparator(.hidden)
-                    if showsSectionActions(for: section) {
-                        fullSectionAction(for: section)
-                            .listRowSeparator(.hidden)
-                    }
-                }
+            Section {
+                registerControls
+                    .vectoClearListRow()
             }
             register(for: section)
         }
     }
 
-    @ViewBuilder private var sectionPageHeader: some View {
-        HStack(spacing: 8) {
-            Spacer(minLength: 0)
-            if let secondaryTitle = bulkActionTitle, let secondaryAction = bulkAction {
-                ActionPill(title: secondaryTitle, icon: "square.stack.3d.up", filled: false, action: secondaryAction)
-            }
-            if let actionTitle = pageActionTitle, let action = pageAction {
-                ActionPill(title: actionTitle, icon: "plus", filled: true, action: action)
+    private var listOverflowActions: [ListOverflowAction] {
+        var items: [ListOverflowAction] = []
+        if let title = bulkActionTitle, let action = bulkAction {
+            items.append(ListOverflowAction(id: "bulk", title: title, icon: "square.stack.3d.up", run: action))
+        }
+        if selected == .purchases, data.access.allows("purchases"), !data.waiting.isEmpty {
+            items.append(ListOverflowAction(id: "receive-all", title: "Принять все", icon: "checkmark", disabled: store.busy || store.stale) {
+                Task { await store.receiveAll(data.waiting) }
+            })
+        }
+        if selected == .production, data.access.allows("materials"), !data.pending.isEmpty {
+            items.append(ListOverflowAction(id: "release-ready", title: "Выпустить готовые", icon: "flask", disabled: store.busy || store.stale) {
+                Task { await releaseReadyJobs() }
+            })
+        }
+        if selected == .sales {
+            items.append(ListOverflowAction(id: "orders", title: "Заказы покупателей", icon: "doc.text") {
+                showOrders = true
+            })
+            if data.access.allows("sales"), let products = data.products,
+               data.sales?.contains(where: { !$0.shipped }) == true {
+                items.append(ListOverflowAction(id: "ship-all", title: "Отгрузить все", icon: "truck.box", disabled: store.busy || store.stale) {
+                    Task { await store.shipAll(data.sales ?? [], products: products) }
+                })
             }
         }
-        .frame(minHeight: 36)
+        if selected == .purchases || selected == .production || selected == .sales {
+            items.append(ListOverflowAction(
+                id: "toggle-groups",
+                title: dateGroupsExpandedAll ? "Свернуть все" : "Развернуть все",
+                icon: dateGroupsExpandedAll ? "rectangle.compress.vertical" : "rectangle.expand.vertical"
+            ) {
+                dateGroupBulk = dateGroupsExpandedAll ? .collapse : .expand
+                dateGroupsExpandedAll.toggle()
+            })
+        }
+        return items
     }
 
     @ToolbarContentBuilder private var pageToolbar: some ToolbarContent {
@@ -1262,7 +1274,12 @@ struct MainTabs: View {
 
     @ViewBuilder private var overview: some View {
         overviewHeader
-        SummaryToggle(expanded: $summaryOpen)
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+        CompactSummaryToggle(expanded: $summaryOpen)
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: 2, leading: 20, bottom: 2, trailing: 20))
         if summaryOpen {
             if layout == 1 && tabs.contains(.materials) {
                 analytics
@@ -1302,15 +1319,10 @@ struct MainTabs: View {
     }
 
     private var overviewHeader: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Текущая стоимость, остатки и дела склада")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            HStack(spacing: 8) {
-                companyStatusPill
-                Spacer(minLength: 8)
-                ActionPill(title: "Склад", icon: "building.2") { open(.materials) }
-            }
+        HStack(spacing: 8) {
+            companyStatusPill
+            Spacer(minLength: 8)
+            ActionPill(title: "Склад", icon: "building.2") { open(.materials) }
         }
     }
 
@@ -1727,23 +1739,18 @@ struct MainTabs: View {
         switch selected {
         case .materials: return "Найти материал"
         case .products: return "Найти продукцию"
-        case .purchases: return "Материал или поставщик"
+        case .purchases: return "Найти закупку"
         case .production: return "Найти изделие"
-        case .sales: return "Товар или покупатель"
+        case .sales: return "Найти продажу"
         default: return "Найти в разделе"
         }
     }
 
     private var registerControls: some View {
-        GlassCluster(spacing: 8) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    SearchCapsule(prompt: searchPrompt, text: $query)
-                    ViewModeToggle(mode: $viewMode)
-                }
-                if inventory {
-                    warehouseSummary
-                }
+        VStack(alignment: .leading, spacing: 8) {
+            ListControlRow(prompt: searchPrompt, query: $query, viewMode: $viewMode, overflow: listOverflowActions)
+            if inventory {
+                warehouseSummary
             }
         }
     }
@@ -1755,14 +1762,13 @@ struct MainTabs: View {
         let valuation = selected == .products
             ? rows.compactMap { item -> Decimal? in item.price.map { item.quantity * $0 } }.reduce(Decimal.zero, +)
             : (InventoryValuation(stock: data.stock, lots: data.stockLots, supplier: nil).total ?? 0)
-        return VStack(spacing: 8) {
-            StatTile(caption: "Стоимость", value: valuation.money(data.currency))
-            HStack(spacing: 8) {
-                StatTile(caption: "Позиций", value: "\(rows.count)")
-                StatTile(caption: "Мало и нет", value: "\(summary.low)", warn: summary.low > 0) {
-                    stockScope = stockScope == .attention ? .all : .attention
-                }
-            }
+        return CompactStatStrip(
+            leading: valuation.money(data.currency),
+            mid: "\(rows.count) поз.",
+            trailing: summary.low > 0 ? "Мало и нет \(summary.low)" : nil,
+            trailingWarn: summary.low > 0
+        ) {
+            stockScope = stockScope == .attention ? .all : .attention
         }
     }
 
@@ -1787,17 +1793,6 @@ struct MainTabs: View {
         }.count
     }
 
-    private var pageActionTitle: String? {
-        switch selected {
-        case .materials: return canCreate(.purchase) ? "Добавить" : nil
-        case .products: return canCreate(.production) ? "Добавить" : (canCreate(.sale) ? "Добавить" : nil)
-        case .purchases: return canCreate(.purchase) ? "Добавить" : nil
-        case .production: return canCreate(.production) ? "Добавить" : nil
-        case .sales: return canCreate(.sale) ? "Добавить" : nil
-        default: return nil
-        }
-    }
-
     private var bulkActionTitle: String? {
         switch selected {
         case .materials, .purchases: return canCreate(.purchase) ? "Массово" : nil
@@ -1819,21 +1814,14 @@ struct MainTabs: View {
         }
     }
 
-    private var pageAction: (() -> Void)? {
-        guard pageActionTitle != nil else { return nil }
-        return {
-            switch selected {
-            case .materials, .purchases: creation = .purchase
-            case .products: creation = canCreate(.production) ? .production : .sale
-            case .production: creation = .production
-            case .sales: creation = .sale
-            default: break
-            }
-        }
-    }
-
     private func settlePreviewRoute() {
         let screen = ProcessInfo.processInfo.arguments.last ?? ""
+        if UITestLaunch.preview {
+            selected = UITestLaunch.previewTab
+            if screen == "Действия" { actions = true }
+            if screen == "Уведомления" { notices = true }
+            if screen == "Профиль" { profile = true }
+        }
         if screen == "Меню" { menu = true }
         if screen == "Аналитика" {
             selected = .overview
@@ -1880,23 +1868,15 @@ struct MainTabs: View {
     private var showingTable: Bool { (VectoViewMode(rawValue: viewMode) ?? .cards) == .table }
 
     @ViewBuilder private func register(for section: SectionTab) -> some View {
-        if section == .sales {
-            NavigationLink { CustomerOrders(data: data) } label: {
-                HStack {
-                    Label("Заказы покупателей", systemImage: "doc.text")
-                    Spacer()
-                    Image(systemName: "chevron.right").font(.caption)
-                }.font(.subheadline.bold())
-            }
-        }
         switch section {
         case .products, .materials:
             if let rows = section == .products ? data.products : Optional(data.stock) {
                 let threshold = section == .materials ? data.minimum : nil
                 let items = rows.filter { matches($0.name) && stockVisible($0, threshold) }
-                resultCount(items.count)
-                if !items.isEmpty {
-                    Group {
+                if items.isEmpty {
+                    resultCount(0)
+                } else {
+                    Section {
                         if showingTable {
                             StockTable(items: items, data: data, product: section == .products,
                                        canEdit: { row in !store.stale && !store.busy && row.revision?.isEmpty == false },
@@ -1914,6 +1894,14 @@ struct MainTabs: View {
                                 materialCard(row, threshold, product: section == .products)
                             }
                         }
+                    } header: {
+                        VStack(alignment: .leading, spacing: 6) {
+                            listSectionHeader(count: items.count, section: section)
+                            if showingTable && !listScrolled {
+                                stockColumnHeader(product: section == .products)
+                            }
+                        }
+                        .padding(.vertical, 2)
                     }
                 }
             } else {
@@ -1924,8 +1912,11 @@ struct MainTabs: View {
                 (filter == .all || row.received == (filter == .finished)) &&
                     (matches(row.materialName) || matches(data.supplier(row)))
             }
-            resultCount(orders.count)
-            if !orders.isEmpty {
+            if orders.isEmpty {
+                resultCount(0)
+            } else {
+                listSectionHeader(count: orders.count, section: .purchases)
+                    .vectoClearListRow()
                 DateGroupedBoard(
                     items: orders,
                     date: { $0.date },
@@ -1933,7 +1924,9 @@ struct MainTabs: View {
                     total: { rows in
                         let sum = rows.compactMap(\.amount).reduce(Decimal.zero, +)
                         return sum.money(data.currency)
-                    }
+                    },
+                    bulkCommand: dateGroupBulk,
+                    onBulkConsumed: { dateGroupBulk = .idle }
                 ) { rows in
                     if showingTable { purchaseTable(rows, embedded: true) }
                     else { groupedCards(rows) { purchaseCard($0, embedded: true) } }
@@ -1949,8 +1942,11 @@ struct MainTabs: View {
             }
             let items = query.isEmpty && filter == .all ? data.production : data.production.filter { matches($0.name) && (filter == .all ||
                 $0.status == (filter == .open ? "pending" : "completed")) }
-            resultCount(items.count)
-            if !items.isEmpty {
+            if items.isEmpty {
+                resultCount(0)
+            } else {
+                listSectionHeader(count: items.count, section: .production)
+                    .vectoClearListRow()
                 DateGroupedBoard(
                     items: items,
                     date: { $0.date },
@@ -1960,7 +1956,9 @@ struct MainTabs: View {
                         guard units.count == 1, let unit = units.first else { return RussianPlural.form(rows.count, "позиция", "позиции", "позиций") }
                         let sum = rows.reduce(Decimal.zero) { $0 + ($1.planQuantity ?? $1.quantity) }
                         return "\(sum.display) \(unit)"
-                    }
+                    },
+                    bulkCommand: dateGroupBulk,
+                    onBulkConsumed: { dateGroupBulk = .idle }
                 ) { rows in
                     if showingTable {
                         ProductionTable(items: rows,
@@ -1984,19 +1982,22 @@ struct MainTabs: View {
         if count == 0 {
             ContentUnavailableView(query.isEmpty ? "Нет записей" : "Ничего не найдено", systemImage: selected.icon)
         } else {
-            HStack {
-                Text("Найдено").foregroundStyle(.secondary)
-                Text(String(count)).monospacedDigit().bold()
-                    .accessibilityIdentifier("list.count")
-                Spacer()
-                if store.stale { Image(systemName: "wifi.slash") }
-                else { Text(WarehouseDate.clock(data.refreshed)).foregroundStyle(.secondary) }
-            }
-            .font(.caption)
-            .listRowInsets(EdgeInsets(top: 2, leading: 20, bottom: 2, trailing: 20))
-            .listRowBackground(Color.clear)
-            .listRowSeparator(.hidden)
+            listSectionHeader(count: count, section: selected)
         }
+    }
+
+    private func listSectionHeader(count: Int, section: SectionTab) -> some View {
+        ListCountHeader(
+            count: count,
+            time: WarehouseDate.clock(data.refreshed),
+            stale: store.stale,
+            actionTitle: primaryBulkTitle(for: section),
+            actionIcon: primaryBulkIcon(for: section),
+            actionFilled: section == .purchases || section == .sales,
+            actionDisabled: store.busy || store.stale,
+            action: primaryBulkTitle(for: section) == nil ? nil : { runPrimaryBulk(for: section) }
+        )
+        .textCase(nil)
     }
 
     private func productionCard(_ row: Production) -> some View {
@@ -2016,13 +2017,14 @@ struct MainTabs: View {
                 title: row.name,
                 subtitle: price.map { $0.unitPrice(data.currency, unit: row.unit) } ?? "Без цены",
                 status: row.quantity <= 0 ? VectoTheme.danger : (low ? VectoTheme.warning : VectoTheme.ok),
-                chevron: true
+                chevron: false
             ) {
-                HStack(spacing: 10) {
+                HStack(spacing: 8) {
                     WeightPill(quantity: row.quantity, unit: row.unit, editable: !store.stale && !store.busy && row.revision?.isEmpty == false, compact: true) {
                         weighingRow = row
                     }
                     VectoTrailingValue(text: (sum == nil || sum == 0) ? "—" : (sum?.moneyDisplay(currency: data.currency) ?? "—"))
+                        .frame(minWidth: 64, alignment: .trailing)
                 }
             }
         }
@@ -2116,8 +2118,11 @@ struct MainTabs: View {
                 (filter == .all || row.shipped == (filter == .finished)) &&
                 (matches(row.productName) || matches(customer(row)))
             }
-            resultCount(items.count)
-            if !items.isEmpty {
+            if items.isEmpty {
+                resultCount(0)
+            } else {
+                listSectionHeader(count: items.count, section: .sales)
+                    .vectoClearListRow()
                 DateGroupedBoard(
                     items: items,
                     date: { $0.date },
@@ -2125,7 +2130,9 @@ struct MainTabs: View {
                     total: { rows in
                         let sum = rows.compactMap { row in row.price.map { $0 * row.quantity } }.reduce(Decimal.zero, +)
                         return sum.money(data.currency)
-                    }
+                    },
+                    bulkCommand: dateGroupBulk,
+                    onBulkConsumed: { dateGroupBulk = .idle }
                 ) { rows in
                     if showingTable { saleTable(rows, embedded: true) }
                     else { groupedCards(rows) { saleCard($0, embedded: true) } }

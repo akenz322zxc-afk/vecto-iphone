@@ -82,7 +82,7 @@ def patch(path, pairs):
 
 notice = Path("VECTO/Notifications.swift")
 patch(notice, [
-    ("} else if let data = store.data {", "} else if let data = Optional(Workspace.Snapshot.sample) {"),
+    ("} else if let data = store.data {", "} else if let data = Optional(Workspace.Snapshot.uiTestDemo) {"),
     ("private var overdue: Int?", "private var overdue: Int? = 0"),
     ("else { overdue = nil; return }", "else { return }"),
 ])
@@ -94,29 +94,56 @@ patch(o, [
     ("@State private var selected: String?", '@State private var selected: String? = "3059825f-47b3-42fd-ab4b-456312345678"'),
     ("private var composing = false", 'private var composing = ProcessInfo.processInfo.arguments.last == "Новый-заказ"'),
     ("private var policy: OrderPolicy?", 'private var policy: OrderPolicy? = OrderPolicy(terms: ["7": 30], canSetTerms: true)'),
-    ("private var catalog: [Material] = []", "private var catalog: [Material] = Workspace.Snapshot.sample.products ?? []"),
+    ("private var catalog: [Material] = []", "private var catalog: [Material] = Workspace.Snapshot.uiTestDemo.products ?? []"),
     ("private var buyer: Int64?", "private var buyer: Int64? = 7"),
     ("private var lines: [CustomerOrder.Line] = []", 'private var lines: [CustomerOrder.Line] = [.init(itemId: "1", name: "Хлеб белый", unit: "шт", quantity: 40, price: 6000)]'),
 ])
 
 p = Path("VECTO/VectoApp.swift")
 s = p.read_text()
+
+def replace_any(text, candidates, new, label, required=True):
+    for old in candidates:
+        if old in text:
+            return text.replace(old, new)
+    if required:
+        raise SystemExit(f"preview patch missed VECTO/VectoApp.swift: {label}: {candidates[0]!r}")
+    return text
+
+# Native preview launch already installs fixture data. Keep a fallback for older gates.
+if "if store.data != nil || UITestLaunch.preview {" not in s:
+    s = replace_any(
+        s,
+        [
+            "if store.data != nil {",
+            "if let data = store.data {",
+        ],
+        "if store.data != nil || UITestLaunch.preview {",
+        "data gate",
+    )
+s = replace_any(
+    s,
+    [
+        "@State private var selected = UITestLaunch.preview ? UITestLaunch.previewTab : SectionTab.overview",
+        "@State private var selected = SectionTab.overview",
+    ],
+    "@State private var selected = UITestLaunch.previewTab",
+    "selected tab",
+    required=False,
+)
 replacements = [
-    ("if let data = store.data {", "if let data = Optional(Workspace.Snapshot.sample) {"),
-    ("@State private var selected = SectionTab.overview", '@State private var selected = SectionTab(rawValue: ProcessInfo.processInfo.arguments.last ?? "") ?? .overview'),
     ("@State private var creation: NewRecord?", '@State private var creation: NewRecord? = NewRecord(rawValue: ProcessInfo.processInfo.arguments.last ?? "")'),
     ("@State private var actions = false", '@State private var actions = ProcessInfo.processInfo.arguments.last == "Действия"'),
     (".environmentObject(store)", '.environmentObject(store).preferredColorScheme(.light)'),
-    ("@State private var job: Production?", '@State private var job: Production? = ["Выпуск","Частично"].contains(ProcessInfo.processInfo.arguments.last ?? "") ? Workspace.Snapshot.sample.pending.first : nil'),
+    ("@State private var job: Production?", '@State private var job: Production? = ["Выпуск","Частично"].contains(ProcessInfo.processInfo.arguments.last ?? "") ? Workspace.Snapshot.uiTestDemo.pending.first : nil'),
     ("@State private var restored = false", "@State private var restored = true"),
     ('private var name = ""', 'private var name = ProcessInfo.processInfo.arguments.last == "Задание" ? "Хлеб белый" : ""'),
     ('@State private var quantity = ""', '@State private var quantity = ProcessInfo.processInfo.arguments.last == "Задание" ? "10" : ""'),
     ('@State private var notices = false', '@State private var notices = ProcessInfo.processInfo.arguments.last == "Уведомления"'),
     ('@State private var profile = false', '@State private var profile = ProcessInfo.processInfo.arguments.last == "Профиль"'),
     ('@AppStorage("vecto.board") private var layout = 0', '@State private var layout = ["Аналитика":1,"Компактный":2][ProcessInfo.processInfo.arguments.last ?? ""] ?? 0'),
-    ('@State private var editing: Material?', '@State private var editing: Material? = ProcessInfo.processInfo.arguments.last == "Правка" ? Workspace.Snapshot.sample.stock.first : nil'),
-    ('SectionTab(rawValue: ProcessInfo.processInfo.arguments.last ?? "")', 'SectionTab(rawValue: ["Правка":"Склад","Приёмка":"Закупки","Карточка":"Склад","Выпуск":"Производство","Частично":"Производство"][ProcessInfo.processInfo.arguments.last ?? ""] ?? ProcessInfo.processInfo.arguments.last ?? "")'),
-    ('@State private var order: Purchase?', '@State private var order: Purchase? = ProcessInfo.processInfo.arguments.last == "Приёмка" ? Workspace.Snapshot.sample.waiting.first : nil'),
+    ('@State private var editing: Material?', '@State private var editing: Material? = ProcessInfo.processInfo.arguments.last == "Правка" ? Workspace.Snapshot.uiTestDemo.stock.first : nil'),
+    ('@State private var order: Purchase?', '@State private var order: Purchase? = ProcessInfo.processInfo.arguments.last == "Приёмка" ? Workspace.Snapshot.uiTestDemo.waiting.first : nil'),
     ('@State private var entries: [TillHistoryEntry] = []', '@State private var entries: [TillHistoryEntry] = [.init(id: "test", number: "181", date: "2026-12-20T09:00:00Z", warehouseId: "main", isReturn: false, status: "paid", total: 12000, discount: 0, lines: [.init(name: "Хлеб белый", itemId: "1", quantity: 2, price: 6000)], payments: [.init(method: "cash", amount: 12000)])]'),
     ('@State private var loading = true', '@State private var loading = false'),
     ('@State private var menu = false', '@State private var menu = ProcessInfo.processInfo.arguments.last == "Меню"'),
@@ -136,16 +163,16 @@ new_main = '''                    Group {
                         switch ProcessInfo.processInfo.arguments.last {
                         case "Напоминание": NoticeCenter(size: .constant(.large)) { _ in }
                         case "Вход": SignInView()
-                        case "Движение": NavigationStack { MovementView(data: data) }
+                        case "Движение": NavigationStack { MovementView(data: store.data ?? Workspace.Snapshot.uiTestDemo) }
                         case "История": NavigationStack { TillHistory(currency: "UZS") }
-                        case "Новый-заказ": NavigationStack { CustomerOrders(data: data) }
-                        case "Заказы": NavigationStack { CustomerOrders(data: data) }
+                        case "Новый-заказ": NavigationStack { CustomerOrders(data: store.data ?? Workspace.Snapshot.uiTestDemo) }
+                        case "Заказы": NavigationStack { CustomerOrders(data: store.data ?? Workspace.Snapshot.uiTestDemo) }
                         case "Касса": NavigationStack { TillView(currency: "UZS") }
                         case "Чат": NavigationStack { ChatView() }
                         case "Задачи": NavigationStack { TasksView() }
                         case "Календарь": NavigationStack { CalendarBoard() }
-                        case "Отчёты": NavigationStack { ReportsHub(data: data) }
-                        case "Настройки": NavigationStack { WarehouseSettings(data: data) }
+                        case "Отчёты": NavigationStack { ReportsHub(data: store.data ?? Workspace.Snapshot.uiTestDemo) }
+                        case "Настройки": NavigationStack { WarehouseSettings(data: store.data ?? Workspace.Snapshot.uiTestDemo) }
                         case "Сотрудники": NavigationStack { StaffView() }
                         default: MainTabs()
                         }
@@ -188,7 +215,7 @@ import UIKit
         let foreign = try LocalLists.till(other)
         let old = try LocalLists.till(legacy)
         precondition(restored == cart && foreign == nil && old == nil)
-        let row = try RecordDraft(kind: .purchase, item: Workspace.Snapshot.sample.stock[0], recipe: nil,
+        let row = try RecordDraft(kind: .purchase, item: Workspace.Snapshot.uiTestDemo.stock[0], recipe: nil,
                                   quantity: "10", price: "6800", party: 7)
         try LocalLists.write(SavedList(records: [row], uncertain: true), kind: .purchase, owner: owner)
         let list = try LocalLists.read(.purchase, owner: owner)
@@ -230,7 +257,7 @@ import UIKit
     }
 }
 '''
-if "Optional(Workspace.Snapshot.sample)" not in s:
+if "UITestLaunch.preview" not in s and "uiTestDemo" not in s:
     raise SystemExit("preview sample injection failed")
 p.write_text(s)
 

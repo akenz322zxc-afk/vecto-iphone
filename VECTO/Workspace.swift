@@ -153,6 +153,18 @@ final class Workspace: ObservableObject {
         draftKey = "ui-test-demo"
     }
 
+    func installPreviewSample() {
+        uiTesting = true
+        restoring = false
+        locked = false
+        busy = false
+        stale = false
+        live = false
+        displayName = "Демо склад"
+        data = Snapshot.uiTestDemo
+        draftKey = "preview"
+    }
+
     func monitorConnectivity() async {
         guard !uiTesting, token != nil else { return }
         let monitor = NWPathMonitor()
