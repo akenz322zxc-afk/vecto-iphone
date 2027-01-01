@@ -898,6 +898,10 @@ final class Workspace: ObservableObject {
 
     func receive(_ plan: ReceivingPlan) async {
         CrashReporter.shared.breadcrumb("save.receive")
+        if uiTesting {
+            applyLocalReceive(plan.purchase)
+            return
+        }
         guard !stale else {
             alert = "Сначала обновите данные. Операция не отправлена."
             return
@@ -948,6 +952,21 @@ final class Workspace: ObservableObject {
             if case StockError.expired = error { handle(error); return }
             alert = "Не удалось проверить приёмку. Обновите закупки перед повтором."
         }
+    }
+
+    private func applyLocalReceive(_ purchase: Purchase) {
+        guard var snapshot = data, purchase.canReceive else { return }
+        let purchases = snapshot.purchases.map { row in
+            row.id == purchase.id
+                ? Purchase(id: row.id, received: true, receivedDate: row.date, materialName: row.materialName, quantity: row.quantity, unit: row.unit, date: row.date, price: row.price, counterpartyId: row.counterpartyId, total: row.total)
+                : row
+        }
+        let stock = snapshot.stock.map { item in
+            item.name == purchase.materialName ? item.replacing(quantity: item.quantity + purchase.quantity, price: item.price) : item
+        }
+        data = Snapshot(access: snapshot.access, stock: stock, purchases: purchases, production: snapshot.production,
+                        products: snapshot.products, partners: snapshot.partners, settings: snapshot.settings, recipes: snapshot.recipes,
+                        sales: snapshot.sales, supplierPrices: snapshot.supplierPrices, stockLots: snapshot.stockLots, partnersError: snapshot.partnersError)
     }
 
     func ship(_ plan: ShipmentPlan) async {
