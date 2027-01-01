@@ -631,6 +631,7 @@ struct MainTabs: View {
     @State private var menu = false
     @State private var filter = Filter.all
     @State private var filterPinned = false
+    @State private var listScrolled = false
     @State private var query = ""
     @State private var job: Production?
     @State private var order: Purchase?
@@ -959,7 +960,7 @@ struct MainTabs: View {
         VStack(alignment: .leading, spacing: 6) {
             if section == .materials || section == .products {
                 stockFilters
-                if showingTable {
+                if showingTable && listScrolled {
                     stockColumnHeader(product: section == .products)
                 }
             } else if section == .purchases || section == .production || section == .sales {
@@ -1008,11 +1009,13 @@ struct MainTabs: View {
                 }
                 .vectoInsetList()
                 .vectoKeyboardChrome()
+                .vectoTrackListScroll($listScrolled)
             }
         }
         .refreshable { await store.refresh() }
         .onAppear { refreshSmartFilter() }
         .onChange(of: selected) { _, _ in
+            listScrolled = false
             refreshSmartFilter()
         }
         .onChange(of: data.waiting.count) { _, _ in refreshSmartFilter() }
@@ -1892,8 +1895,13 @@ struct MainTabs: View {
                             }
                         }
                     } header: {
-                        listSectionHeader(count: items.count, section: section)
-                            .padding(.vertical, 2)
+                        VStack(alignment: .leading, spacing: 6) {
+                            listSectionHeader(count: items.count, section: section)
+                            if showingTable && !listScrolled {
+                                stockColumnHeader(product: section == .products)
+                            }
+                        }
+                        .padding(.vertical, 2)
                     }
                 }
             } else {

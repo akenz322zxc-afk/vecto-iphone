@@ -129,6 +129,21 @@ struct RegisterPinnedBar<Bar: View>: ViewModifier {
 
 extension View {
     @ViewBuilder
+    func vectoTrackListScroll(_ scrolled: Binding<Bool>) -> some View {
+        if #available(iOS 18.0, *) {
+            onScrollGeometryChange(for: Bool.self) { geometry in
+                geometry.contentOffset.y > 56
+            } action: { _, next in
+                if scrolled.wrappedValue != next {
+                    scrolled.wrappedValue = next
+                }
+            }
+        } else {
+            self
+        }
+    }
+
+    @ViewBuilder
     func vectoPinnedBar<Bar: View>(@ViewBuilder bar: () -> Bar) -> some View {
         VStack(spacing: 0) {
             bar()

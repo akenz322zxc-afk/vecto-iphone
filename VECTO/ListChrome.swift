@@ -314,10 +314,9 @@ struct ListOverflowMenu: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .vectoGlass(Circle(), interactive: true)
-        .accessibilityElement(children: .ignore)
-        .accessibilityAddTraits(.isButton)
         .accessibilityLabel("Ещё действия")
+        .accessibilityIdentifier("list.overflow")
+        .vectoGlass(Circle(), interactive: true)
         .accessibilityIdentifier("list.overflow")
         .confirmationDialog("Действия списка", isPresented: $open, titleVisibility: .visible) {
             ForEach(actions) { action in

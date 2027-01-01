@@ -451,7 +451,9 @@ final class MenuCrashTests: XCTestCase {
     }
 
     private func overflowControl() -> XCUIElement {
-        app.descendants(matching: .any).matching(identifier: "list.overflow").firstMatch
+        let identified = app.descendants(matching: .any).matching(identifier: "list.overflow").firstMatch
+        if identified.waitForExistence(timeout: 2) { return identified }
+        return app.buttons["Ещё действия"]
     }
 
     private func attachScreenshot(_ name: String) {
