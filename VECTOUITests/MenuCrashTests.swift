@@ -243,13 +243,13 @@ final class MenuCrashTests: XCTestCase {
         } else {
             menu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         }
-        if !(app.navigationBars["Меню"].waitForExistence(timeout: 3) || app.buttons["Готово"].waitForExistence(timeout: 1)) {
+        if !app.navigationBars["Меню"].waitForExistence(timeout: 3) {
             restoreChrome()
             if menu.isHittable { menu.tap() }
             else { menu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
         }
-        XCTAssertTrue(app.navigationBars["Меню"].waitForExistence(timeout: 6) || app.buttons["Готово"].waitForExistence(timeout: 2), "Menu sheet did not open")
-        XCTAssertTrue(app.buttons["Готово"].exists || app.staticTexts["Операции"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.navigationBars["Меню"].waitForExistence(timeout: 6), "Menu sheet did not open")
+        XCTAssertTrue(app.navigationBars["Меню"].buttons["Готово"].exists || app.staticTexts["Операции"].waitForExistence(timeout: 2))
     }
 
     private func dismissNotice(timeout: TimeInterval = 0) {
@@ -316,8 +316,9 @@ final class MenuCrashTests: XCTestCase {
     }
 
     private func closeMenu() {
-        if app.buttons["Готово"].waitForExistence(timeout: 3) {
-            app.buttons["Готово"].tap()
+        let done = app.navigationBars["Меню"].buttons["Готово"]
+        if done.waitForExistence(timeout: 3) {
+            done.tap()
         } else {
             app.swipeDown()
         }
@@ -372,8 +373,8 @@ final class MenuCrashTests: XCTestCase {
     private func dismissCreateSheet() {
         if app.buttons["Закрыть"].waitForExistence(timeout: 2) {
             app.buttons["Закрыть"].tap()
-        } else if app.buttons["Готово"].exists {
-            app.buttons["Готово"].tap()
+        } else if app.navigationBars["Быстрые действия"].buttons["Готово"].exists {
+            app.navigationBars["Быстрые действия"].buttons["Готово"].tap()
         } else {
             app.swipeDown()
         }

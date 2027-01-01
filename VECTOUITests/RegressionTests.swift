@@ -48,7 +48,7 @@ final class RegressionTests: XCTestCase {
             XCTAssertTrue(screenLoaded(marker), "\(row) did not load")
             attachScreenshot("regress-menu-\(row)")
             closePushedScreen()
-            XCTAssertTrue(app.navigationBars["Меню"].waitForExistence(timeout: 4) || app.buttons["Готово"].waitForExistence(timeout: 2), "\(row) did not close back to Menu")
+            XCTAssertTrue(app.navigationBars["Меню"].waitForExistence(timeout: 4), "\(row) did not close back to Menu")
             closeMenu()
             XCTAssertTrue(app.buttons["dock.menu"].waitForExistence(timeout: 4), "Dock missing after closing \(row)")
         }
@@ -145,11 +145,12 @@ final class RegressionTests: XCTestCase {
         XCTAssertTrue(menu.waitForExistence(timeout: 6))
         if menu.isHittable { menu.tap() }
         else { menu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
-        XCTAssertTrue(app.navigationBars["Меню"].waitForExistence(timeout: 6) || app.buttons["Готово"].waitForExistence(timeout: 2), "Menu did not open")
+        XCTAssertTrue(app.navigationBars["Меню"].waitForExistence(timeout: 6), "Menu did not open")
     }
 
     private func closeMenu() {
-        if app.buttons["Готово"].waitForExistence(timeout: 3) { app.buttons["Готово"].tap() }
+        let done = app.navigationBars["Меню"].buttons["Готово"]
+        if done.waitForExistence(timeout: 3) { done.tap() }
         else { app.swipeDown() }
         _ = app.buttons["dock.menu"].waitForExistence(timeout: 4)
     }

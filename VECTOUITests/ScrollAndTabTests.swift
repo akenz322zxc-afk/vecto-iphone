@@ -192,7 +192,7 @@ final class ScrollAndTabTests: XCTestCase {
         XCTAssertTrue(app.buttons["dock.create"].waitForExistence(timeout: 4))
         app.buttons["dock.menu"].tap()
         XCTAssertTrue(app.navigationBars["Меню"].waitForExistence(timeout: 6), "Menu sheet did not open while the dock was expanded")
-        if app.buttons["Готово"].exists { app.buttons["Готово"].tap() }
+        closeMenuIfOpen()
         XCTAssertTrue(app.buttons["dock.menu"].waitForExistence(timeout: 4))
         list.swipeUp()
         list.swipeUp()
@@ -211,7 +211,7 @@ final class ScrollAndTabTests: XCTestCase {
         XCTAssertTrue(app.buttons["dock.create"].waitForExistence(timeout: 4))
         app.buttons["dock.menu"].tap()
         XCTAssertTrue(app.navigationBars["Меню"].waitForExistence(timeout: 6), "Menu sheet did not open while the dock was shrunk")
-        if app.buttons["Готово"].exists { app.buttons["Готово"].tap() }
+        closeMenuIfOpen()
         XCTAssertTrue(app.buttons["dock.tab.Закупки"].waitForExistence(timeout: 4))
         app.buttons["dock.tab.Закупки"].tap()
         XCTAssertTrue(app.navigationBars["Закупки"].waitForExistence(timeout: 5), "Tab tap in the shrunk dock did not open Purchases")
@@ -247,7 +247,7 @@ final class ScrollAndTabTests: XCTestCase {
             XCTAssertTrue(app.buttons["dock.create"].waitForExistence(timeout: 4))
             app.buttons["dock.menu"].tap()
             XCTAssertTrue(app.navigationBars["Меню"].waitForExistence(timeout: 6), "\(tab): menu did not open while shrunk")
-            if app.buttons["Готово"].exists { app.buttons["Готово"].tap() }
+            closeMenuIfOpen()
             XCTAssertTrue(app.buttons["dock.menu"].waitForExistence(timeout: 4))
 
             list.swipeUp(velocity: .fast)
@@ -663,7 +663,12 @@ final class ScrollAndTabTests: XCTestCase {
         let menu = app.buttons["dock.menu"]
         if menu.isHittable { menu.tap() }
         else { menu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
-        XCTAssertTrue(app.navigationBars["Меню"].waitForExistence(timeout: 6) || app.buttons["Готово"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.navigationBars["Меню"].waitForExistence(timeout: 6), "Menu sheet did not open")
+    }
+
+    private func closeMenuIfOpen() {
+        let done = app.navigationBars["Меню"].buttons["Готово"]
+        if done.exists { done.tap() }
     }
 
     private func tapMenuRow(_ title: String) {

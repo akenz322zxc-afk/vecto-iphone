@@ -848,13 +848,9 @@ struct MainTabs: View {
     @ViewBuilder private var tabHost: some View {
         ZStack {
             ForEach(primary, id: \.self) { tab in
-                let showing = tabIsShowing(tab)
-                tabPage(tab)
-                    .zIndex(showing ? 1 : 0)
-                    .opacity(showing ? 1 : 0)
-                    .allowsHitTesting(showing)
-                    .accessibilityHidden(!showing)
-                    .disabled(!showing)
+                if tabIsShowing(tab) {
+                    tabPage(tab)
+                }
             }
         }
         .transaction { $0.animation = nil }
