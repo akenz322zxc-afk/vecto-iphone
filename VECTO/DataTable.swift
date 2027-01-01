@@ -24,58 +24,53 @@ enum VectoTableMetrics {
 struct ViewModeToggle: View {
     @Binding var mode: String
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var pillIndex = 0
+    @Namespace private var pillNS
 
     private let halfWidth: CGFloat = 38
     private let pillHeight: CGFloat = 30
 
-    private var currentIndex: Int {
-        (VectoViewMode(rawValue: mode) ?? .cards) == .cards ? 1 : 0
+    private var current: VectoViewMode {
+        VectoViewMode(rawValue: mode) ?? .cards
     }
 
     var body: some View {
-        ZStack(alignment: .leading) {
-            Capsule()
-                .fill(VectoTheme.ink)
-                .frame(width: halfWidth, height: pillHeight)
-                .offset(x: CGFloat(pillIndex) * halfWidth)
-                .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: pillIndex)
-            HStack(spacing: 0) {
-                modeButton(.table, icon: "tablecells", label: "Таблица", index: 0)
-                modeButton(.cards, icon: "rectangle.grid.1x2", label: "Карточки", index: 1)
-            }
+        HStack(spacing: 0) {
+            modeButton(.table, icon: "tablecells", label: "Таблица")
+            modeButton(.cards, icon: "rectangle.grid.1x2", label: "Карточки")
         }
         .padding(3)
         .frame(width: halfWidth * 2 + 6, height: pillHeight + 6)
         .vectoGlass(Capsule(), interactive: true)
-        .sensoryFeedback(.selection, trigger: pillIndex)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: current)
+        .sensoryFeedback(.selection, trigger: current)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Вид списка")
         .accessibilityIdentifier("view.mode")
-        .onAppear { pillIndex = currentIndex }
-        .onChange(of: mode) { _, _ in
-            if pillIndex != currentIndex { pillIndex = currentIndex }
-        }
     }
 
-    private func modeButton(_ value: VectoViewMode, icon: String, label: String, index: Int) -> some View {
-        Button {
-            guard pillIndex != index else { return }
-            pillIndex = index
-            Task { @MainActor in
-                mode = value.rawValue
-            }
+    private func modeButton(_ value: VectoViewMode, icon: String, label: String) -> some View {
+        let selected = current == value
+        return Button {
+            guard mode != value.rawValue else { return }
+            mode = value.rawValue
         } label: {
             Image(systemName: icon)
                 .font(.footnote.weight(.medium))
-                .foregroundStyle(pillIndex == index ? Color.white : VectoTheme.toggleIdle)
+                .foregroundStyle(selected ? Color.white : VectoTheme.toggleIdle)
                 .frame(width: halfWidth, height: pillHeight)
+                .background {
+                    if selected {
+                        Capsule()
+                            .fill(VectoTheme.ink)
+                            .matchedGeometryEffect(id: "view.mode.pill", in: pillNS)
+                    }
+                }
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
         .accessibilityIdentifier(value == .table ? "view.mode.table" : "view.mode.cards")
-        .accessibilityAddTraits(pillIndex == index ? .isSelected : [])
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 

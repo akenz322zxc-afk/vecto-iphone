@@ -416,6 +416,7 @@ private struct WarehouseDock: View {
     @Environment(\.dynamicTypeSize) private var type
     @GestureState private var touch: CGFloat?
     @Namespace private var glassNS
+    @Namespace private var pillNS
     @State private var bounceTick: [String: Int] = [:]
 
     private var compact: Bool { chrome.compact }
@@ -451,31 +452,24 @@ private struct WarehouseDock: View {
                 GeometryReader { frame in
                     let span = frame.size.width.isFinite ? max(frame.size.width, 0) : 0
                     let width = span / CGFloat(max(tabs.count, 1))
-                    let dragX: CGFloat? = {
-                        guard let touch, !menuActive, width > 0 else { return nil }
-                        return min(max(touch - width / 2, 0), max(span - width, 0))
-                    }()
-                    let pillX = dragX ?? (CGFloat(selectedIndex) * width)
-                    ZStack(alignment: .leading) {
-                        selectionPill
-                            .padding(.horizontal, 3)
-                            .padding(.vertical, compact ? 3 : 4)
-                            .frame(width: max(width, 0), height: dockHeight)
-                            .offset(x: pillX)
-                            .opacity(menuActive ? 0 : 1)
-                            .allowsHitTesting(false)
-                            .animation(reduced || touch != nil ? nil : tabSlide, value: selectedIndex)
-                            .animation(nil, value: compact)
-                            .animation(reduced ? nil : pillFade, value: menuActive)
-                            .accessibilityIdentifier("dock.pill")
-                        HStack(spacing: 0) {
-                            ForEach(tabs, id: \.self) { tab in
-                                item(tab)
-                                    .frame(maxWidth: .infinity)
-                            }
+                    HStack(spacing: 0) {
+                        ForEach(tabs, id: \.self) { tab in
+                            item(tab)
+                                .frame(maxWidth: .infinity)
+                                .background {
+                                    if tab == selected && !menuActive {
+                                        selectionPill
+                                            .padding(.horizontal, 3)
+                                            .padding(.vertical, compact ? 3 : 4)
+                                            .matchedGeometryEffect(id: "dock.selection", in: pillNS)
+                                            .accessibilityIdentifier("dock.pill")
+                                    }
+                                }
                         }
                     }
                     .coordinateSpace(name: "tabs")
+                    .animation(reduced || touch != nil ? nil : tabSlide, value: selectedIndex)
+                    .animation(reduced ? nil : pillFade, value: menuActive)
                     .simultaneousGesture(DragGesture(minimumDistance: 8, coordinateSpace: .named("tabs"))
                         .updating($touch) { event, value, _ in
                             if !reduced && abs(event.translation.width) > abs(event.translation.height) { value = event.location.x }

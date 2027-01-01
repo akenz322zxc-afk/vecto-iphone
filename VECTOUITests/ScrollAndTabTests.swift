@@ -274,6 +274,37 @@ final class ScrollAndTabTests: XCTestCase {
         assertDockExpanded(context: "frame sequence restored")
     }
 
+    func testSelectedFilterChipKeepsItsPill() throws {
+        tapDock("Склад")
+        assertSelectedChipLooksCorrect(context: "Warehouse after launch")
+        attachScreenshot("chip-01-warehouse-launch")
+
+        let list = scrollSurface()
+        XCTAssertTrue(list.waitForExistence(timeout: 4))
+        list.swipeUp()
+        list.swipeUp()
+        XCTAssertTrue(app.otherElements["filter.track"].waitForExistence(timeout: 3) || app.buttons["filter.chip.Все"].waitForExistence(timeout: 2), "Pinned warehouse chips missing after scroll")
+        assertSelectedChipLooksCorrect(context: "Warehouse after chips pin")
+        attachScreenshot("chip-02-warehouse-pinned")
+
+        tapDock("Закупки")
+        assertSelectedChipLooksCorrect(context: "Purchases after tab switch")
+        attachScreenshot("chip-03-purchases")
+        tapDock("Производство")
+        assertSelectedChipLooksCorrect(context: "Production after tab switch")
+        tapDock("Склад")
+        assertSelectedChipLooksCorrect(context: "Warehouse after returning to the tab")
+        attachScreenshot("chip-04-warehouse-return")
+
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(app.buttons["dock.menu"].waitForExistence(timeout: 8), "App did not return from background")
+        tapDock("Склад")
+        assertSelectedChipLooksCorrect(context: "Warehouse after background and return")
+        attachScreenshot("chip-05-warehouse-foreground")
+        assertDockPillLooksCorrect(context: "Dock after background and return")
+    }
+
     func testLastWarehouseRowScrollsAboveDock() throws {
         tapDock("Склад")
         switchToTableIfNeeded()
@@ -408,6 +439,34 @@ final class ScrollAndTabTests: XCTestCase {
     private func visibleRows() -> [XCUIElement] {
         let rows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "list.row."))
         return (0..<rows.count).map { rows.element(boundBy: $0) }.filter { $0.exists }
+    }
+
+    private func assertSelectedChipLooksCorrect(context: String) {
+        let track = app.descendants(matching: .any).matching(identifier: "filter.track").firstMatch
+        XCTAssertTrue(track.waitForExistence(timeout: 5), "\(context): filter track missing")
+        let selected = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "filter.chip.")).allElementsBoundByIndex.first(where: { $0.isSelected })
+        XCTAssertNotNil(selected, "\(context): no selected filter chip")
+        guard let selected else { return }
+        XCTAssertGreaterThan(selected.frame.width, 44, "\(context): selected chip is too narrow")
+        let pill = app.descendants(matching: .any).matching(identifier: "filter.pill").firstMatch
+        XCTAssertTrue(pill.waitForExistence(timeout: 3), "\(context): selected chip pill missing")
+        XCTAssertGreaterThan(pill.frame.width, 36, "\(context): selected chip pill collapsed to a sliver, width \(pill.frame.width)")
+        XCTAssertGreaterThan(pill.frame.width, selected.frame.width * 0.72, "\(context): pill width \(pill.frame.width) does not cover selected chip \(selected.frame.width)")
+        XCTAssertGreaterThan(pill.frame.height, 24, "\(context): selected chip pill is too short")
+        assertDockPillLooksCorrect(context: context)
+    }
+
+    private func assertDockPillLooksCorrect(context: String) {
+        let selectedTab = ["Обзор", "Склад", "Закупки", "Производство"]
+            .map { app.buttons["dock.tab.\($0)"] }
+            .first(where: { $0.exists && $0.isSelected })
+        XCTAssertNotNil(selectedTab, "\(context): no selected dock tab")
+        let pill = app.descendants(matching: .any).matching(identifier: "dock.pill").firstMatch
+        XCTAssertTrue(pill.waitForExistence(timeout: 3), "\(context): dock selection pill missing")
+        XCTAssertGreaterThan(pill.frame.width, 36, "\(context): dock pill collapsed, width \(pill.frame.width)")
+        if let selectedTab {
+            XCTAssertGreaterThan(pill.frame.width, selectedTab.frame.width * 0.55, "\(context): dock pill does not cover the selected tab")
+        }
     }
 
     private func tapDock(_ title: String) {
