@@ -94,20 +94,21 @@ final class ReleaseSmokeTests: XCTestCase {
 
     private func assertEqualMargins() {
         let screenWidth = app.windows.firstMatch.frame.width
-        let search = app.textFields.firstMatch
+        let search = app.descendants(matching: .any).matching(identifier: "search.capsule").firstMatch
         let overflow = app.buttons["list.overflow"]
         let stats = app.descendants(matching: .any).matching(identifier: "list.stats").firstMatch
         let chips = app.descendants(matching: .any).matching(identifier: "filter.track").firstMatch
-        XCTAssertTrue(search.waitForExistence(timeout: 4), "Search field missing")
+        XCTAssertTrue(search.waitForExistence(timeout: 4), "Search capsule missing")
         XCTAssertTrue(overflow.waitForExistence(timeout: 3), "Overflow button missing")
         XCTAssertTrue(stats.waitForExistence(timeout: 3), "Summary strip missing")
         XCTAssertTrue(chips.waitForExistence(timeout: 3), "Filter chips missing")
-        let left = min(search.frame.minX, chips.frame.minX, stats.frame.minX)
-        let right = screenWidth - max(overflow.frame.maxX, chips.frame.maxX, stats.frame.maxX)
-        XCTAssertEqual(left, right, accuracy: 2, "Control row left margin \(left) != right margin \(right)")
-        XCTAssertEqual(stats.frame.minX, search.frame.minX, accuracy: 2, "Summary left edge does not match the search field")
-        XCTAssertEqual(screenWidth - stats.frame.maxX, screenWidth - overflow.frame.maxX, accuracy: 2, "Summary right edge does not match the overflow button")
-        XCTAssertGreaterThan(right, 12, "Controls are too close to the right edge")
+        let controlLeft = search.frame.minX
+        let controlRight = screenWidth - overflow.frame.maxX
+        XCTAssertEqual(controlLeft, controlRight, accuracy: 2, "Control row left margin \(controlLeft) != right margin \(controlRight)")
+        XCTAssertEqual(stats.frame.minX, controlRight, accuracy: 2, "Summary left margin \(stats.frame.minX) != control right margin \(controlRight)")
+        XCTAssertEqual(screenWidth - stats.frame.maxX, controlLeft, accuracy: 2, "Summary right margin does not match the search capsule left margin")
+        XCTAssertEqual(chips.frame.minX, screenWidth - chips.frame.maxX, accuracy: 2, "Filter chips are not centered")
+        XCTAssertGreaterThan(controlRight, 12, "Controls are too close to the right edge")
     }
 
     private func toggleDateGroup(context: String, collapsedShot: String, expandedShot: String) {

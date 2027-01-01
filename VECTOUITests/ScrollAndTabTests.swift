@@ -548,8 +548,8 @@ final class ScrollAndTabTests: XCTestCase {
     private func assertEqualChromeMargins(context: String) {
         let screenWidth = app.windows.firstMatch.frame.width
         XCTAssertGreaterThan(screenWidth, 300, "\(context): window width missing")
-        let search = app.textFields.firstMatch
-        XCTAssertTrue(search.waitForExistence(timeout: 5), "\(context): search field missing")
+        let search = app.descendants(matching: .any).matching(identifier: "search.capsule").firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5), "\(context): search capsule missing")
         let chips = app.descendants(matching: .any).matching(identifier: "filter.track").firstMatch
         XCTAssertTrue(chips.waitForExistence(timeout: 4), "\(context): filter chips missing")
         let overflow = app.buttons["list.overflow"]
