@@ -57,7 +57,8 @@ final class ScrollAndTabTests: XCTestCase {
         XCTAssertTrue(header.exists, "Production date group header missing")
         let before = header.frame
         attachScreenshot("production-group-expanded")
-        header.tap()
+        if header.isHittable { header.tap() }
+        else { header.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
         let after = header.frame
         attachScreenshot("production-group-collapsed")
         XCTAssertEqual(before.minY, after.minY, accuracy: 12, "Collapsing a date group moved the header")
@@ -678,15 +679,15 @@ final class ScrollAndTabTests: XCTestCase {
     }
 
     private func switchToCardsIfNeeded() {
-        let cards = app.buttons["Карточки"]
+        let cards = app.buttons["view.mode.cards"].firstMatch
         if cards.waitForExistence(timeout: 3) { cards.tap() }
-        else if app.buttons["view.mode.cards"].waitForExistence(timeout: 1) { app.buttons["view.mode.cards"].tap() }
+        else if app.buttons["Карточки"].firstMatch.waitForExistence(timeout: 1) { app.buttons["Карточки"].firstMatch.tap() }
     }
 
     private func switchToTableIfNeeded() {
-        let table = app.buttons["Таблица"]
+        let table = app.buttons["view.mode.table"].firstMatch
         if table.waitForExistence(timeout: 3) { table.tap() }
-        else if app.buttons["view.mode.table"].waitForExistence(timeout: 1) { app.buttons["view.mode.table"].tap() }
+        else if app.buttons["Таблица"].firstMatch.waitForExistence(timeout: 1) { app.buttons["Таблица"].firstMatch.tap() }
     }
 
     private func expandFirstDateGroupIfNeeded() {

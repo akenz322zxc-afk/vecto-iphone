@@ -851,8 +851,10 @@ struct MainTabs: View {
                 let showing = tabIsShowing(tab)
                 tabPage(tab)
                     .zIndex(showing ? 1 : 0)
+                    .opacity(showing ? 1 : 0)
                     .allowsHitTesting(showing)
                     .accessibilityHidden(!showing)
+                    .disabled(!showing)
             }
         }
         .transaction { $0.animation = nil }

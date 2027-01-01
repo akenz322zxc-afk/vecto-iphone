@@ -69,7 +69,7 @@ final class SwipeListTests: XCTestCase {
     }
 
     private func listCount() -> Int {
-        let labeled = app.staticTexts["list.count"]
+        let labeled = app.staticTexts["list.count"].firstMatch
         if labeled.waitForExistence(timeout: 3), let value = Int(labeled.label) {
             return value
         }

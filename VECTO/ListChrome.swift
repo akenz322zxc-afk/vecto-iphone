@@ -299,6 +299,7 @@ struct ListControlRow: View {
             }
         }
         .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("list.controls")
     }
 }
