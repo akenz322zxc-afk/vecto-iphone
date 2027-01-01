@@ -133,7 +133,7 @@ extension View {
         VStack(spacing: 0) {
             bar()
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.bar)
+                .background(.ultraThinMaterial)
             self
         }
     }

@@ -956,10 +956,9 @@ struct MainTabs: View {
     }
 
     @ViewBuilder private func pinnedRegisterChrome(for section: SectionTab) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             if section == .materials || section == .products {
                 stockFilters
-                registerControls
                 if showingTable {
                     stockColumnHeader(product: section == .products)
                 }
@@ -968,11 +967,10 @@ struct MainTabs: View {
                     get: { filter },
                     set: { filter = $0; filterPinned = true }
                 ))
-                ListControlRow(prompt: searchPrompt, query: $query, viewMode: $viewMode, overflow: listOverflowActions)
             }
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 8)
+        .padding(.vertical, 6)
     }
 
     private func stockColumnHeader(product: Bool) -> some View {
@@ -1026,6 +1024,10 @@ struct MainTabs: View {
         if section == .overview {
             overview
         } else {
+            Section {
+                registerControls
+                    .vectoClearListRow()
+            }
             register(for: section)
         }
     }

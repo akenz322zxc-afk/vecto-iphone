@@ -620,6 +620,7 @@ struct StockTable: View {
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isButton)
             .accessibilityIdentifier("list.row.\(row.id)")
+            .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 12))
             .vectoSwipe(
                     leading: canEdit(row) ? [CardSwipeAction("Остаток", icon: "pencil", run: {
                         VectoHaptic.tap()
