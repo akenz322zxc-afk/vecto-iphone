@@ -22,7 +22,7 @@ struct RecipesBoard: View {
         List {
             Section {
                 ListControlRow(
-                    prompt: "Найти рецепт или сырьё",
+                    prompt: "Найти рецепт",
                     query: $query,
                     viewMode: $viewMode,
                     overflow: recipeOverflow

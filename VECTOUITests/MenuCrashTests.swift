@@ -125,20 +125,21 @@ final class MenuCrashTests: XCTestCase {
         tapDock("Склад")
         XCTAssertTrue(app.navigationBars["Склад"].waitForExistence(timeout: 5), "Warehouse tab did not open")
         switchToTableIfNeeded()
-        XCTAssertTrue(app.buttons["list.overflow"].waitForExistence(timeout: 4), "Warehouse overflow menu missing")
+        XCTAssertTrue(overflowControl().waitForExistence(timeout: 4), "Warehouse overflow menu missing")
         XCTAssertFalse(app.buttons["Добавить"].exists, "Warehouse should not repeat the toolbar Add button")
         attachScreenshot("tour-02-warehouse-table")
         let warehouseList = scrollSurface()
         if warehouseList.exists {
             warehouseList.swipeUp()
             attachScreenshot("tour-02b-warehouse-scrolled-status")
+            XCTAssertTrue(app.staticTexts["warehouse.columns"].waitForExistence(timeout: 3) || app.otherElements["warehouse.columns"].waitForExistence(timeout: 1), "Warehouse column header should stay visible while scrolling")
             warehouseList.swipeDown()
         }
         switchToCardsIfNeeded()
         attachScreenshot("tour-03-warehouse-cards")
         tapDock("Закупки")
         XCTAssertTrue(app.navigationBars["Закупки"].waitForExistence(timeout: 5), "Purchases tab did not open")
-        XCTAssertTrue(app.buttons["list.overflow"].waitForExistence(timeout: 4), "Purchases overflow menu missing")
+        XCTAssertTrue(overflowControl().waitForExistence(timeout: 4), "Purchases overflow menu missing")
         XCTAssertFalse(app.buttons["Добавить"].exists, "Purchases should not repeat the toolbar Add button")
         attachScreenshot("tour-04-purchases")
         let header = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "date.group.header.")).firstMatch
@@ -156,7 +157,7 @@ final class MenuCrashTests: XCTestCase {
         dismissCoveringSheet()
         tapDock("Производство")
         XCTAssertTrue(app.navigationBars["Производство"].waitForExistence(timeout: 5), "Production tab did not open")
-        XCTAssertTrue(app.buttons["list.overflow"].waitForExistence(timeout: 4), "Production overflow menu missing")
+        XCTAssertTrue(overflowControl().waitForExistence(timeout: 4), "Production overflow menu missing")
         XCTAssertFalse(app.buttons["Добавить"].exists, "Production should not repeat the toolbar Add button")
         attachScreenshot("tour-05-production")
         if openFirstProductionTask() {
@@ -189,11 +190,11 @@ final class MenuCrashTests: XCTestCase {
         attachScreenshot("tour-06-menu")
         tapMenuRow("Рецепты")
         switchToCardsIfNeeded()
-        XCTAssertTrue(app.buttons["list.overflow"].waitForExistence(timeout: 4), "Recipes overflow menu missing")
+        XCTAssertTrue(overflowControl().waitForExistence(timeout: 4), "Recipes overflow menu missing")
         attachScreenshot("tour-08-recipes")
         openMenu()
         tapMenuRow("Продажи")
-        XCTAssertTrue(app.buttons["list.overflow"].waitForExistence(timeout: 4), "Sales overflow menu missing")
+        XCTAssertTrue(overflowControl().waitForExistence(timeout: 4), "Sales overflow menu missing")
         attachScreenshot("tour-07-sales")
         openMenu()
         tapMenuRow("Контрагенты")
@@ -447,6 +448,10 @@ final class MenuCrashTests: XCTestCase {
         if app.tables.firstMatch.exists { return app.tables.firstMatch }
         if app.collectionViews.firstMatch.exists { return app.collectionViews.firstMatch }
         return app.scrollViews.firstMatch
+    }
+
+    private func overflowControl() -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: "list.overflow").firstMatch
     }
 
     private func attachScreenshot(_ name: String) {

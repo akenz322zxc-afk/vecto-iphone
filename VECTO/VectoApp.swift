@@ -982,6 +982,7 @@ struct MainTabs: View {
         .font(.caption.weight(.semibold))
         .foregroundStyle(.secondary)
         .padding(.trailing, 4)
+        .accessibilityElement(children: .combine)
         .accessibilityIdentifier("warehouse.columns")
     }
 
@@ -1269,7 +1270,12 @@ struct MainTabs: View {
 
     @ViewBuilder private var overview: some View {
         overviewHeader
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
         CompactSummaryToggle(expanded: $summaryOpen)
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: 2, leading: 20, bottom: 2, trailing: 20))
         if summaryOpen {
             if layout == 1 && tabs.contains(.materials) {
                 analytics
@@ -1729,9 +1735,9 @@ struct MainTabs: View {
         switch selected {
         case .materials: return "Найти материал"
         case .products: return "Найти продукцию"
-        case .purchases: return "Материал или поставщик"
+        case .purchases: return "Найти закупку"
         case .production: return "Найти изделие"
-        case .sales: return "Товар или покупатель"
+        case .sales: return "Найти продажу"
         default: return "Найти в разделе"
         }
     }
@@ -1886,6 +1892,9 @@ struct MainTabs: View {
                         }
                     } header: {
                         warehouseListHeader(count: items.count, product: section == .products)
+                            .padding(.vertical, 4)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(.bar)
                     }
                 }
             } else {
@@ -2013,13 +2022,14 @@ struct MainTabs: View {
                 title: row.name,
                 subtitle: price.map { $0.unitPrice(data.currency, unit: row.unit) } ?? "Без цены",
                 status: row.quantity <= 0 ? VectoTheme.danger : (low ? VectoTheme.warning : VectoTheme.ok),
-                chevron: true
+                chevron: false
             ) {
-                HStack(spacing: 10) {
+                HStack(spacing: 8) {
                     WeightPill(quantity: row.quantity, unit: row.unit, editable: !store.stale && !store.busy && row.revision?.isEmpty == false, compact: true) {
                         weighingRow = row
                     }
                     VectoTrailingValue(text: (sum == nil || sum == 0) ? "—" : (sum?.moneyDisplay(currency: data.currency) ?? "—"))
+                        .frame(minWidth: 64, alignment: .trailing)
                 }
             }
         }

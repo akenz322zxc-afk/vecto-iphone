@@ -319,7 +319,10 @@ struct ListOverflowMenu: View {
                 .frame(width: 40, height: 40)
                 .contentShape(Circle())
         }
+        .buttonStyle(.plain)
         .vectoGlass(Circle(), interactive: true)
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isButton)
         .accessibilityLabel("Ещё действия")
         .accessibilityIdentifier("list.overflow")
     }

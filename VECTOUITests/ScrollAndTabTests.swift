@@ -69,25 +69,25 @@ final class ScrollAndTabTests: XCTestCase {
         tapDock("Склад")
         XCTAssertTrue(app.textFields.firstMatch.waitForExistence(timeout: 5) || app.searchFields.firstMatch.waitForExistence(timeout: 2), "Warehouse search missing")
         XCTAssertTrue(app.buttons["view.mode.table"].waitForExistence(timeout: 4) || app.buttons["Таблица"].waitForExistence(timeout: 2))
-        XCTAssertTrue(app.buttons["list.overflow"].waitForExistence(timeout: 4), "Warehouse overflow missing")
+        XCTAssertTrue(overflowControl().waitForExistence(timeout: 4), "Warehouse overflow missing")
         XCTAssertTrue(app.buttons["dock.create"].exists, "Toolbar plus must stay available")
-        app.buttons["list.overflow"].tap()
+        overflowControl().tap()
         XCTAssertTrue(app.buttons["Массово"].waitForExistence(timeout: 3), "Массово should stay in the overflow menu")
         app.tap()
 
         tapDock("Закупки")
-        XCTAssertTrue(app.buttons["list.overflow"].waitForExistence(timeout: 4), "Purchases overflow missing")
+        XCTAssertTrue(overflowControl().waitForExistence(timeout: 4), "Purchases overflow missing")
         if app.buttons["list.bulk"].waitForExistence(timeout: 2) {
             XCTAssertTrue(app.buttons["Принять все"].exists || app.buttons["list.bulk"].exists)
         }
-        app.buttons["list.overflow"].tap()
+        overflowControl().tap()
         XCTAssertTrue(app.buttons["Массово"].waitForExistence(timeout: 3) || app.buttons["Принять все"].waitForExistence(timeout: 2), "Purchases bulk actions missing from overflow")
         XCTAssertTrue(app.buttons["Свернуть все"].exists || app.buttons["Развернуть все"].exists, "Collapse all should stay reachable")
         app.tap()
 
         tapDock("Производство")
-        XCTAssertTrue(app.buttons["list.overflow"].waitForExistence(timeout: 4), "Production overflow missing")
-        app.buttons["list.overflow"].tap()
+        XCTAssertTrue(overflowControl().waitForExistence(timeout: 4), "Production overflow missing")
+        overflowControl().tap()
         XCTAssertTrue(app.buttons["Массово"].waitForExistence(timeout: 3) || app.buttons["Выпустить готовые"].waitForExistence(timeout: 2), "Production bulk actions missing from overflow")
         XCTAssertTrue(app.buttons["Свернуть все"].exists || app.buttons["Развернуть все"].exists, "Collapse all should stay reachable")
         app.tap()
@@ -198,6 +198,10 @@ final class ScrollAndTabTests: XCTestCase {
     private func assertProductionVisible(cycle: Int) {
         XCTAssertTrue(app.navigationBars["Производство"].waitForExistence(timeout: 5) || app.staticTexts["list.count"].waitForExistence(timeout: 2), "Production blank on cycle \(cycle)")
         XCTAssertTrue(app.navigationBars.buttons["dock.menu"].isHittable)
+    }
+
+    private func overflowControl() -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: "list.overflow").firstMatch
     }
 
     private func attachScreenshot(_ name: String) {
