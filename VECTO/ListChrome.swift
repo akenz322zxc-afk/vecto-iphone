@@ -290,11 +290,16 @@ struct ListControlRow: View {
     var body: some View {
         HStack(spacing: 8) {
             SearchCapsule(prompt: prompt, text: $query)
+                .frame(maxWidth: .infinity)
             ViewModeToggle(mode: $viewMode)
+                .fixedSize()
             if !overflow.isEmpty {
                 ListOverflowMenu(actions: overflow)
+                    .fixedSize()
             }
         }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("list.controls")
     }
 }
@@ -406,7 +411,11 @@ struct CompactStatStrip: View {
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
         .vectoGlass(Capsule(), interactive: trailingAction != nil)
-        .accessibilityIdentifier("list.stats")
+        .background {
+            Capsule()
+                .fill(Color.clear)
+                .accessibilityIdentifier("list.stats")
+        }
     }
 }
 
@@ -439,7 +448,7 @@ extension View {
     }
 
     func vectoClearListRow() -> some View {
-        listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+        listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
     }

@@ -35,7 +35,9 @@ enum VectoTheme {
     static let controlRadius: CGFloat = 14
     static let hairline: CGFloat = 0.5
     static let hairlineColor = Color.black.opacity(0.06)
-    static let dockClearance: CGFloat = 128
+    static let dockClearance: CGFloat = 96
+    static let dockExpandedHeight: CGFloat = 62
+    static let dockCompactHeight: CGFloat = 44
     static let ringTrack = Color(red: 0.922, green: 0.914, blue: 0.902)
     static let pageInset: CGFloat = 16
     static let space4: CGFloat = 4
@@ -481,64 +483,44 @@ struct SegmentedTrack<Value: Hashable>: View {
     let options: [(Value, String)]
     @Binding var value: Value
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var pillIndex = 0
-    @State private var trackWidth: CGFloat = 0
-
-    private var selectedIndex: Int {
-        options.firstIndex(where: { $0.0 == value }) ?? 0
-    }
+    @Namespace private var pillNS
 
     var body: some View {
-        let count = max(options.count, 1)
-        let inner = max(trackWidth - 6, 0)
-        let slot = inner / CGFloat(count)
-        ZStack(alignment: .leading) {
-            Capsule()
-                .fill(VectoTheme.ink)
-                .frame(width: max(slot, 0), height: 34)
-                .offset(x: CGFloat(pillIndex) * slot)
-                .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: pillIndex)
-            HStack(spacing: 0) {
-                ForEach(Array(options.enumerated()), id: \.offset) { index, option in
-                    Button {
-                        guard pillIndex != index else { return }
-                        pillIndex = index
-                        Task { @MainActor in
-                            value = option.0
+        HStack(spacing: 0) {
+            ForEach(options, id: \.0) { option in
+                let selected = option.0 == value
+                Button {
+                    guard value != option.0 else { return }
+                    value = option.0
+                } label: {
+                    Text(option.1)
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(selected ? Color.white : VectoTheme.mute)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .frame(maxWidth: .infinity, minHeight: 34)
+                        .background {
+                            if selected {
+                                Capsule()
+                                    .fill(VectoTheme.ink)
+                                    .matchedGeometryEffect(id: "segment.pill", in: pillNS)
+                                    .accessibilityIdentifier("filter.pill")
+                            }
                         }
-                    } label: {
-                        Text(option.1)
-                            .font(.footnote.weight(.medium))
-                            .foregroundStyle(pillIndex == index ? Color.white : VectoTheme.mute)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                            .frame(maxWidth: .infinity, minHeight: 34)
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
+                        .contentShape(Capsule())
                 }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("filter.chip.\(option.1)")
+                .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
         .padding(3)
         .frame(minHeight: 40)
-        .background {
-            GeometryReader { frame in
-                Color.clear
-                    .onAppear { remember(frame.size.width) }
-                    .onChange(of: frame.size.width) { _, width in remember(width) }
-            }
-        }
         .vectoGlass(Capsule(), interactive: true)
-        .sensoryFeedback(.selection, trigger: pillIndex)
-        .onAppear { pillIndex = selectedIndex }
-        .onChange(of: value) { _, _ in
-            if pillIndex != selectedIndex { pillIndex = selectedIndex }
-        }
-    }
-
-    private func remember(_ width: CGFloat) {
-        guard width.isFinite, width > 0 else { return }
-        if abs(width - trackWidth) > 0.5 { trackWidth = width }
+        .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: value)
+        .sensoryFeedback(.selection, trigger: value)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("filter.track")
     }
 }
 
@@ -670,8 +652,14 @@ struct SearchCapsule: View {
             }
         }
         .padding(.horizontal, 14)
+        .frame(maxWidth: .infinity)
         .frame(height: 40)
         .vectoGlass(Capsule(), interactive: true)
+        .background {
+            Capsule()
+                .fill(Color.clear)
+                .accessibilityIdentifier("search.capsule")
+        }
     }
 }
 

@@ -71,7 +71,7 @@ struct VectoApp: App {
                         .padding(.horizontal, 16)
                         .padding(.vertical, 12)
                         .vectoGlass(Capsule(), interactive: false)
-                        .padding(.bottom, 88)
+                        .padding(.bottom, 108)
                         .accessibilityIdentifier("release.toast")
                         .allowsHitTesting(false)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -359,6 +359,8 @@ private enum DockInk {
 }
 
 private struct DockCapsuleGlass: ViewModifier {
+    var glassID: String
+    var namespace: Namespace.ID
     @Environment(\.accessibilityReduceTransparency) private var opaque
 
     func body(content: Content) -> some View {
@@ -376,6 +378,7 @@ private struct DockCapsuleGlass: ViewModifier {
         if #available(iOS 26.0, *) {
             content
                 .glassEffect(.regular.interactive(), in: Capsule())
+                .glassEffectID(glassID, in: namespace)
                 .overlay(Capsule().strokeBorder(Color.white.opacity(0.58), lineWidth: 0.5).allowsHitTesting(false))
                 .shadow(color: Color.black.opacity(0.10), radius: 16, y: 6)
         } else {
@@ -405,66 +408,68 @@ private struct WarehouseDock: View {
     let jobs: Int
     let offersActions: Bool
     let menuActive: Bool
+    @ObservedObject var chrome: DockChromeState
     let choose: (SectionTab) -> Void
     let create: () -> Void
     let more: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dynamicTypeSize) private var type
     @GestureState private var touch: CGFloat?
-    @State private var measuredSpan: CGFloat = 0
+    @Namespace private var glassNS
+    @Namespace private var pillNS
     @State private var bounceTick: [String: Int] = [:]
 
-    private let dockHeight: CGFloat = 58
+    private var compact: Bool { chrome.compact }
+    private var dockHeight: CGFloat { compact ? VectoTheme.dockCompactHeight : VectoTheme.dockExpandedHeight }
+    private var iconSide: CGFloat { compact ? 18 : 22 }
+    private var actionHit: CGFloat { compact ? 36 : 46 }
+    private var rowSpacing: CGFloat { compact ? 8 : 10 }
     private var selectedIndex: Int { tabs.firstIndex(of: selected) ?? 0 }
     private var tabSlide: Animation { .spring(response: 0.28, dampingFraction: 0.84, blendDuration: 0.1) }
     private var pillFade: Animation { .easeOut(duration: 0.18) }
-    private var slotWidth: CGFloat {
-        let span = measuredSpan.isFinite ? max(measuredSpan, 0) : 0
-        return span / CGFloat(max(tabs.count, 1))
-    }
+    private var shrinkSpring: Animation { .interactiveSpring(response: 0.30, dampingFraction: 0.86, blendDuration: 0.12) }
 
     var body: some View {
         controls
         .buttonStyle(PressableStyle())
         .frame(maxWidth: 540)
-        .frame(height: dockHeight + 12)
-        .padding(.horizontal, 16)
+        .padding(.horizontal, compact ? 12 : 16)
+        .padding(.top, compact ? 6 : 8)
+        .padding(.bottom, 4)
+        .animation(reduced ? nil : shrinkSpring, value: compact)
         .sensoryFeedback(.selection, trigger: selectedIndex)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(compact ? "dock.compact" : "dock.expanded")
+        .accessibilityValue(compact ? "compact" : "expanded")
         .onChange(of: selected) { _, tab in
             bounceTick[tab.rawValue, default: 0] += 1
         }
     }
 
     private var controls: some View {
-        GlassCluster(spacing: 10) {
-            HStack(spacing: 10) {
+        GlassCluster(spacing: rowSpacing) {
+            HStack(alignment: .center, spacing: rowSpacing) {
                 GeometryReader { frame in
-                    let span = measuredSpan > 0 ? measuredSpan : (frame.size.width.isFinite ? max(frame.size.width, 0) : 0)
+                    let span = frame.size.width.isFinite ? max(frame.size.width, 0) : 0
                     let width = span / CGFloat(max(tabs.count, 1))
-                    let dragX: CGFloat? = {
-                        guard let touch, !menuActive, width > 0 else { return nil }
-                        return min(max(touch - width / 2, 0), max(span - width, 0))
-                    }()
-                    let pillX = dragX ?? (CGFloat(selectedIndex) * width)
-                    ZStack(alignment: .leading) {
-                        selectionPill
-                            .padding(.horizontal, 3)
-                            .padding(.vertical, 4)
-                            .frame(width: max(width, 0), height: dockHeight)
-                            .offset(x: pillX)
-                            .opacity(menuActive ? 0 : 1)
-                            .allowsHitTesting(false)
-                            .animation(reduced || touch != nil ? nil : tabSlide, value: selectedIndex)
-                            .animation(reduced ? nil : pillFade, value: menuActive)
-                            .accessibilityIdentifier("dock.pill")
-                        HStack(spacing: 0) {
-                            ForEach(tabs, id: \.self) { tab in
-                                item(tab)
-                                    .frame(maxWidth: .infinity)
-                            }
+                    HStack(spacing: 0) {
+                        ForEach(tabs, id: \.self) { tab in
+                            item(tab)
+                                .frame(maxWidth: .infinity)
+                                .background {
+                                    if tab == selected && !menuActive {
+                                        selectionPill
+                                            .padding(.horizontal, 3)
+                                            .padding(.vertical, compact ? 3 : 4)
+                                            .matchedGeometryEffect(id: "dock.selection", in: pillNS)
+                                            .accessibilityIdentifier("dock.pill")
+                                    }
+                                }
                         }
                     }
                     .coordinateSpace(name: "tabs")
+                    .animation(reduced || touch != nil ? nil : tabSlide, value: selectedIndex)
+                    .animation(reduced ? nil : pillFade, value: menuActive)
                     .simultaneousGesture(DragGesture(minimumDistance: 8, coordinateSpace: .named("tabs"))
                         .updating($touch) { event, value, _ in
                             if !reduced && abs(event.translation.width) > abs(event.translation.height) { value = event.location.x }
@@ -475,21 +480,15 @@ private struct WarehouseDock: View {
                             let target = min(tabs.count - 1, max(0, Int(event.location.x / width)))
                             if tabs.indices.contains(target), tabs[target] != selected { choose(tabs[target]) }
                         })
-                    .onAppear { remember(frame.size.width) }
-                    .onChange(of: frame.size.width) { _, next in remember(next) }
                 }
                 .frame(height: dockHeight)
                 .padding(.horizontal, 4)
-                .modifier(DockCapsuleGlass())
+                .modifier(DockCapsuleGlass(glassID: "dock.tabs", namespace: glassNS))
 
                 actionPill
             }
         }
-    }
-
-    private func remember(_ width: CGFloat) {
-        guard width.isFinite, width > 0 else { return }
-        if abs(width - measuredSpan) > 0.5 { measuredSpan = width }
+        .frame(height: dockHeight)
     }
 
     private var selectionPill: some View {
@@ -521,30 +520,31 @@ private struct WarehouseDock: View {
                     create()
                 } label: {
                     Image(systemName: "plus")
-                        .font(.headline.weight(.semibold))
+                        .font(compact ? .body.weight(.semibold) : .headline.weight(.semibold))
                         .foregroundStyle(DockInk.active)
-                        .frame(width: 46, height: 48)
+                        .frame(width: actionHit, height: dockHeight)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(DockPressStyle())
                 .accessibilityLabel("Быстрые действия")
+                .accessibilityIdentifier("dock.create")
 
                 Rectangle()
                     .fill(Color.black.opacity(0.10))
-                    .frame(width: 1, height: 22)
+                    .frame(width: 1, height: compact ? 16 : 22)
                     .allowsHitTesting(false)
             }
             Button {
                 more()
             } label: {
                 Image(systemName: menuActive ? "square.grid.3x3.fill" : "square.grid.3x3")
-                    .font(.headline.weight(.semibold))
+                    .font(compact ? .body.weight(.semibold) : .headline.weight(.semibold))
                     .foregroundStyle(DockInk.active)
-                    .frame(width: 46, height: 48)
+                    .frame(width: actionHit, height: dockHeight)
                     .background {
                         selectionPill
                             .padding(.horizontal, 4)
-                            .padding(.vertical, 5)
+                            .padding(.vertical, compact ? 4 : 5)
                             .opacity(menuActive ? 1 : 0)
                             .animation(reduced ? nil : pillFade, value: menuActive)
                     }
@@ -556,18 +556,19 @@ private struct WarehouseDock: View {
             .accessibilityAddTraits(menuActive ? .isSelected : [])
         }
         .frame(height: dockHeight)
-        .modifier(DockCapsuleGlass())
+        .modifier(DockCapsuleGlass(glassID: "dock.actions", namespace: glassNS))
     }
 
     private func item(_ tab: SectionTab) -> some View {
         let count = tab == .purchases ? purchases : tab == .production ? jobs : 0
         let active = tab == selected && !menuActive
+        let showLabel = !compact && !type.isAccessibilitySize
         return Button { if touch == nil { choose(tab) } } label: {
-            VStack(spacing: 2) {
+            VStack(spacing: compact ? 0 : 2) {
                 Image(systemName: active ? tab.filledIcon : tab.icon)
-                    .font(.title3)
+                    .font(compact ? .body : .title3)
                     .symbolEffect(.bounce, value: reduced ? 0 : (bounceTick[tab.rawValue] ?? 0))
-                    .frame(width: 22, height: 20)
+                    .frame(width: iconSide, height: compact ? 18 : 20)
                     .overlay(alignment: .topTrailing) {
                         if count > 0 {
                             Text(count > 99 ? "99+" : String(count))
@@ -578,23 +579,25 @@ private struct WarehouseDock: View {
                                 .background(DockInk.active, in: Capsule())
                                 .overlay(Capsule().strokeBorder(Color.white.opacity(0.9), lineWidth: 1))
                                 .fixedSize()
-                                .offset(x: 11, y: -7)
+                                .offset(x: 11, y: compact ? -6 : -7)
                         }
                     }
-                if !type.isAccessibilitySize {
-                    Text(tab == .production ? "Выпуск" : tab.rawValue)
-                        .font(.caption2)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.55)
-                        .frame(maxWidth: .infinity)
-                }
+                Text(tab == .production ? "Выпуск" : tab.rawValue)
+                    .font(.caption2)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.55)
+                    .frame(maxWidth: .infinity)
+                    .opacity(showLabel ? 1 : 0)
+                    .frame(height: showLabel ? 13 : 0)
+                    .clipped()
+                    .accessibilityHidden(!showLabel)
             }
             .foregroundStyle(active ? DockInk.active : DockInk.idle)
             .frame(maxWidth: .infinity)
             .frame(height: dockHeight)
             .contentShape(Rectangle())
         }
-        .accessibilityLabel(tab.rawValue)
+        .accessibilityLabel(tab == .production ? "Выпуск" : tab.rawValue)
         .accessibilityIdentifier("dock.tab.\(tab.rawValue)")
         .accessibilityValue(count > 0 ? String(count) : "")
         .accessibilityAddTraits(tab == selected ? .isSelected : [])
@@ -645,6 +648,7 @@ struct MainTabs: View {
     @State private var dateGroupBulk = DateGroupBulkCommand.idle
     @State private var dateGroupsExpandedAll = false
     @State private var showOrders = false
+    @StateObject private var dockChrome = DockChromeState()
 
     private var tabs: [SectionTab] {
         var result: [SectionTab] = [.overview]
@@ -664,6 +668,7 @@ struct MainTabs: View {
         if menu { CrashReporter.shared.breadcrumb("menu.close") }
         menu = false
         query = ""
+        dockChrome.setCompact(false)
         selected = tabs.contains(tab) ? tab : .overview
         if primary.contains(selected) { lastPrimary = selected }
         if tab == .materials || tab == .products {
@@ -699,6 +704,26 @@ struct MainTabs: View {
         filter = defaultFilter(for: selected)
     }
 
+    private var menuSheetPresented: Binding<Bool> {
+        Binding(
+            get: { menu && !CrashReporter.shared.useSafeMenuPresentation },
+            set: { next in
+                if !next, menu { CrashReporter.shared.breadcrumb("menu.close") }
+                menu = next
+            }
+        )
+    }
+
+    private var menuCoverPresented: Binding<Bool> {
+        Binding(
+            get: { menu && CrashReporter.shared.useSafeMenuPresentation },
+            set: { next in
+                if !next, menu { CrashReporter.shared.breadcrumb("menu.close") }
+                menu = next
+            }
+        )
+    }
+
     private var primary: [SectionTab] {
         tabs.filter { [.overview, .materials, .purchases, .production].contains($0) }
     }
@@ -709,14 +734,35 @@ struct MainTabs: View {
     }
 
     var body: some View {
-        nativeTabs
-        .background(alignment: .bottom) {
-            MenuPresenter(
-                presented: $menu,
-                safeCover: CrashReporter.shared.useSafeMenuPresentation,
-                onOpenTab: { open($0) }
+        retainedTabs
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            WarehouseDock(
+                tabs: primary,
+                selected: primary.contains(selected) ? selected : lastPrimary,
+                purchases: data.waiting.count,
+                jobs: data.pending.count,
+                offersActions: offersActions,
+                menuActive: menu || !primary.contains(selected),
+                chrome: dockChrome,
+                choose: { open($0) },
+                create: {
+                    CrashReporter.shared.breadcrumb("sheet.actions")
+                    actions = true
+                },
+                more: {
+                    CrashReporter.shared.breadcrumb("menu.open")
+                    menu = true
+                }
             )
-            .allowsHitTesting(false)
+            .frame(maxWidth: .infinity)
+        }
+        .sheet(isPresented: menuSheetPresented) {
+            MenuSheet(presented: $menu, onOpenTab: { open($0) })
+                .presentationDetents([.large])
+                .vectoSheetChrome()
+        }
+        .fullScreenCover(isPresented: menuCoverPresented) {
+            MenuSheet(presented: $menu, onOpenTab: { open($0) })
         }
         .sheet(isPresented: $actions, onDismiss: dismissActionSheet) { shortcuts }
         .sheet(item: $creation) { kind in
@@ -813,55 +859,26 @@ struct MainTabs: View {
         }
     }
 
-    private var tabSelection: Binding<SectionTab> {
-        Binding(
-            get: { primary.contains(selected) ? selected : lastPrimary },
-            set: { open($0) }
-        )
-    }
-
-    private var nativeTabs: some View {
+    private var retainedTabs: some View {
         tabHost
-        .modifier(NativeTabChrome())
+        .environment(\.vectoDockChrome, dockChrome)
         .vectoDynamicTypeCap()
     }
 
-    private func badge(for tab: SectionTab) -> Int {
-        switch tab {
-        case .purchases: return data.waiting.count
-        case .production: return data.pending.count
-        default: return 0
+    @ViewBuilder private var tabHost: some View {
+        ZStack {
+            ForEach(primary, id: \.self) { tab in
+                if tabIsShowing(tab) {
+                    tabPage(tab)
+                }
+            }
         }
+        .transaction { $0.animation = nil }
     }
 
-    @ViewBuilder private var tabHost: some View {
-        if #available(iOS 18.0, *) {
-            TabView(selection: tabSelection) {
-                if primary.contains(.overview) {
-                    Tab("Обзор", systemImage: SectionTab.overview.icon, value: SectionTab.overview) { tabPage(.overview) }
-                }
-                if primary.contains(.materials) {
-                    Tab("Склад", systemImage: SectionTab.materials.icon, value: SectionTab.materials) { tabPage(.materials) }
-                }
-                if primary.contains(.purchases) {
-                    Tab("Закупки", systemImage: SectionTab.purchases.icon, value: SectionTab.purchases) { tabPage(.purchases) }
-                        .badge(data.waiting.count)
-                }
-                if primary.contains(.production) {
-                    Tab("Выпуск", systemImage: SectionTab.production.icon, value: SectionTab.production) { tabPage(.production) }
-                        .badge(data.pending.count)
-                }
-            }
-        } else {
-            TabView(selection: tabSelection) {
-                ForEach(primary, id: \.self) { tab in
-                    tabPage(tab)
-                        .tabItem { Label(tab == .production ? "Выпуск" : tab.rawValue, systemImage: tab.icon) }
-                        .tag(tab)
-                        .badge(badge(for: tab))
-                }
-            }
-        }
+    private func tabIsShowing(_ tab: SectionTab) -> Bool {
+        if primary.contains(selected) { return selected == tab }
+        return tab == lastPrimary
     }
 
     private func tabPage(_ tab: SectionTab) -> some View {
@@ -970,7 +987,7 @@ struct MainTabs: View {
                 ))
             }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, VectoTheme.pageInset)
         .padding(.vertical, 6)
     }
 
@@ -1081,27 +1098,6 @@ struct MainTabs: View {
             }.accessibilityLabel("Обзор склада")
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
-            if offersActions {
-                Button {
-                    CrashReporter.shared.breadcrumb("sheet.actions")
-                    actions = true
-                } label: {
-                    Image(systemName: "plus")
-                }
-                .accessibilityLabel("Быстрые действия")
-                .accessibilityIdentifier("dock.create")
-            }
-            Button {
-                CrashReporter.shared.breadcrumb("menu.open")
-                menu = true
-            } label: {
-                Image(systemName: menu ? "square.grid.3x3.fill" : "square.grid.3x3")
-            }
-            .accessibilityLabel("Меню")
-            .accessibilityIdentifier("dock.menu")
-        }
-        toolbarGroupSpacer
-        ToolbarItemGroup(placement: .topBarTrailing) {
             if store.busy {
                 ProgressView()
                     .accessibilityLabel("Сохраняем")
@@ -1124,22 +1120,6 @@ struct MainTabs: View {
                 profile = true
             }
         }
-    }
-
-    @ToolbarContentBuilder private var toolbarGroupSpacer: some ToolbarContent {
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            ToolbarSpacer(.fixed, placement: .topBarTrailing)
-        } else {
-            ToolbarItem(placement: .topBarTrailing) {
-                Color.clear.frame(width: 0, height: 0).accessibilityHidden(true)
-            }
-        }
-        #else
-        ToolbarItem(placement: .topBarTrailing) {
-            Color.clear.frame(width: 0, height: 0).accessibilityHidden(true)
-        }
-        #endif
     }
 
     private var pageToolbarTrailing: some View {
@@ -1266,6 +1246,11 @@ struct MainTabs: View {
             }.scrollDismissesKeyboard(.interactively)
             .navigationTitle("Быстрые действия")
                 .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Закрыть") { actions = false }
+                    }
+                }
                 .scrollDismissesKeyboard(.interactively)
                 .enableInteractivePop()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1881,6 +1866,7 @@ struct MainTabs: View {
                             StockTable(items: items, data: data, product: section == .products,
                                        canEdit: { row in !store.stale && !store.busy && row.revision?.isEmpty == false },
                                        open: { editing = $0 },
+                                       weigh: { weighingRow = $0 },
                                        remove: store.uiTesting ? { row in
                                            removing = RemovableDocument(
                                             kind: section == .products ? "product" : "material",
@@ -1897,8 +1883,10 @@ struct MainTabs: View {
                     } header: {
                         VStack(alignment: .leading, spacing: 6) {
                             listSectionHeader(count: items.count, section: section)
-                            if showingTable && !listScrolled {
+                            if showingTable {
                                 stockColumnHeader(product: section == .products)
+                                    .opacity(listScrolled ? 0 : 1)
+                                    .accessibilityHidden(listScrolled)
                             }
                         }
                         .padding(.vertical, 2)
@@ -1925,6 +1913,7 @@ struct MainTabs: View {
                         let sum = rows.compactMap(\.amount).reduce(Decimal.zero, +)
                         return sum.money(data.currency)
                     },
+                    pendingTitle: "В пути",
                     bulkCommand: dateGroupBulk,
                     onBulkConsumed: { dateGroupBulk = .idle }
                 ) { rows in
@@ -1957,6 +1946,7 @@ struct MainTabs: View {
                         let sum = rows.reduce(Decimal.zero) { $0 + ($1.planQuantity ?? $1.quantity) }
                         return "\(sum.display) \(unit)"
                     },
+                    pendingTitle: "В работе",
                     bulkCommand: dateGroupBulk,
                     onBulkConsumed: { dateGroupBulk = .idle }
                 ) { rows in
@@ -2010,25 +2000,32 @@ struct MainTabs: View {
         let low = row.needsStock(product ? nil : threshold)
         let price = product ? row.price : (row.basePrice ?? row.price)
         let sum = price.map { row.quantity * $0 }
-        return Button {
-            editing = row
-        } label: {
-            VectoNativeRow(
-                title: row.name,
-                subtitle: price.map { $0.unitPrice(data.currency, unit: row.unit) } ?? "Без цены",
-                status: row.quantity <= 0 ? VectoTheme.danger : (low ? VectoTheme.warning : VectoTheme.ok),
-                chevron: false
-            ) {
-                HStack(spacing: 8) {
-                    WeightPill(quantity: row.quantity, unit: row.unit, editable: !store.stale && !store.busy && row.revision?.isEmpty == false, compact: true) {
-                        weighingRow = row
-                    }
-                    VectoTrailingValue(text: (sum == nil || sum == 0) ? "—" : (sum?.moneyDisplay(currency: data.currency) ?? "—"))
-                        .frame(minWidth: 64, alignment: .trailing)
+        return HStack(spacing: 8) {
+            Button {
+                editing = row
+            } label: {
+                VectoNativeRow(
+                    title: row.name,
+                    subtitle: price.map { $0.unitPrice(data.currency, unit: row.unit) } ?? "Без цены",
+                    status: row.quantity <= 0 ? VectoTheme.danger : (low ? VectoTheme.warning : VectoTheme.ok),
+                    chevron: false
+                ) {
+                    EmptyView()
                 }
             }
+            .buttonStyle(.plain)
+            WeightPill(quantity: row.quantity, unit: row.unit, editable: !store.stale && !store.busy && row.revision?.isEmpty == false, compact: true) {
+                weighingRow = row
+            }
+            Button {
+                editing = row
+            } label: {
+                VectoTrailingValue(text: (sum == nil || sum == 0) ? "—" : (sum?.moneyDisplay(currency: data.currency) ?? "—"))
+                    .frame(minWidth: 64, alignment: .trailing)
+            }
+            .buttonStyle(.plain)
         }
-        .buttonStyle(.plain)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("list.row.\(row.id)")
         .vectoSwipe(
             leading: (!store.stale && !store.busy && row.revision?.isEmpty == false) ? [CardSwipeAction("Остаток", icon: "pencil", run: { weighingRow = row })] : [],
@@ -2131,6 +2128,7 @@ struct MainTabs: View {
                         let sum = rows.compactMap { row in row.price.map { $0 * row.quantity } }.reduce(Decimal.zero, +)
                         return sum.money(data.currency)
                     },
+                    pendingTitle: "К отгрузке",
                     bulkCommand: dateGroupBulk,
                     onBulkConsumed: { dateGroupBulk = .idle }
                 ) { rows in

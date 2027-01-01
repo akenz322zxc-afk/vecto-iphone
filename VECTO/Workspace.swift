@@ -707,6 +707,11 @@ final class Workspace: ObservableObject {
         let flight = "stock:\(product ? "p" : "m"):\(payload.name)"
         guard claim(flight) else { throw StockError.unavailable }
         defer { release(flight) }
+        if uiTesting {
+            guard data?.access.allows(product ? "products" : "materials") == true else { throw StockError.unavailable }
+            _ = applyOptimisticStock(payload, product: product)
+            return
+        }
         guard !stale, let api = sessionAPI, let data,
               data.access.allows(product ? "products" : "materials") else { throw StockError.unavailable }
         let stamp = generation
@@ -893,6 +898,10 @@ final class Workspace: ObservableObject {
 
     func receive(_ plan: ReceivingPlan) async {
         CrashReporter.shared.breadcrumb("save.receive")
+        if uiTesting {
+            applyLocalReceive(plan.purchase)
+            return
+        }
         guard !stale else {
             alert = "Сначала обновите данные. Операция не отправлена."
             return
@@ -943,6 +952,21 @@ final class Workspace: ObservableObject {
             if case StockError.expired = error { handle(error); return }
             alert = "Не удалось проверить приёмку. Обновите закупки перед повтором."
         }
+    }
+
+    private func applyLocalReceive(_ purchase: Purchase) {
+        guard var snapshot = data, purchase.canReceive else { return }
+        let purchases = snapshot.purchases.map { row in
+            row.id == purchase.id
+                ? Purchase(id: row.id, received: true, receivedDate: row.date, materialName: row.materialName, quantity: row.quantity, unit: row.unit, date: row.date, price: row.price, counterpartyId: row.counterpartyId, total: row.total)
+                : row
+        }
+        let stock = snapshot.stock.map { item in
+            item.name == purchase.materialName ? item.replacing(quantity: item.quantity + purchase.quantity, price: item.price) : item
+        }
+        data = Snapshot(access: snapshot.access, stock: stock, purchases: purchases, production: snapshot.production,
+                        products: snapshot.products, partners: snapshot.partners, settings: snapshot.settings, recipes: snapshot.recipes,
+                        sales: snapshot.sales, supplierPrices: snapshot.supplierPrices, stockLots: snapshot.stockLots, partnersError: snapshot.partnersError)
     }
 
     func ship(_ plan: ShipmentPlan) async {
@@ -1093,7 +1117,7 @@ final class Workspace: ObservableObject {
         CrashReporter.shared.breadcrumb("save.issue")
         if uiTesting {
             busy = true
-            try? await Task.sleep(for: .seconds(2.4))
+            try? await Task.sleep(for: .milliseconds(700))
             busy = false
             toast = "Выпущено \(plan.amount.display) \(plan.task.unit)"
             return true

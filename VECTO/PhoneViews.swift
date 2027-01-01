@@ -608,23 +608,19 @@ struct StockTable: View {
     let product: Bool
     let canEdit: (Material) -> Bool
     let open: (Material) -> Void
+    var weigh: (Material) -> Void = { _ in }
     var remove: ((Material) -> Void)? = nil
-    @State private var weighing: Material?
 
     var body: some View {
         ForEach(items) { row in
-            Button { open(row) } label: {
-                stockRow(row)
-            }
-            .buttonStyle(.plain)
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isButton)
+            stockRow(row)
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("list.row.\(row.id)")
-            .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 12))
+            .listRowInsets(EdgeInsets(top: 4, leading: VectoTheme.pageInset, bottom: 4, trailing: VectoTheme.pageInset))
             .vectoSwipe(
                     leading: canEdit(row) ? [CardSwipeAction("Остаток", icon: "pencil", run: {
                         VectoHaptic.tap()
-                        weighing = row
+                        weigh(row)
                     })] : [],
                     trailing: {
                         var actions: [CardSwipeAction] = []
@@ -638,9 +634,6 @@ struct StockTable: View {
                     }()
                 )
         }
-        .sheet(item: $weighing) { row in
-            InlineStockEditor(current: row, items: items, product: product, data: data)
-        }
     }
 
     private func stockRow(_ row: Material) -> some View {
@@ -650,21 +643,27 @@ struct StockTable: View {
         let sum = price.map { row.quantity * $0 }
         let priceText = price.map { $0.unitPrice(data.currency, unit: row.unit) } ?? "Без цены"
         return HStack(alignment: .center, spacing: 10) {
-            TableNameCell(
-                title: row.name,
-                subtitle: priceText,
-                tone: row.quantity <= 0 ? VectoTheme.danger : (low ? VectoTheme.warning : VectoTheme.ok)
-            )
+            Button { open(row) } label: {
+                TableNameCell(
+                    title: row.name,
+                    subtitle: priceText,
+                    tone: row.quantity <= 0 ? VectoTheme.danger : (low ? VectoTheme.warning : VectoTheme.ok)
+                )
+            }
+            .buttonStyle(.plain)
             WeightPill(quantity: row.quantity, unit: row.unit, editable: canEdit(row), compact: true) {
                 VectoHaptic.tap()
-                weighing = row
+                weigh(row)
             }
             .frame(width: VectoTableMetrics.stockQty, alignment: .trailing)
-            TableValueCell(
-                text: (sum == nil || sum == 0) ? "—" : (sum?.moneyDisplay(currency: data.currency) ?? "—"),
-                tone: (sum == nil || sum == 0) ? VectoTheme.muteSoft : VectoTheme.ink,
-                width: VectoTableMetrics.stockSum
-            )
+            Button { open(row) } label: {
+                TableValueCell(
+                    text: (sum == nil || sum == 0) ? "—" : (sum?.moneyDisplay(currency: data.currency) ?? "—"),
+                    tone: (sum == nil || sum == 0) ? VectoTheme.muteSoft : VectoTheme.ink,
+                    width: VectoTableMetrics.stockSum
+                )
+            }
+            .buttonStyle(.plain)
         }
         .padding(.trailing, 4)
     }

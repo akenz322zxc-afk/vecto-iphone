@@ -127,6 +127,109 @@ struct RegisterPinnedBar<Bar: View>: ViewModifier {
     }
 }
 
+@MainActor
+final class DockChromeState: ObservableObject {
+    @Published private(set) var compact = false
+
+    func setCompact(_ value: Bool) {
+        guard compact != value else { return }
+        compact = value
+    }
+}
+
+private struct VectoDockChromeKey: EnvironmentKey {
+    static let defaultValue: DockChromeState? = nil
+}
+
+extension EnvironmentValues {
+    var vectoDockChrome: DockChromeState? {
+        get { self[VectoDockChromeKey.self] }
+        set { self[VectoDockChromeKey.self] = newValue }
+    }
+}
+
+private struct DockScrollMetrics: Equatable {
+    var y: CGFloat
+    var maxY: CGFloat
+}
+
+private struct VectoTrackDockScroll: ViewModifier {
+    @Environment(\.vectoDockChrome) private var chrome
+    @State private var lastClamped: CGFloat = 0
+    @State private var travel: CGFloat = 0
+    @State private var userDriven = false
+    @State private var dragging = false
+    @State private var settleUntil = Date.distantPast
+    private let hysteresis: CGFloat = 20
+
+    func body(content: Content) -> some View {
+        if chrome != nil {
+            tracked(content)
+        } else {
+            content
+        }
+    }
+
+    @ViewBuilder
+    private func tracked(_ content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content
+                .onScrollGeometryChange(for: DockScrollMetrics.self) { geometry in
+                    let maxY = max(0, geometry.contentSize.height - geometry.containerSize.height)
+                    return DockScrollMetrics(y: geometry.contentOffset.y, maxY: maxY)
+                } action: { _, metrics in
+                    handle(metrics)
+                }
+                .onScrollPhaseChange { _, next in
+                    userDriven = next == .interacting || next == .tracking || next == .decelerating
+                    dragging = next == .interacting || next == .tracking
+                    if next == .idle, lastClamped <= 6 {
+                        travel = 0
+                        chrome?.setCompact(false)
+                    }
+                }
+        } else {
+            content
+        }
+    }
+
+    private func handle(_ metrics: DockScrollMetrics) {
+        guard let chrome else { return }
+        let y = metrics.y
+        let overscrollingTop = y < -1
+        let overscrollingBottom = metrics.maxY > 40 && y > metrics.maxY + 1
+        let clamped = min(max(y, 0), max(metrics.maxY, 0))
+        let dy = clamped - lastClamped
+        lastClamped = clamped
+
+        if y <= 6 || overscrollingTop {
+            travel = 0
+            chrome.setCompact(false)
+            return
+        }
+        if overscrollingBottom { return }
+
+        if !userDriven { return }
+        if Date() < settleUntil, !dragging { return }
+        guard abs(dy) >= 0.35 else { return }
+
+        if travel == 0 || (travel > 0 && dy > 0) || (travel < 0 && dy < 0) {
+            travel += dy
+        } else {
+            travel = dy
+        }
+        if travel >= hysteresis, !chrome.compact {
+            chrome.setCompact(true)
+            travel = 0
+            settleUntil = Date().addingTimeInterval(0.32)
+        } else if travel <= -hysteresis, chrome.compact {
+            chrome.setCompact(false)
+            travel = 0
+            settleUntil = Date().addingTimeInterval(0.32)
+        }
+    }
+}
+
 extension View {
     @ViewBuilder
     func vectoTrackListScroll(_ scrolled: Binding<Bool>) -> some View {
@@ -143,13 +246,18 @@ extension View {
         }
     }
 
+    func vectoTrackDockScroll() -> some View {
+        modifier(VectoTrackDockScroll())
+    }
+
     @ViewBuilder
     func vectoPinnedBar<Bar: View>(@ViewBuilder bar: () -> Bar) -> some View {
         VStack(spacing: 0) {
             bar()
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.ultraThinMaterial)
+                .background(Color(.systemGroupedBackground))
             self
+                .clipped()
         }
     }
 }

@@ -599,7 +599,7 @@ struct PartnersBoard: View {
         .vectoInsetList()
         .vectoPinnedBar {
             SegmentedTrack(options: [("all", "Все"), ("buyer", "Покупатели"), ("supplier", "Поставщики")], value: $kindFilter)
-                .padding(.horizontal, 16)
+                .padding(.horizontal, VectoTheme.pageInset)
                 .padding(.vertical, 6)
         }
         .navigationTitle("Контрагенты")

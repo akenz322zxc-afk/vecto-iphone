@@ -8,11 +8,11 @@ final class MenuCrashTests: XCTestCase {
         app = XCUIApplication()
         app.launchArguments = ["-uiTestDemo"]
         app.launch()
-        XCTAssertTrue(app.navigationBars.buttons["dock.menu"].waitForExistence(timeout: 12), "Toolbar menu button did not appear")
-        XCTAssertTrue(app.navigationBars.buttons["dock.create"].waitForExistence(timeout: 4), "Toolbar plus button did not appear")
-        XCTAssertLessThan(app.buttons["dock.menu"].frame.maxY, 180, "Menu button should sit in the top toolbar")
-        XCTAssertFalse(app.buttons["dock.menu"].frame.minY > 400, "Menu button must not float over the list")
-        assertMenuSheetLayoutIsSmall()
+        XCTAssertTrue(app.buttons["dock.menu"].waitForExistence(timeout: 12), "Dock menu button did not appear")
+        XCTAssertTrue(app.buttons["dock.create"].waitForExistence(timeout: 4), "Dock plus button did not appear")
+        XCTAssertGreaterThan(app.buttons["dock.menu"].frame.minY, 400, "Menu button should sit in the bottom dock")
+        XCTAssertFalse(app.navigationBars.buttons["dock.menu"].exists, "Menu button must not sit in the top toolbar")
+        XCTAssertFalse(app.navigationBars.buttons["dock.create"].exists, "Plus button must not sit in the top toolbar")
     }
 
     func testMenuSheetMemoryLayoutStaysSmall() throws {
@@ -54,8 +54,8 @@ final class MenuCrashTests: XCTestCase {
         switchToTableIfNeeded()
         attachScreenshot("04-warehouse-table")
         for _ in 0..<6 {
-            if app.buttons["view.mode.cards"].exists { app.buttons["view.mode.cards"].tap() }
-            if app.buttons["view.mode.table"].exists { app.buttons["view.mode.table"].tap() }
+            if app.buttons["view.mode.cards"].firstMatch.exists { app.buttons["view.mode.cards"].firstMatch.tap() }
+            if app.buttons["view.mode.table"].firstMatch.exists { app.buttons["view.mode.table"].firstMatch.tap() }
         }
         attachScreenshot("04b-warehouse-toggle")
         assertDockPillStableWhileScrolling(page: "Warehouse")
@@ -131,17 +131,33 @@ final class MenuCrashTests: XCTestCase {
         let warehouseList = scrollSurface()
         if warehouseList.exists {
             warehouseList.swipeUp()
+            warehouseList.swipeUp()
             attachScreenshot("tour-02b-warehouse-scrolled-status")
             XCTAssertTrue(app.staticTexts["warehouse.columns"].waitForExistence(timeout: 3) || app.otherElements["warehouse.columns"].waitForExistence(timeout: 1), "Warehouse column header should stay visible while scrolling")
+            assertAllDockTabsVisible(context: "Warehouse scrolled")
+            XCTAssertTrue(app.buttons["dock.create"].isHittable, "Plus must stay tappable while the dock is shrunk")
+            XCTAssertTrue(app.buttons["dock.menu"].isHittable, "Menu must stay tappable while the dock is shrunk")
+            warehouseList.swipeDown()
             warehouseList.swipeDown()
         }
+        openCreateSheet()
+        attachScreenshot("tour-02c-plus-sheet")
+        dismissCreateSheet()
         switchToCardsIfNeeded()
         attachScreenshot("tour-03-warehouse-cards")
         tapDock("Закупки")
         XCTAssertTrue(app.navigationBars["Закупки"].waitForExistence(timeout: 5), "Purchases tab did not open")
         XCTAssertTrue(overflowControl().waitForExistence(timeout: 4), "Purchases overflow menu missing")
         XCTAssertFalse(app.buttons["Добавить"].exists, "Purchases should not repeat the toolbar Add button")
+        if app.buttons["filter.chip.Все"].waitForExistence(timeout: 3) { app.buttons["filter.chip.Все"].tap() }
+        switchToTableIfNeeded()
         attachScreenshot("tour-04-purchases")
+        attachScreenshot("group-purchases-all-collapsed")
+        let collapsedPurchase = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "date.group.header.")).allElementsBoundByIndex.first(where: { ($0.value as? String) == "Свёрнуто" })
+        if let collapsedPurchase {
+            collapsedPurchase.tap()
+            attachScreenshot("group-purchases-expanded")
+        }
         let header = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "date.group.header.")).firstMatch
         let purchaseRow = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "list.row.")).firstMatch
         if !purchaseRow.waitForExistence(timeout: 2), header.waitForExistence(timeout: 2) {
@@ -159,6 +175,10 @@ final class MenuCrashTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Производство"].waitForExistence(timeout: 5), "Production tab did not open")
         XCTAssertTrue(overflowControl().waitForExistence(timeout: 4), "Production overflow menu missing")
         XCTAssertFalse(app.buttons["Добавить"].exists, "Production should not repeat the toolbar Add button")
+        if app.buttons["filter.chip.Все"].waitForExistence(timeout: 3) { app.buttons["filter.chip.Все"].tap() }
+        attachScreenshot("group-production-all")
+        if app.buttons["filter.chip.В работе"].waitForExistence(timeout: 2) { app.buttons["filter.chip.В работе"].tap() }
+        attachScreenshot("group-production-open")
         attachScreenshot("tour-05-production")
         if openFirstProductionTask() {
             if app.buttons["release.save"].waitForExistence(timeout: 3) {
@@ -217,18 +237,10 @@ final class MenuCrashTests: XCTestCase {
         restoreChrome()
         let menu = app.buttons["dock.menu"]
         XCTAssertTrue(menu.waitForExistence(timeout: 6))
-        if menu.isHittable {
-            menu.tap()
-        } else {
-            menu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        }
-        if !(app.navigationBars["Меню"].waitForExistence(timeout: 3) || app.buttons["Готово"].waitForExistence(timeout: 1)) {
-            restoreChrome()
-            if menu.isHittable { menu.tap() }
-            else { menu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
-        }
-        XCTAssertTrue(app.navigationBars["Меню"].waitForExistence(timeout: 6) || app.buttons["Готово"].waitForExistence(timeout: 2), "Menu sheet did not open")
-        XCTAssertTrue(app.buttons["Готово"].exists || app.staticTexts["Операции"].waitForExistence(timeout: 2))
+        XCTAssertTrue(menu.isHittable, "Dock Menu button is not tappable")
+        menu.tap()
+        XCTAssertTrue(app.navigationBars["Меню"].waitForExistence(timeout: 6), "Menu sheet did not open")
+        XCTAssertTrue(app.navigationBars["Меню"].buttons["Готово"].exists || app.staticTexts["Операции"].waitForExistence(timeout: 2))
     }
 
     private func dismissNotice(timeout: TimeInterval = 0) {
@@ -254,7 +266,7 @@ final class MenuCrashTests: XCTestCase {
             }
         }
         dismissNotice(timeout: hadSheet ? 3 : 0)
-        _ = app.tabBars.firstMatch.waitForExistence(timeout: 6)
+        _ = app.buttons["dock.menu"].waitForExistence(timeout: 6)
     }
 
     private func restoreChrome() {
@@ -287,7 +299,7 @@ final class MenuCrashTests: XCTestCase {
     private func dismissCoveringSheet() {
         let bulk = app.navigationBars["Закупка списком"]
         let release = app.navigationBars["Выпуск"]
-        guard bulk.exists || (app.buttons["Отмена"].exists && !app.tabBars.firstMatch.isHittable && !release.exists) else { return }
+        guard bulk.exists || (app.buttons["Отмена"].exists && !app.buttons["dock.menu"].isHittable && !release.exists) else { return }
         if app.buttons["Отмена"].exists {
             app.buttons["Отмена"].tap()
             _ = bulk.waitForNonExistence(timeout: 3)
@@ -295,8 +307,9 @@ final class MenuCrashTests: XCTestCase {
     }
 
     private func closeMenu() {
-        if app.buttons["Готово"].waitForExistence(timeout: 3) {
-            app.buttons["Готово"].tap()
+        let done = app.navigationBars["Меню"].buttons["Готово"]
+        if done.waitForExistence(timeout: 3) {
+            done.tap()
         } else {
             app.swipeDown()
         }
@@ -324,38 +337,46 @@ final class MenuCrashTests: XCTestCase {
         XCTAssertTrue(app.buttons["dock.menu"].waitForExistence(timeout: 4), "Dock did not return after leaving a pushed page")
     }
 
-    private func expandMinimizedTabBar() {
-        let overview = app.tabBars.buttons["Обзор"]
-        if overview.exists && overview.isHittable { return }
-        let minimized = app.tabBars.buttons.firstMatch
-        guard minimized.exists else { return }
-        if minimized.isHittable { minimized.tap() }
-        else { minimized.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
-        _ = overview.waitForExistence(timeout: 2)
+    private func tapDock(_ title: String) {
+        dismissCoveringSheet()
+        let identified = app.buttons["dock.tab.\(title)"]
+        XCTAssertTrue(identified.waitForExistence(timeout: 4), "Missing dock tab \(title)")
+        if identified.isHittable { identified.tap() }
+        else { identified.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
     }
 
-    private func tapDock(_ title: String) {
-        let mapped = title == "Производство" ? "Выпуск" : title
-        dismissCoveringSheet()
-        expandMinimizedTabBar()
-        let identified = app.buttons["dock.tab.\(title)"]
-        if identified.waitForExistence(timeout: 1) {
-            identified.tap()
-            return
+    private func assertAllDockTabsVisible(context: String) {
+        for title in ["Обзор", "Склад", "Закупки", "Производство"] {
+            let tab = app.buttons["dock.tab.\(title)"]
+            XCTAssertTrue(tab.waitForExistence(timeout: 3), "\(context): missing tab \(title)")
+            XCTAssertTrue(tab.isHittable, "\(context): tab \(title) is not tappable")
         }
-        if !app.tabBars.buttons[mapped].exists || !app.tabBars.buttons[mapped].isHittable {
-            restoreChrome()
-            expandMinimizedTabBar()
+    }
+
+    private func openCreateSheet() {
+        let plus = app.buttons["dock.create"]
+        XCTAssertTrue(plus.waitForExistence(timeout: 4), "Plus button missing")
+        if plus.isHittable { plus.tap() }
+        else { plus.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+        XCTAssertTrue(app.navigationBars["Быстрые действия"].waitForExistence(timeout: 5), "Plus action sheet did not open")
+    }
+
+    private func dismissCreateSheet() {
+        let sheet = app.navigationBars["Быстрые действия"]
+        if app.buttons["Закрыть"].waitForExistence(timeout: 2) {
+            app.buttons["Закрыть"].tap()
+        } else if sheet.buttons["Готово"].exists {
+            sheet.buttons["Готово"].tap()
+        } else {
+            app.swipeDown()
         }
-        let tab = app.tabBars.buttons[mapped]
-        if tab.waitForExistence(timeout: 4) {
-            if tab.isHittable { tab.tap() }
-            else { tab.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
-            return
+        if sheet.exists {
+            let start = sheet.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95))
+            start.press(forDuration: 0.05, thenDragTo: end)
         }
-        let fallback = app.tabBars.buttons[title]
-        XCTAssertTrue(fallback.waitForExistence(timeout: 4), "Missing dock tab \(title)")
-        fallback.tap()
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 4), "Plus sheet did not close")
+        _ = app.buttons["dock.create"].waitForExistence(timeout: 4)
     }
 
     private func tapMenuRow(_ title: String) {
@@ -376,13 +397,15 @@ final class MenuCrashTests: XCTestCase {
     }
 
     private func switchToCardsIfNeeded() {
-        let cards = app.buttons["Карточки"]
+        let cards = app.buttons["view.mode.cards"].firstMatch
         if cards.waitForExistence(timeout: 3) { cards.tap() }
+        else if app.buttons["Карточки"].firstMatch.waitForExistence(timeout: 1) { app.buttons["Карточки"].firstMatch.tap() }
     }
 
     private func switchToTableIfNeeded() {
-        let table = app.buttons["Таблица"]
+        let table = app.buttons["view.mode.table"].firstMatch
         if table.waitForExistence(timeout: 3) { table.tap() }
+        else if app.buttons["Таблица"].firstMatch.waitForExistence(timeout: 1) { app.buttons["Таблица"].firstMatch.tap() }
     }
 
     private func assertDockPillStableWhileScrolling(page: String) {

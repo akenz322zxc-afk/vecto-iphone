@@ -24,58 +24,53 @@ enum VectoTableMetrics {
 struct ViewModeToggle: View {
     @Binding var mode: String
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var pillIndex = 0
+    @Namespace private var pillNS
 
     private let halfWidth: CGFloat = 38
     private let pillHeight: CGFloat = 30
 
-    private var currentIndex: Int {
-        (VectoViewMode(rawValue: mode) ?? .cards) == .cards ? 1 : 0
+    private var current: VectoViewMode {
+        VectoViewMode(rawValue: mode) ?? .cards
     }
 
     var body: some View {
-        ZStack(alignment: .leading) {
-            Capsule()
-                .fill(VectoTheme.ink)
-                .frame(width: halfWidth, height: pillHeight)
-                .offset(x: CGFloat(pillIndex) * halfWidth)
-                .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: pillIndex)
-            HStack(spacing: 0) {
-                modeButton(.table, icon: "tablecells", label: "Таблица", index: 0)
-                modeButton(.cards, icon: "rectangle.grid.1x2", label: "Карточки", index: 1)
-            }
+        HStack(spacing: 0) {
+            modeButton(.table, icon: "tablecells", label: "Таблица")
+            modeButton(.cards, icon: "rectangle.grid.1x2", label: "Карточки")
         }
         .padding(3)
         .frame(width: halfWidth * 2 + 6, height: pillHeight + 6)
         .vectoGlass(Capsule(), interactive: true)
-        .sensoryFeedback(.selection, trigger: pillIndex)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: current)
+        .sensoryFeedback(.selection, trigger: current)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Вид списка")
         .accessibilityIdentifier("view.mode")
-        .onAppear { pillIndex = currentIndex }
-        .onChange(of: mode) { _, _ in
-            if pillIndex != currentIndex { pillIndex = currentIndex }
-        }
     }
 
-    private func modeButton(_ value: VectoViewMode, icon: String, label: String, index: Int) -> some View {
-        Button {
-            guard pillIndex != index else { return }
-            pillIndex = index
-            Task { @MainActor in
-                mode = value.rawValue
-            }
+    private func modeButton(_ value: VectoViewMode, icon: String, label: String) -> some View {
+        let selected = current == value
+        return Button {
+            guard mode != value.rawValue else { return }
+            mode = value.rawValue
         } label: {
             Image(systemName: icon)
                 .font(.footnote.weight(.medium))
-                .foregroundStyle(pillIndex == index ? Color.white : VectoTheme.toggleIdle)
+                .foregroundStyle(selected ? Color.white : VectoTheme.toggleIdle)
                 .frame(width: halfWidth, height: pillHeight)
+                .background {
+                    if selected {
+                        Capsule()
+                            .fill(VectoTheme.ink)
+                            .matchedGeometryEffect(id: "view.mode.pill", in: pillNS)
+                    }
+                }
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
         .accessibilityIdentifier(value == .table ? "view.mode.table" : "view.mode.cards")
-        .accessibilityAddTraits(pillIndex == index ? .isSelected : [])
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -254,47 +249,42 @@ struct DateGroupInfo: Identifiable, Hashable {
     }
 }
 
-struct DateGroupSection<Content: View>: View {
-    let info: DateGroupInfo
-    @Binding var expanded: Bool
-    @ViewBuilder var content: () -> Content
-
-    var body: some View {
-        Section(isExpanded: $expanded) {
-            content()
-        } header: {
-            DateGroupHeader(info: info, expanded: expanded)
-        }
-    }
-}
-
 struct DateGroupHeader: View {
     let info: DateGroupInfo
     var expanded: Bool
+    var pendingTitle: String = "В работе"
 
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(info.title)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.body.weight(.semibold))
                     .foregroundStyle(.primary)
                     .textCase(nil)
                 HStack(spacing: 6) {
                     Text(info.subtitle)
-                        .font(.footnote)
+                        .font(.subheadline)
                         .foregroundStyle(.secondary)
-                    VectoStatusCapsule(text: info.pending ? "В работе" : "Готово", tone: info.pending ? VectoTheme.warning : VectoTheme.ok)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                    VectoStatusCapsule(text: info.pending ? pendingTitle : "Готово", tone: info.pending ? VectoTheme.warning : VectoTheme.ok)
                 }
             }
             Spacer(minLength: 8)
             if let total = info.total, !total.isEmpty {
                 Text(total)
-                    .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .font(.body.monospacedDigit())
+                    .foregroundStyle(.primary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
             }
+            Image(systemName: "chevron.right")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .rotationEffect(.degrees(expanded ? 90 : 0))
         }
+        .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel("\(info.title), \(info.subtitle)")
@@ -308,9 +298,11 @@ struct DateGroupedBoard<Item: Identifiable, Rows: View>: View {
     let date: (Item) -> String
     let pending: (Item) -> Bool
     let total: ([Item]) -> String?
+    var pendingTitle: String = "В работе"
     var bulkCommand: DateGroupBulkCommand = .idle
     var onBulkConsumed: (() -> Void)? = nil
     @ViewBuilder var rows: ([Item]) -> Rows
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var expanded: Set<String> = []
     @State private var primed = false
@@ -323,19 +315,27 @@ struct DateGroupedBoard<Item: Identifiable, Rows: View>: View {
         let grouped = groups
         let keys = grouped.map(\.key)
         let pendingKeys = Set(grouped.filter { $0.items.contains(where: pending) }.map(\.key))
-        Group {
+        Section {
             ForEach(grouped, id: \.key) { group in
-                DateGroupSection(
-                    info: DateGroupInfo(
-                        id: group.key,
-                        title: WarehouseDate.sectionTitle(group.key),
-                        count: group.items.count,
-                        pendingCount: group.items.filter(pending).count,
-                        total: total(group.items),
-                        pending: group.items.contains(where: pending)
-                    ),
-                    expanded: expandedBinding(for: group.key)
-                ) {
+                let info = DateGroupInfo(
+                    id: group.key,
+                    title: WarehouseDate.sectionTitle(group.key),
+                    count: group.items.count,
+                    pendingCount: group.items.filter(pending).count,
+                    total: total(group.items),
+                    pending: group.items.contains(where: pending)
+                )
+                let isOpen = expanded.contains(group.key)
+                Button {
+                    toggle(group.key)
+                } label: {
+                    DateGroupHeader(info: info, expanded: isOpen, pendingTitle: pendingTitle)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("date.group.header.\(group.key)")
+                .accessibilityValue(isOpen ? "Развёрнуто" : "Свёрнуто")
+                .listRowInsets(EdgeInsets(top: 4, leading: VectoTheme.pageInset, bottom: 4, trailing: VectoTheme.pageInset))
+                if isOpen {
                     rows(group.items)
                 }
             }
@@ -349,6 +349,15 @@ struct DateGroupedBoard<Item: Identifiable, Rows: View>: View {
         }
     }
 
+    private func toggle(_ key: String) {
+        let update = {
+            if expanded.contains(key) { expanded.remove(key) }
+            else { expanded.insert(key) }
+        }
+        if reduceMotion { update() }
+        else { withAnimation(.snappy(duration: 0.22), update) }
+    }
+
     private func apply(_ command: DateGroupBulkCommand, keys: [String]) {
         switch command {
         case .idle:
@@ -359,16 +368,6 @@ struct DateGroupedBoard<Item: Identifiable, Rows: View>: View {
             expanded = []
         }
         onBulkConsumed?()
-    }
-
-    private func expandedBinding(for key: String) -> Binding<Bool> {
-        Binding(
-            get: { expanded.contains(key) },
-            set: { isOn in
-                if isOn { expanded.insert(key) }
-                else { expanded.remove(key) }
-            }
-        )
     }
 
     private func prime(keys: [String], pending: Set<String>) {

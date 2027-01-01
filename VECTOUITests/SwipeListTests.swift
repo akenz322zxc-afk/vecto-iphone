@@ -8,7 +8,8 @@ final class SwipeListTests: XCTestCase {
         app = XCUIApplication()
         app.launchArguments = ["-uiTestDemo"]
         app.launch()
-        XCTAssertTrue(app.navigationBars.buttons["dock.menu"].waitForExistence(timeout: 12), "Toolbar menu button did not appear")
+        XCTAssertTrue(app.buttons["dock.menu"].waitForExistence(timeout: 12), "Dock menu button did not appear")
+        XCTAssertGreaterThan(app.buttons["dock.menu"].frame.minY, 400, "Menu button should sit in the bottom dock")
     }
 
     func testWarehouseSwipeDeleteCancelAndRemoveOnce() throws {
@@ -61,24 +62,14 @@ final class SwipeListTests: XCTestCase {
     }
 
     private func tapDock(_ title: String) {
-        let mapped = title == "Производство" ? "Выпуск" : title
         let identified = app.buttons["dock.tab.\(title)"]
-        if identified.waitForExistence(timeout: 1) {
-            identified.tap()
-            return
-        }
-        let tab = app.tabBars.buttons[mapped]
-        if tab.waitForExistence(timeout: 4) {
-            if tab.isHittable { tab.tap() }
-            else { tab.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
-            return
-        }
-        XCTAssertTrue(app.tabBars.buttons[title].waitForExistence(timeout: 4), "Missing dock tab \(title)")
-        app.tabBars.buttons[title].tap()
+        XCTAssertTrue(identified.waitForExistence(timeout: 4), "Missing dock tab \(title)")
+        if identified.isHittable { identified.tap() }
+        else { identified.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
     }
 
     private func listCount() -> Int {
-        let labeled = app.staticTexts["list.count"]
+        let labeled = app.staticTexts["list.count"].firstMatch
         if labeled.waitForExistence(timeout: 3), let value = Int(labeled.label) {
             return value
         }
@@ -107,7 +98,7 @@ final class SwipeListTests: XCTestCase {
             if list.exists { list.swipeUp() }
         }
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 6), "No swipeable list row found")
-        let dockTop = app.tabBars.firstMatch.exists ? app.tabBars.firstMatch.frame.minY - 8 : 10_000
+        let dockTop = app.buttons["dock.menu"].exists ? app.buttons["dock.menu"].frame.minY - 8 : 10_000
         let buttons = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "list.row."))
         for query in [buttons, rows] {
             for index in 0..<query.count {
