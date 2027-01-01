@@ -265,6 +265,8 @@ struct DateGroupHeader: View {
                     Text(info.subtitle)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                     VectoStatusCapsule(text: info.pending ? pendingTitle : "Готово", tone: info.pending ? VectoTheme.warning : VectoTheme.ok)
                 }
             }

@@ -89,11 +89,15 @@ final class RegressionTests: XCTestCase {
         let before = stockPillLabel()
         XCTAssertTrue(before.contains("0"), "Expected Мука пшеничная to start at 0, got \(before)")
 
+        dismissKeyboard()
         tapDock("Закупки")
         if app.buttons["filter.chip.В пути"].waitForExistence(timeout: 4) { app.buttons["filter.chip.В пути"].tap() }
+        search("Мука пшеничная")
+        dismissKeyboard()
         expandFirstDateGroupIfNeeded()
-        let row = app.descendants(matching: .any).matching(identifier: "list.row.purchase-1").firstMatch
+        let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "list.row.purchase-")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5), "Waiting purchase row missing")
+        let purchaseID = row.identifier
         if row.isHittable { row.tap() }
         else { row.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5)).tap() }
         XCTAssertTrue(app.staticTexts["Принять на склад?"].waitForExistence(timeout: 4), "Receive confirmation did not appear")
@@ -104,7 +108,10 @@ final class RegressionTests: XCTestCase {
 
         if app.buttons["filter.chip.Принято"].waitForExistence(timeout: 3) { app.buttons["filter.chip.Принято"].tap() }
         expandFirstDateGroupIfNeeded()
-        let accepted = app.descendants(matching: .any).matching(identifier: "list.row.purchase-1").firstMatch
+        search("Мука пшеничная")
+        dismissKeyboard()
+        expandFirstDateGroupIfNeeded()
+        let accepted = app.descendants(matching: .any).matching(identifier: purchaseID).firstMatch
         XCTAssertTrue(accepted.waitForExistence(timeout: 5), "Accepted purchase is missing from Принято")
         XCTAssertTrue(app.staticTexts["Принято"].waitForExistence(timeout: 3), "Accepted purchase does not show Принято")
         attachScreenshot("regress-purchase-accepted")
@@ -141,11 +148,23 @@ final class RegressionTests: XCTestCase {
 
     private func openMenu() {
         if app.navigationBars["Меню"].exists { return }
+        dismissKeyboard()
         let menu = app.buttons["dock.menu"]
         XCTAssertTrue(menu.waitForExistence(timeout: 6))
         if menu.isHittable { menu.tap() }
         else { menu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+        if !app.navigationBars["Меню"].waitForExistence(timeout: 4) {
+            menu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
         XCTAssertTrue(app.navigationBars["Меню"].waitForExistence(timeout: 6), "Menu did not open")
+    }
+
+    private func dismissKeyboard() {
+        if app.keyboards.firstMatch.exists {
+            if app.buttons["Готово"].firstMatch.exists { app.buttons["Готово"].firstMatch.tap() }
+            else { app.swipeDown() }
+        }
+        _ = app.keyboards.firstMatch.waitForNonExistence(timeout: 2)
     }
 
     private func closeMenu() {

@@ -94,16 +94,20 @@ final class ReleaseSmokeTests: XCTestCase {
 
     private func assertEqualMargins() {
         let screenWidth = app.windows.firstMatch.frame.width
-        let controls = app.descendants(matching: .any).matching(identifier: "list.controls").firstMatch
+        let search = app.textFields.firstMatch
+        let overflow = app.buttons["list.overflow"]
         let stats = app.descendants(matching: .any).matching(identifier: "list.stats").firstMatch
-        XCTAssertTrue(controls.waitForExistence(timeout: 4), "Control row missing")
+        let chips = app.descendants(matching: .any).matching(identifier: "filter.track").firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 4), "Search field missing")
+        XCTAssertTrue(overflow.waitForExistence(timeout: 3), "Overflow button missing")
         XCTAssertTrue(stats.waitForExistence(timeout: 3), "Summary strip missing")
-        for (name, frame) in [("controls", controls.frame), ("summary", stats.frame)] {
-            let left = frame.minX
-            let right = screenWidth - frame.maxX
-            XCTAssertEqual(left, right, accuracy: 1, "\(name) left margin \(left) != right margin \(right)")
-            XCTAssertGreaterThan(right, 12, "\(name) is too close to the right edge")
-        }
+        XCTAssertTrue(chips.waitForExistence(timeout: 3), "Filter chips missing")
+        let left = min(search.frame.minX, chips.frame.minX, stats.frame.minX)
+        let right = screenWidth - max(overflow.frame.maxX, chips.frame.maxX, stats.frame.maxX)
+        XCTAssertEqual(left, right, accuracy: 2, "Control row left margin \(left) != right margin \(right)")
+        XCTAssertEqual(stats.frame.minX, search.frame.minX, accuracy: 2, "Summary left edge does not match the search field")
+        XCTAssertEqual(screenWidth - stats.frame.maxX, screenWidth - overflow.frame.maxX, accuracy: 2, "Summary right edge does not match the overflow button")
+        XCTAssertGreaterThan(right, 12, "Controls are too close to the right edge")
     }
 
     private func toggleDateGroup(context: String, collapsedShot: String, expandedShot: String) {

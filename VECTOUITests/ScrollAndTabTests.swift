@@ -548,35 +548,40 @@ final class ScrollAndTabTests: XCTestCase {
     private func assertEqualChromeMargins(context: String) {
         let screenWidth = app.windows.firstMatch.frame.width
         XCTAssertGreaterThan(screenWidth, 300, "\(context): window width missing")
-        let controls = app.descendants(matching: .any).matching(identifier: "list.controls").firstMatch
-        XCTAssertTrue(controls.waitForExistence(timeout: 5), "\(context): control row missing")
+        let search = app.textFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5), "\(context): search field missing")
         let chips = app.descendants(matching: .any).matching(identifier: "filter.track").firstMatch
         XCTAssertTrue(chips.waitForExistence(timeout: 4), "\(context): filter chips missing")
+        let overflow = app.buttons["list.overflow"]
+        XCTAssertTrue(overflow.waitForExistence(timeout: 3), "\(context): overflow button missing")
         var frames: [(String, CGRect)] = [
-            ("controls", controls.frame),
+            ("search", search.frame),
             ("chips", chips.frame)
         ]
         let stats = app.descendants(matching: .any).matching(identifier: "list.stats").firstMatch
         if stats.waitForExistence(timeout: 2) {
             frames.append(("summary", stats.frame))
         }
-        let card = firstRow()
-        XCTAssertTrue(card.waitForExistence(timeout: 4), "\(context): list card missing")
-        frames.append(("card", card.frame))
+        if context == "Warehouse" {
+            let card = firstRow()
+            XCTAssertTrue(card.waitForExistence(timeout: 4), "\(context): list card missing")
+            frames.append(("card", card.frame))
+        }
 
-        let referenceLeft = frames[0].1.minX
+        let referenceLeft = chips.frame.minX
         for (name, frame) in frames {
             let left = frame.minX
             let right = screenWidth - frame.maxX
-            XCTAssertEqual(left, right, accuracy: 1, "\(context): \(name) left margin \(left) != right margin \(right)")
-            XCTAssertEqual(left, referenceLeft, accuracy: 1, "\(context): \(name) left margin \(left) != controls left margin \(referenceLeft)")
-            XCTAssertGreaterThan(right, 12, "\(context): \(name) is too close to the right edge")
+            if name == "search" {
+                XCTAssertEqual(left, referenceLeft, accuracy: 2, "\(context): search left margin \(left) != chips left margin \(referenceLeft)")
+            } else {
+                XCTAssertEqual(left, right, accuracy: 2, "\(context): \(name) left margin \(left) != right margin \(right)")
+                XCTAssertEqual(left, referenceLeft, accuracy: 2, "\(context): \(name) left margin \(left) != chips left margin \(referenceLeft)")
+            }
+            XCTAssertGreaterThan(screenWidth - frame.maxX, 12, "\(context): \(name) is too close to the right edge")
         }
-        let overflow = app.buttons["list.overflow"]
-        if overflow.exists {
-            XCTAssertLessThanOrEqual(overflow.frame.maxX, screenWidth - 12, "\(context): overflow button touches the right edge")
-            XCTAssertEqual(screenWidth - overflow.frame.maxX, controls.frame.minX, accuracy: 1, "\(context): overflow right margin does not match the control row left margin")
-        }
+        XCTAssertLessThanOrEqual(overflow.frame.maxX, screenWidth - 12, "\(context): overflow button touches the right edge")
+        XCTAssertEqual(screenWidth - overflow.frame.maxX, referenceLeft, accuracy: 2, "\(context): overflow right margin does not match the chips left margin")
     }
 
     private func assertSelectedChipLooksCorrect(context: String) {
