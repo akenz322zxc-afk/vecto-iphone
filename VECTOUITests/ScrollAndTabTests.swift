@@ -78,7 +78,9 @@ final class ScrollAndTabTests: XCTestCase {
             let close = app.buttons["Закрыть"]
             XCTAssertTrue(close.waitForExistence(timeout: 4), "\(mode): quick stock editor did not open")
             XCTAssertTrue(app.buttons["Сохранить"].waitForExistence(timeout: 2) || app.staticTexts["Сохранить"].waitForExistence(timeout: 1), "\(mode): save control missing")
-            RunLoop.current.run(until: Date().addingTimeInterval(2))
+            let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: close)
+            let stay = XCTWaiter.wait(for: [dismissed], timeout: 2)
+            XCTAssertEqual(stay, .timedOut, "\(mode): quick stock editor dismissed within 2 seconds")
             XCTAssertTrue(close.exists, "\(mode): quick stock editor dismissed within 2 seconds")
             XCTAssertTrue(app.navigationBars["Склад"].exists || app.staticTexts["list.count"].exists, "\(mode): left Warehouse while the editor was open")
             let field = app.textFields.firstMatch

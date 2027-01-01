@@ -63,6 +63,8 @@
 		C0510000A00000000000007B = { isa = PBXBuildFile; fileRef = C0510000A00000000000007A; };
 		C0510000A00000000000007C = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RegressionTests.swift"; sourceTree = "<group>"; };
 		C0510000A00000000000007D = { isa = PBXBuildFile; fileRef = C0510000A00000000000007C; };
+		C0510000A00000000000007E = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ReleaseSmokeTests.swift"; sourceTree = "<group>"; };
+		C0510000A00000000000007F = { isa = PBXBuildFile; fileRef = C0510000A00000000000007E; };
 		C0510000A000000000000045 = { isa = PBXBuildFile; fileRef = C0510000A000000000000035; };
 		C0510000A000000000000001 = {
 			isa = PBXProject;
@@ -160,8 +162,8 @@
 		C0510000A000000000000060 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MenuCrashTests.swift"; sourceTree = "<group>"; };
 		C0510000A000000000000061 = { isa = PBXBuildFile; fileRef = C0510000A000000000000060; };
 		C0510000A000000000000062 = { isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = VECTOUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-		C0510000A000000000000063 = { isa = PBXGroup; children = (C0510000A000000000000060, C0510000A000000000000076, C0510000A00000000000007A, C0510000A00000000000007C, ); path = VECTOUITests; sourceTree = "<group>"; };
-		C0510000A000000000000064 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (C0510000A000000000000061, C0510000A000000000000077, C0510000A00000000000007B, C0510000A00000000000007D, ); runOnlyForDeploymentPostprocessing = 0; };
+		C0510000A000000000000063 = { isa = PBXGroup; children = (C0510000A000000000000060, C0510000A000000000000076, C0510000A00000000000007A, C0510000A00000000000007C, C0510000A00000000000007E, ); path = VECTOUITests; sourceTree = "<group>"; };
+		C0510000A000000000000064 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (C0510000A000000000000061, C0510000A000000000000077, C0510000A00000000000007B, C0510000A00000000000007D, C0510000A00000000000007F, ); runOnlyForDeploymentPostprocessing = 0; };
 		C0510000A000000000000065 = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		C0510000A000000000000066 = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		C0510000A000000000000067 = { isa = PBXContainerItemProxy; containerPortal = C0510000A000000000000001; proxyType = 1; remoteGlobalIDString = C0510000A000000000000006; remoteInfo = VECTO; };
